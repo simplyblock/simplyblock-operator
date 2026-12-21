@@ -30,13 +30,25 @@ import (
 
 const tooFewCPUs = "has 5 vCPU(s); the cluster requires 5 for SPDK plus at least one for the system"
 
-// refused has the control plane report the node offline with its last restart
+// refused has the control plane report the node offline, parked by a restart
 // refused for good at the given time, nil for a control plane that does not
 // date its refusals.
 func (c *scriptedControlPlane) refused(at *time.Time) *scriptedControlPlane {
 	c.reporting(nodeStatusOffline).onTheWorkerItWasOn()
 	reading := c.nodes[opsNodeID]
-	reading.RestartRefused, reading.RestartRefusedAt = tooFewCPUs, at
+	reading.RestartRefused = tooFewCPUs
+	reading.LastRestartRefusal, reading.LastRestartRefusalAt = tooFewCPUs, at
+	c.nodes[opsNodeID] = reading
+	return c
+}
+
+// refusedServing has the control plane report the node online where it was,
+// its restart refused at the given time and the node handed back: refused,
+// and not parked.
+func (c *scriptedControlPlane) refusedServing(at time.Time) *scriptedControlPlane {
+	c.reporting(nodeStatusOnline).onTheWorkerItWasOn()
+	reading := c.nodes[opsNodeID]
+	reading.LastRestartRefusal, reading.LastRestartRefusalAt = tooFewCPUs, &at
 	c.nodes[opsNodeID] = reading
 	return c
 }
@@ -68,6 +80,43 @@ func TestARelocationRefusedForGoodFailsWithTheReason(t *testing.T) {
 	}
 	if asked := api.asked("RestartNode"); asked != 0 {
 		t.Errorf("RestartNode was issued %d time(s) after a refusal for good", asked)
+	}
+}
+
+// A serving node whose relocation restart is refused is handed back online
+// and not parked. The refusal ends the relocation all the same, in either
+// step, rather than having the restart made again once a lease (k3s lab,
+// 2026-12-21: refused every minute for 30 minutes).
+func TestARefusedRelocationOfAServingNodeFailsWithTheReason(t *testing.T) {
+	for _, at := range []step{stepRelocating, stepAwaitingNode} {
+		t.Run(string(at), func(t *testing.T) {
+			api := aControlPlane().refusedServing(time.Now().Add(-time.Minute))
+			r, _ := anOpsWorld(t, api, aWorker(opsTarget, true))
+
+			done, err := performing(t, r, aRelocationStartedAgo(5*time.Minute), at)
+
+			var fatal *terminalStepError
+			if done || !errors.As(err, &fatal) || !strings.Contains(fatal.Error(), tooFewCPUs) {
+				t.Fatalf("done = %v, err = %v, want the operation failed with the reason", done, err)
+			}
+			if asked := api.asked("RestartNode"); asked != 0 {
+				t.Errorf("RestartNode was issued %d time(s) after a refusal for good", asked)
+			}
+		})
+	}
+}
+
+// A serving node refused before the operation began has a relocation still to
+// make, and Relocating makes it.
+func TestAnOlderRefusalOfAServingNodeDoesNotStopItsRelocation(t *testing.T) {
+	api := aControlPlane().refusedServing(time.Now().Add(-time.Hour))
+	r, _ := anOpsWorld(t, api, aWorker(opsTarget, true))
+
+	if _, err := performing(t, r, aRelocationStartedAgo(5*time.Minute), stepRelocating); err != nil {
+		t.Fatalf("err = %v, want the relocation made", err)
+	}
+	if asked := api.asked("RestartNode"); asked != 1 {
+		t.Errorf("RestartNode was issued %d time(s), want the relocation made", asked)
 	}
 }
 

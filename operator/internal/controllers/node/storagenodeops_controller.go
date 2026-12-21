@@ -1092,8 +1092,9 @@ func readingFromDTO(dto subscriptions.NodeDTO) NodeReading {
 
 		LastSpdkTermination: dto.LastSpdkTermination,
 
-		RestartRefused:   dto.RestartRefused,
-		RestartRefusedAt: dto.RestartRefusedAt,
+		RestartRefused:       dto.RestartRefused,
+		LastRestartRefusal:   dto.LastRestartRefusal,
+		LastRestartRefusalAt: dto.LastRestartRefusalAt,
 	}
 }
 

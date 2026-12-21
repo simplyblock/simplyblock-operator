@@ -271,6 +271,9 @@ func (r *StorageNodeOpsReconciler) migrateRelocate(
 			return arrived, err
 		}
 	}
+	if err := refusedFor(reading, ops, target); err != nil {
+		return false, err
+	}
 
 	return false, r.issueRelocation(ctx, ops, node, target, clusterID, nodeID)
 }
@@ -507,16 +510,8 @@ func (r *StorageNodeOpsReconciler) migrateAwaitNode(
 	if reading.Status != nodeStatusOnline && reading.Status != nodeStatusOffline {
 		return false, nil
 	}
-	// A restart the control plane refused for good is not made again: the
-	// target cannot run the node, and the node stays offline until someone
-	// acts. Made again once a lease, it was refused again each time until the
-	// step's deadline, and the operation failed 45 minutes later with
-	// nothing to say why (k3s lab, 2026-12-20).
-	if reading.Status == nodeStatusOffline && refusedDuring(reading, ops) {
-		return false, fatalf(
-			"the control plane refused to restart node %s on worker %s: %s; the node stays "+
-				"offline until it is restarted where it was or migrated to a worker that can run it",
-			ops.Spec.NodeRef, target, reading.RestartRefused)
+	if err := refusedFor(reading, ops, target); err != nil {
+		return false, err
 	}
 	if err := r.issueRelocation(ctx, ops, node, target, clusterID, nodeID); err != nil {
 		return false, err
@@ -531,18 +526,32 @@ func (r *StorageNodeOpsReconciler) migrateAwaitNode(
 		ops.Spec.NodeRef, reading.Status, target, reading.ManagementIP, reading.Hostname, earlier)
 }
 
-// refusedDuring reports a refusal of a restart made after the operation began,
-// which is the operation's own: a node parked by a refusal is restarted by
-// nothing but a caller, so no restart of the control plane's own stands
-// between. A refusal from before is one the relocation restart has not
-// answered yet, and the node keeps it until it comes back online. Without the
-// time of the refusal the two cannot be told apart, and the operation goes on
-// as it did before the control plane reported refusals.
-func refusedDuring(reading NodeReading, ops *simplyblockv1alpha2.StorageNodeOps) bool {
-	if reading.RestartRefused == "" || reading.RestartRefusedAt == nil || ops.Status.StartedAt == nil {
-		return false
+// refusedFor ends a relocation whose restart the control plane refused for
+// good. The target cannot run the node, and making the restart again is
+// refused again: once a lease until the step's deadline, 45 minutes later,
+// with nothing to say why. An offline node was parked by it (k3s lab,
+// 2026-12-20); a serving one was handed back online every minute for 30
+// minutes, the refusal visible nowhere (2026-12-21).
+//
+// The refusal is the operation's own when it was made after the operation
+// began: nothing but a caller restarts a parked node, and a serving node is
+// restarted by this relocation alone while the operation holds its lock. An
+// older one is not an answer to this relocation, and neither is one the
+// control plane does not date.
+func refusedFor(reading NodeReading, ops *simplyblockv1alpha2.StorageNodeOps, target string) error {
+	at := reading.LastRestartRefusalAt
+	if reading.LastRestartRefusal == "" || at == nil || ops.Status.StartedAt == nil ||
+		at.Before(ops.Status.StartedAt.Time) {
+		return nil
 	}
-	return !reading.RestartRefusedAt.Before(ops.Status.StartedAt.Time)
+	left := "offline until it is restarted where it was"
+	if reading.Status == nodeStatusOnline {
+		left = "online where it was"
+	}
+	return fatalf(
+		"the control plane refused to restart node %s on worker %s: %s; the node stays %s, "+
+			"or can be migrated to a worker that can run it",
+		ops.Spec.NodeRef, target, reading.LastRestartRefusal, left)
 }
 
 // relocationStopped reports a Migrate waiting on a node that is offline with

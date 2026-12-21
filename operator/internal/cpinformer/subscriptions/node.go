@@ -60,12 +60,14 @@ type NodeDTO struct {
 	// LastSpdkTermination is the latest end of the node's SPDK process, nil when
 	// none was recorded or the control plane does not report it.
 	LastSpdkTermination *SpdkTermination `json:"last_spdk_termination,omitempty"`
-	// RestartRefused is why the node's last restart was refused for good,
-	// empty when it was not or the control plane does not report it.
-	// RestartRefusedAt is when; nil with a refusal from a control plane that
-	// reports the reason alone.
-	RestartRefused   string     `json:"restart_refused"`
-	RestartRefusedAt *time.Time `json:"restart_refused_at,omitempty"`
+	// RestartRefused is why the node is parked offline, its restart refused
+	// for good, empty when it is not or the control plane does not report it.
+	RestartRefused string `json:"restart_refused"`
+	// LastRestartRefusal is the latest refusal for good of a restart of the
+	// node, parked or handed back online, and LastRestartRefusalAt when; never
+	// cleared. Empty and nil from a control plane that does not report them.
+	LastRestartRefusal   string     `json:"last_restart_refusal"`
+	LastRestartRefusalAt *time.Time `json:"last_restart_refusal_at,omitempty"`
 }
 
 // SpdkTermination is one end of a node's SPDK process as the control plane

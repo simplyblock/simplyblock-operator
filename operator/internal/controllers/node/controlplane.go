@@ -94,15 +94,20 @@ type NodeReading struct {
 	// none was recorded or the control plane does not report it.
 	LastSpdkTermination *subscriptions.SpdkTermination `json:"last_spdk_termination,omitempty"`
 
-	// RestartRefused is why the node's last restart was refused for good: the
-	// host cannot run it, or what it was asked cannot be done. The node is
-	// left offline and nothing restarts it by itself. Empty when it was not
-	// refused, and from a control plane that does not report it.
-	// RestartRefusedAt is when, which tells the refusal of a restart this
-	// operation made from one that was already on the node; nil from a control
-	// plane that reports the reason alone.
-	RestartRefused   string     `json:"restart_refused"`
-	RestartRefusedAt *time.Time `json:"restart_refused_at,omitempty"`
+	// RestartRefused is why the node is parked: a restart of it was refused
+	// for good (the host cannot run it, or what it was asked cannot be done),
+	// and it is left offline with nothing to restart it by itself. Empty when
+	// it is not, and from a control plane that does not report it.
+	RestartRefused string `json:"restart_refused"`
+
+	// LastRestartRefusal is the latest refusal for good of a restart of the
+	// node, and LastRestartRefusalAt when. It is every one: a serving node
+	// whose restart is refused is handed back online, not parked, and
+	// RestartRefused says nothing of it. Never cleared, so the time is what
+	// tells the refusal of a restart this operation made from an older one;
+	// nil from a control plane that does not report it.
+	LastRestartRefusal   string     `json:"last_restart_refusal"`
+	LastRestartRefusalAt *time.Time `json:"last_restart_refusal_at,omitempty"`
 }
 
 // The lifecycle values the control plane reports, in its own spelling. They are
