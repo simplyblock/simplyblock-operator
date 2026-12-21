@@ -213,10 +213,11 @@ func TestControlPlaneCELValidatesTheKMIPKeyStore(t *testing.T) {
 		return b
 	}
 	for _, tc := range []struct {
-		name       string
-		encryption map[string]any
-		wantDenied bool
-		wantName   string
+		name         string
+		encryption   map[string]any
+		wantDenied   bool
+		wantName     string
+		wantExchange string
 	}{
 		{name: "KMIP", encryption: map[string]any{"keyStore": "KMIP", "kmip": kmipBlock(nil)},
 			wantName: "simplyblock-controlplane-storage"},
@@ -228,6 +229,12 @@ func TestControlPlaneCELValidatesTheKMIPKeyStore(t *testing.T) {
 		}},
 		{name: "an empty credentials name", wantDenied: true, encryption: map[string]any{
 			"keyStore": "KMIP", "kmip": kmipBlock(func(b map[string]any) { b["credentialsSecretRef"] = map[string]any{} }),
+		}},
+		{name: "PostQuantumRequired", encryption: map[string]any{
+			"keyStore": "KMIP", "kmip": kmipBlock(func(b map[string]any) { b["keyExchange"] = "PostQuantumRequired" }),
+		}, wantName: "simplyblock-controlplane-storage", wantExchange: "PostQuantumRequired"},
+		{name: "another key exchange", wantDenied: true, encryption: map[string]any{
+			"keyStore": "KMIP", "kmip": kmipBlock(func(b map[string]any) { b["keyExchange"] = "Classical" }),
 		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -257,6 +264,15 @@ func TestControlPlaneCELValidatesTheKMIPKeyStore(t *testing.T) {
 				"spec", "source", "local", "localStorage", "encryption", "kmip", "keyName")
 			if got != tc.wantName {
 				t.Fatalf("keyName read back as %q, want the default %q", got, tc.wantName)
+			}
+			want := tc.wantExchange
+			if want == "" {
+				want = "PostQuantumPreferred"
+			}
+			got, _, _ = unstructured.NestedString(cp.Object,
+				"spec", "source", "local", "localStorage", "encryption", "kmip", "keyExchange")
+			if got != want {
+				t.Fatalf("keyExchange read back as %q, want %q", got, want)
 			}
 		})
 	}

@@ -383,6 +383,9 @@ func localStoragePlugin(cp *simplyblockv1alpha2.ControlPlane, ref string) corev1
 				"--kmip-key-name="+keyName,
 				"--kmip-credentials="+localStorageKMIPCredentials,
 			)
+			if kmip.KeyExchange != "" {
+				plugin.Args = append(plugin.Args, "--kmip-key-exchange="+string(kmip.KeyExchange))
+			}
 			plugin.VolumeMounts = append(plugin.VolumeMounts, corev1.VolumeMount{
 				Name: localStorageKMIPVolume, MountPath: localStorageKMIPCredentials, ReadOnly: true,
 			})

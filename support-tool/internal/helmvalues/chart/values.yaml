@@ -1070,6 +1070,11 @@ controlplane:
           # -- A Secret in the release namespace with the client certificate
           # as tls.crt and tls.key, and optionally the server's CA as ca.crt.
           name: ""
+        # -- The TLS key exchange with the server. Empty is
+        # PostQuantumPreferred, which offers X25519MLKEM768 and accepts a
+        # classical exchange with a Warning event on the node.
+        # PostQuantumRequired refuses a server without X25519MLKEM768.
+        keyExchange: ""
 
   foundationdb:
     # Whether the chart applies the FoundationDB CRDs it carries. They are the

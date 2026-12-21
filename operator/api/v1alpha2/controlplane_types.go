@@ -663,7 +663,30 @@ type ControlPlaneKMIPKeyStore struct {
 	// +kubebuilder:validation:XValidation:rule="size(self.name) > 0",message="credentialsSecretRef needs the name of a Secret"
 	// +kubebuilder:validation:Required
 	CredentialsSecretRef corev1.LocalObjectReference `json:"credentialsSecretRef"`
+
+	// KeyExchange is the TLS key exchange with the KMIP server, whose
+	// connection carries the volume keys. PostQuantumPreferred offers
+	// X25519MLKEM768 and accepts a classical exchange, PostQuantumRequired
+	// refuses one.
+	// +kubebuilder:default=PostQuantumPreferred
+	// +optional
+	KeyExchange ControlPlaneKMIPKeyExchange `json:"keyExchange,omitempty"`
 }
+
+// ControlPlaneKMIPKeyExchange is how the plugin agrees TLS keys with the KMIP
+// server.
+// +kubebuilder:validation:Enum=PostQuantumPreferred;PostQuantumRequired
+type ControlPlaneKMIPKeyExchange string
+
+const (
+	// ControlPlaneKMIPKeyExchangePostQuantumPreferred offers X25519MLKEM768
+	// first and accepts a classical exchange, reported once with the Warning
+	// event ControlPlaneKMSKeyExchangeClassical on the node.
+	ControlPlaneKMIPKeyExchangePostQuantumPreferred ControlPlaneKMIPKeyExchange = "PostQuantumPreferred"
+	// ControlPlaneKMIPKeyExchangePostQuantumRequired offers X25519MLKEM768
+	// alone, over TLS 1.3, and refuses a server without it.
+	ControlPlaneKMIPKeyExchangePostQuantumRequired ControlPlaneKMIPKeyExchange = "PostQuantumRequired"
+)
 
 // ControlPlaneLocalStorageEncryption configures the encryption of the control
 // plane's volumes.

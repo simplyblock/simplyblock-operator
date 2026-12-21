@@ -168,6 +168,7 @@ func kmipControlPlane(keyStore simplyblockv1alpha2.ControlPlaneKeyStore) *simply
 		Endpoint:             "kmip.example.com:5696",
 		KeyName:              "cp-kek",
 		CredentialsSecretRef: corev1.LocalObjectReference{Name: "kmip-client"},
+		KeyExchange:          simplyblockv1alpha2.ControlPlaneKMIPKeyExchangePostQuantumRequired,
 	}
 	return cp
 }
@@ -186,6 +187,7 @@ func TestThePluginMountsTheKMIPCredentials(t *testing.T) {
 				"--kmip-endpoint=kmip.example.com:5696",
 				"--kmip-key-name=cp-kek",
 				"--kmip-credentials=" + localStorageKMIPCredentials,
+				"--kmip-key-exchange=PostQuantumRequired",
 			} {
 				if !slices.Contains(plugin.Args, arg) {
 					t.Errorf("args %q lack %s", plugin.Args, arg)

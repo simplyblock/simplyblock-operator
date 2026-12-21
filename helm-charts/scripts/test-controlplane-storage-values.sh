@@ -86,6 +86,10 @@ got="$(localStorage encryption.kmip.keyName --set controlplane.localStorage.encr
   --set controlplane.localStorage.encryption.kmip.keyName=cp-kek)"
 [[ "$got" == "cp-kek" ]] || fail "kmip.keyName renders $got"
 
+got="$(localStorage encryption.kmip.keyExchange --set controlplane.localStorage.encryption.keyStore=KMIP "${KMIP[@]}" \
+  --set controlplane.localStorage.encryption.kmip.keyExchange=PostQuantumRequired)"
+[[ "$got" == "PostQuantumRequired" ]] || fail "kmip.keyExchange renders $got"
+
 # kmip stays beside the Secret store, for the volumes the KMIP store wrapped.
 got="$(localStorage encryption.kmip.endpoint --set controlplane.localStorage.encryption.keyStore=Secret "${KMIP[@]}")"
 [[ "$got" == "kmip.example.com:5696" ]] || fail "kmip beside keyStore Secret renders $got"

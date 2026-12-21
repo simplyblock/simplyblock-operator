@@ -156,6 +156,9 @@ spec:
             {{- end }}
             credentialsSecretRef:
               name: {{ $kmipSecret | quote }}
+            {{- with $kmip.keyExchange }}
+            keyExchange: {{ . | quote }}
+            {{- end }}
           {{- end }}
         {{- end }}
         {{- end }}
