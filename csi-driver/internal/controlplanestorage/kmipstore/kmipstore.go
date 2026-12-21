@@ -281,7 +281,8 @@ func (s *Store) Close() error {
 }
 
 // newest locates the active symmetric keys under the configured Name and
-// returns the one activated last, the larger identifier breaking a tie.
+// returns the one activated last, the later identifier (laterID) breaking a
+// tie. A server that reports no activation date leaves only the identifier.
 func (s *Store) newest(ctx context.Context) (string, error) {
 	resp, _, err := s.do(ctx, &payloads.LocateRequestPayload{Attribute: []kmip.Attribute{
 		{AttributeName: kmip.AttributeNameObjectType, AttributeValue: kmip.ObjectTypeSymmetricKey},
@@ -307,11 +308,22 @@ func (s *Store) newest(ctx context.Context) (string, error) {
 		if err != nil {
 			return "", err
 		}
-		if best == "" || at.After(bestAt) || (at.Equal(bestAt) && id > best) {
+		if best == "" || at.After(bestAt) || (at.Equal(bestAt) && laterID(id, best)) {
 			best, bestAt = id, at
 		}
 	}
 	return best, nil
+}
+
+// laterID orders unique identifiers for the tie-break: the longer is later,
+// then the lexically larger. Servers that count their objects, as PyKMIP
+// does, then order 10 after 9, and identifiers of one length, such as
+// UUIDs, keep their lexical order.
+func laterID(a, b string) bool {
+	if len(a) != len(b) {
+		return len(a) > len(b)
+	}
+	return a > b
 }
 
 func (s *Store) activated(ctx context.Context, id string) (time.Time, error) {

@@ -122,7 +122,9 @@ func (k *fakeKMS) getAttributes(
 		case kmip.AttributeNameState:
 			resp.Attribute = append(resp.Attribute, kmip.Attribute{AttributeName: n, AttributeValue: key.state})
 		case kmip.AttributeNameActivationDate:
-			resp.Attribute = append(resp.Attribute, kmip.Attribute{AttributeName: n, AttributeValue: key.activated})
+			if !key.activated.IsZero() {
+				resp.Attribute = append(resp.Attribute, kmip.Attribute{AttributeName: n, AttributeValue: key.activated})
+			}
 		}
 	}
 	return resp, nil
@@ -629,5 +631,20 @@ func TestKMIPEndpointIsHostAndPort(t *testing.T) {
 	writeCredentials(t, r.dir, r.pki, r.pki, "plugin-1")
 	if _, _, err := r.connect(t, addr, PostQuantumPreferred).NewKey(context.Background(), "pvc-a"); err != nil {
 		t.Fatalf("NewKey against %s: %v", addr, err)
+	}
+}
+
+// U-222: a server that reports no activation date, as PyKMIP does, numbers
+// its keys 1, 2, and so on, and the newest key is the larger number: key 10
+// follows key 9.
+func TestKMIPNewestKeyWithoutActivationDates(t *testing.T) {
+	r := newRig(t, PostQuantumPreferred, nil)
+	r.kms.mu.Lock()
+	delete(r.kms.keys, "k1")
+	r.kms.mu.Unlock()
+	r.kms.add("9", keyName, kmip.StateActive, time.Time{})
+	r.kms.add("10", keyName, kmip.StateActive, time.Time{})
+	if _, w, err := r.store.NewKey(context.Background(), "pvc-a"); err != nil || w.KeyID != "10" {
+		t.Fatalf("NewKey wrapped under %q (%v), want 10", w.KeyID, err)
 	}
 }
