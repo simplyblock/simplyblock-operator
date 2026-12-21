@@ -303,3 +303,29 @@ func TestCAChainKeeperWithoutANamespaceIssuesNoNamespacedCertificate(t *testing.
 		}
 	}
 }
+
+// The CA and every Certificate it signs request an ML-DSA key: a classical CA
+// key would leave the whole chain signed with a classical algorithm.
+func TestEveryChainCertificateRequestsAnMLDSAKey(t *testing.T) {
+	c := fake.NewClientBuilder().WithScheme(clientgoscheme.Scheme).
+		WithObjects(certManagerController("cert-manager")).Build()
+	k := &CAChainKeeper{Client: c, Chain: DefaultCAChain, Namespace: "sb-system"}
+	if err := k.ensure(context.Background()); err != nil {
+		t.Fatalf("ensure: %v", err)
+	}
+	var certs unstructured.UnstructuredList
+	certs.SetGroupVersionKind(certificateGVK.GroupVersion().WithKind("CertificateList"))
+	if err := c.List(context.Background(), &certs); err != nil {
+		t.Fatal(err)
+	}
+	if len(certs.Items) != 4 {
+		t.Fatalf("%d Certificates issued, want the CA and three leaves", len(certs.Items))
+	}
+	for _, cert := range certs.Items {
+		algorithm, _, _ := unstructured.NestedString(cert.Object, "spec", "privateKey", "algorithm")
+		if algorithm != "MLDSA" {
+			t.Errorf("Certificate %s/%s privateKey.algorithm = %q, want MLDSA",
+				cert.GetNamespace(), cert.GetName(), algorithm)
+		}
+	}
+}

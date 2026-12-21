@@ -47,6 +47,9 @@ spec:
   issuerRef:
     kind: ClusterIssuer
     name: simplyblock-certificate-authority-issuer
+  privateKey:
+    algorithm: MLDSA
+    size: 65
   usages:
     - digital signature
     - client auth
