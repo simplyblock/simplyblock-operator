@@ -163,7 +163,7 @@ func typeName(o runtime.Object) string {
 
 func step(t *testing.T, r *ControlPlaneReconciler, cp *simplyblockv1alpha2.ControlPlane, s installStep) (bool, string) {
 	t.Helper()
-	done, held, err := r.performInstallStep(context.Background(), cp, s, tasksHold{})
+	done, held, err := r.performInstallStep(context.Background(), cp, s)
 	if err != nil {
 		t.Fatalf("%s: %v", s, err)
 	}
@@ -356,7 +356,7 @@ func envARefusedSCCBindingFailsTheStep(t *testing.T, c client.Client) {
 	cp := envControlPlane(t, c, stepApplyingStorage)
 	createTemporarily(t, c, vanillaNode)
 	r, rec := envReconciler(sccRefusingClient{c}, true)
-	_, _, err := r.performInstallStep(ctx, refreshed(t, c, cp), stepApplyingStorage, tasksHold{})
+	_, _, err := r.performInstallStep(ctx, refreshed(t, c, cp), stepApplyingStorage)
 	if err == nil || !strings.Contains(err.Error(), "system:openshift:scc:privileged") {
 		t.Fatalf("err = %v, want the refusal", err)
 	}
@@ -378,7 +378,7 @@ func envTheDatabaseWaitsForThePlugin(t *testing.T, c client.Client) {
 		t.Fatal(err)
 	}
 	r, rec := envReconciler(c, false)
-	if _, err := r.install(ctx, refreshed(t, c, cp), tasksHold{}); err != nil {
+	if _, err := r.install(ctx, refreshed(t, c, cp)); err != nil {
 		t.Fatal(err)
 	}
 	if rec.count(AwaitingDependency) == 0 || refreshed(t, c, cp).Status.Step.State != string(stepAwaitingStorage) {
@@ -401,7 +401,7 @@ func envTheDatabaseWaitsForThePlugin(t *testing.T, c client.Client) {
 		}
 	}
 	for range 2 {
-		if _, err := r.install(ctx, refreshed(t, c, cp), tasksHold{}); err != nil {
+		if _, err := r.install(ctx, refreshed(t, c, cp)); err != nil {
 			t.Fatal(err)
 		}
 	}

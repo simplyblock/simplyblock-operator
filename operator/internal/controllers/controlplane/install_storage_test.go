@@ -149,7 +149,7 @@ func capacityOn(node, quantity string) *storagev1.CSIStorageCapacity {
 
 func awaitStorage(t *testing.T, r *ControlPlaneReconciler, cp *simplyblockv1alpha2.ControlPlane) (bool, string) {
 	t.Helper()
-	done, held, err := r.performInstallStep(context.Background(), cp, stepAwaitingStorage, tasksHold{})
+	done, held, err := r.performInstallStep(context.Background(), cp, stepAwaitingStorage)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -174,7 +174,7 @@ func TestTheInstallBeginsWithStorage(t *testing.T) { // U-84
 func TestAPlatformClassIsRecordedAndNothingOfTheDriverWritten(t *testing.T) { // U-85
 	cp := atStep(localControlPlane(), stepApplyingStorage)
 	r, tr := storageReconciler(t, cp, gkeNode, class(gkeClass, "pd.csi.storage.gke.io", true, 1))
-	done, _, err := r.performInstallStep(context.Background(), cp, stepApplyingStorage, tasksHold{})
+	done, _, err := r.performInstallStep(context.Background(), cp, stepApplyingStorage)
 	if err != nil || !done {
 		t.Fatalf("done = %v, err = %v", done, err)
 	}
@@ -196,7 +196,7 @@ func TestTheLocalClassIsRecordedAndItsDriverApplied(t *testing.T) {
 	cp := atStep(localControlPlane(), stepApplyingStorage)
 	r, _ := storageReconciler(t, cp, vanillaNode)
 	ctx := context.Background()
-	if done, _, err := r.performInstallStep(ctx, cp, stepApplyingStorage, tasksHold{}); err != nil || !done {
+	if done, _, err := r.performInstallStep(ctx, cp, stepApplyingStorage); err != nil || !done {
 		t.Fatalf("done = %v, err = %v", done, err)
 	}
 	var after simplyblockv1alpha2.ControlPlane
@@ -266,7 +266,7 @@ func TestAwaitingStorageCountsReadyPlugins(t *testing.T) {
 func TestAnInterruptedInstallChoosesItsClassFirst(t *testing.T) { // U-92
 	cp := atStep(localControlPlane(), stepApplyingFoundationDB)
 	r, _ := storageReconciler(t, cp, vanillaNode)
-	if _, err := r.install(context.Background(), cp, tasksHold{}); err != nil {
+	if _, err := r.install(context.Background(), cp); err != nil {
 		t.Fatal(err)
 	}
 	var after simplyblockv1alpha2.ControlPlane
@@ -285,7 +285,7 @@ func TestAnInstallWithADatabaseKeepsItsStep(t *testing.T) { // U-93
 	database.SetName(ComponentFDBCluster)
 	cp := atStep(localControlPlane(), stepApplyingFoundationDB)
 	r, _ := storageReconciler(t, cp, vanillaNode, database)
-	if _, err := r.install(context.Background(), cp, tasksHold{}); err != nil {
+	if _, err := r.install(context.Background(), cp); err != nil {
 		t.Fatal(err)
 	}
 	var after simplyblockv1alpha2.ControlPlane
@@ -326,7 +326,7 @@ func TestSteadyStateReappliesTheDriverOnlyForItsClass(t *testing.T) {
 			cp := localControlPlane()
 			cp.Status.StorageClassName = tc.class
 			r, tr := storageReconciler(t, cp, vanillaNode)
-			if err := r.applyEverything(ctx, cp, tasksHold{}); err != nil {
+			if err := r.applyEverything(ctx, cp); err != nil {
 				t.Fatal(err)
 			}
 			if got := tr.wrote("DaemonSet") > 0 && tr.wrote("CSIDriver") > 0; got != tc.want {

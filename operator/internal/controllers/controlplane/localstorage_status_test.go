@@ -175,7 +175,7 @@ func TestSteadyStatePublishesLocalStorage(t *testing.T) {
 			r, _ := storageReconciler(t, cp, vanillaNode, readyNode("b", corev1.ConditionTrue),
 				driverPV("pv-1", LocalStorageDriverName, "b", "Directory", corev1.VolumeBound))
 			r.Prober = &stubProber{ready: true}
-			if _, err := r.steadyState(ctx, cp, tasksHold{}); err != nil {
+			if _, err := r.steadyState(ctx, cp); err != nil {
 				t.Fatal(err)
 			}
 			var got simplyblockv1alpha2.ControlPlane
