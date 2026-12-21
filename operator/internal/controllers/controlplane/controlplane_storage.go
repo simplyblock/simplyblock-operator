@@ -54,6 +54,13 @@ const (
 	// recovery key during a recovery (design §5.9.4). The operator never
 	// creates or reads it.
 	localStorageRecoverySecret = "simplyblock-controlplane-storage-recovery"
+	// localStorageKMIPCredentials is where the plugin finds the KMIP client
+	// certificate, mounted from encryption.kmip.credentialsSecretRef.
+	localStorageKMIPCredentials = "/etc/simplyblock/kmip"
+	localStorageKMIPVolume      = "kmip-credentials"
+	// defaultKMIPKeyName is kmip.keyName's default, for an object the API
+	// server did not default.
+	defaultKMIPKeyName = "simplyblock-controlplane-storage"
 
 	localStoragePluginContainer = "controlplane-storage"
 	localStorageRoot            = "/var/lib/simplyblock/controlplane-storage"
@@ -305,6 +312,7 @@ func localStorageDaemonSet(cp *simplyblockv1alpha2.ControlPlane, volumeNodes []s
 			hostPathVolume("root", localStorageRoot, corev1.HostPathDirectoryOrCreate),
 		},
 	}
+	spec.Volumes = append(spec.Volumes, localStorageKMIPVolumes(cp)...)
 	return &appsv1.DaemonSet{
 		ObjectMeta: metav1.ObjectMeta{Name: localStorageName, Namespace: cp.Namespace, Labels: labels},
 		Spec: appsv1.DaemonSetSpec{
@@ -363,8 +371,40 @@ func localStoragePlugin(cp *simplyblockv1alpha2.ControlPlane, ref string) corev1
 		if key := ls.Encryption.RecoveryKey; key != "" {
 			plugin.Args = append(plugin.Args, "--recovery-key="+key)
 		}
+		// Set while kmip is, whatever the key store of new volumes, so the
+		// volumes the KMIP store wrapped still stage (§4.6).
+		if kmip := ls.Encryption.KMIP; kmip != nil {
+			keyName := kmip.KeyName
+			if keyName == "" {
+				keyName = defaultKMIPKeyName
+			}
+			plugin.Args = append(plugin.Args,
+				"--kmip-endpoint="+kmip.Endpoint,
+				"--kmip-key-name="+keyName,
+				"--kmip-credentials="+localStorageKMIPCredentials,
+			)
+			plugin.VolumeMounts = append(plugin.VolumeMounts, corev1.VolumeMount{
+				Name: localStorageKMIPVolume, MountPath: localStorageKMIPCredentials, ReadOnly: true,
+			})
+		}
 	}
 	return plugin
+}
+
+// localStorageKMIPVolumes is the KMIP client certificate's Secret, mounted
+// while kmip is set. A missing Secret keeps the plugin's pods from starting
+// (§6.10).
+func localStorageKMIPVolumes(cp *simplyblockv1alpha2.ControlPlane) []corev1.Volume {
+	ls := cp.Spec.Source.Local.LocalStorage
+	if ls == nil || ls.Encryption == nil || ls.Encryption.KMIP == nil {
+		return nil
+	}
+	return []corev1.Volume{{Name: localStorageKMIPVolume, VolumeSource: corev1.VolumeSource{
+		Secret: &corev1.SecretVolumeSource{
+			SecretName:  ls.Encryption.KMIP.CredentialsSecretRef.Name,
+			DefaultMode: ptr.To[int32](0o400),
+		},
+	}}}
 }
 
 // localStorageProvisioner runs the provisioner on every node, for the claims

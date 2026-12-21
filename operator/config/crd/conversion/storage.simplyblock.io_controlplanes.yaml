@@ -336,7 +336,32 @@ spec:
                                 keyStore:
                                   enum:
                                     - Secret
+                                    - KMIP
                                   type: string
+                                kmip:
+                                  properties:
+                                    credentialsSecretRef:
+                                      properties:
+                                        name:
+                                          default: ""
+                                          type: string
+                                      type: object
+                                      x-kubernetes-map-type: atomic
+                                      x-kubernetes-validations:
+                                        - message: credentialsSecretRef needs the name of a Secret
+                                          rule: size(self.name) > 0
+                                    endpoint:
+                                      pattern: ^[a-zA-Z0-9.-]+:[0-9]{1,5}$
+                                      type: string
+                                    keyName:
+                                      default: simplyblock-controlplane-storage
+                                      maxLength: 255
+                                      minLength: 1
+                                      type: string
+                                  required:
+                                    - credentialsSecretRef
+                                    - endpoint
+                                  type: object
                                 recoveryKey:
                                   maxLength: 1624
                                   minLength: 1624
@@ -345,6 +370,9 @@ spec:
                               required:
                                 - keyStore
                               type: object
+                              x-kubernetes-validations:
+                                - message: keyStore KMIP needs the kmip block
+                                  rule: self.keyStore != 'KMIP' || has(self.kmip)
                             reservePercent:
                               default: 15
                               format: int32

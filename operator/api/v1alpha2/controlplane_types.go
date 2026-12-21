@@ -627,7 +627,7 @@ type ControlPlaneLocalStorage struct {
 
 // ControlPlaneKeyStore is where the key-encryption key of the control plane's
 // encrypted volumes is kept.
-// +kubebuilder:validation:Enum=Secret
+// +kubebuilder:validation:Enum=Secret;KMIP
 type ControlPlaneKeyStore string
 
 const (
@@ -635,16 +635,52 @@ const (
 	// simplyblock-controlplane-storage-kek in the control plane's namespace,
 	// which the operator creates and never deletes.
 	ControlPlaneKeyStoreSecret ControlPlaneKeyStore = "Secret"
+	// ControlPlaneKeyStoreKMIP keeps the key-encryption key on a KMIP server,
+	// which wraps and unwraps every volume key itself.
+	ControlPlaneKeyStoreKMIP ControlPlaneKeyStore = "KMIP"
 )
+
+// ControlPlaneKMIPKeyStore configures the KMIP key store.
+type ControlPlaneKMIPKeyStore struct {
+	// Endpoint is the KMIP server, host:port, for example
+	// kmip.example.com:5696.
+	// +kubebuilder:validation:Pattern=`^[a-zA-Z0-9.-]+:[0-9]{1,5}$`
+	// +kubebuilder:validation:Required
+	Endpoint string `json:"endpoint"`
+
+	// KeyName is the KMIP Name of the key-encryption key: an active AES-256
+	// key the administrator creates on the server, and rotates by rekeying
+	// it. The operator never creates it.
+	// +kubebuilder:validation:MinLength=1
+	// +kubebuilder:validation:MaxLength=255
+	// +kubebuilder:default=simplyblock-controlplane-storage
+	// +optional
+	KeyName string `json:"keyName,omitempty"`
+
+	// CredentialsSecretRef names a Secret in this namespace holding the
+	// plugin's client certificate as tls.crt and tls.key, and optionally the
+	// server's CA as ca.crt. A renewed certificate is used without a restart.
+	// +kubebuilder:validation:XValidation:rule="size(self.name) > 0",message="credentialsSecretRef needs the name of a Secret"
+	// +kubebuilder:validation:Required
+	CredentialsSecretRef corev1.LocalObjectReference `json:"credentialsSecretRef"`
+}
 
 // ControlPlaneLocalStorageEncryption configures the encryption of the control
 // plane's volumes.
+// +kubebuilder:validation:XValidation:rule="self.keyStore != 'KMIP' || has(self.kmip)",message="keyStore KMIP needs the kmip block"
 type ControlPlaneLocalStorageEncryption struct {
-	// KeyStore keeps the key-encryption key. Secret is the only store. The
-	// Secret is protected at rest only as far as the API server encrypts
-	// Secrets in etcd.
+	// KeyStore keeps the key-encryption key of the volumes created from
+	// then on. Secret keeps it in a Secret, which is protected at rest only
+	// as far as the API server encrypts Secrets in etcd. KMIP keeps it on the
+	// KMIP server kmip names.
 	// +kubebuilder:validation:Required
 	KeyStore ControlPlaneKeyStore `json:"keyStore"`
+
+	// KMIP configures the KMIP key store. Required while keyStore is KMIP,
+	// and kept while volumes it wrapped exist, because they cannot stage
+	// without it.
+	// +optional
+	KMIP *ControlPlaneKMIPKeyStore `json:"kmip,omitempty"`
 
 	// RecoveryKey is the public half of a recovery key, in base64, as
 	// "simplyblock-recovery keygen" prints it. Every volume key is

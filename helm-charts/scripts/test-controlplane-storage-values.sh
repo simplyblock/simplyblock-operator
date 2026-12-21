@@ -4,7 +4,7 @@
 
 # Behavioral test for controlplane.localStorage: the chart renders the
 # ControlPlane into the bootstrap ConfigMap, and the reserve and the volume
-# encryption have to reach it. Scenarios U-97, U-175, and U-202 of
+# encryption have to reach it. Scenarios U-97, U-175, U-202, and U-219 of
 # operator/docs/tests/test-plan-controlplane-storage.md.
 #
 # Zero is a legal reserve, so the case that matters beside the default is an
@@ -70,6 +70,39 @@ if helm template sb "$CHART" --namespace simplyblock --api-versions cert-manager
   --set controlplane.localStorage.encryption.keyStore=Secret \
   --set controlplane.localStorage.encryption.recoveryKey=QUJDRA== >/dev/null 2>&1; then
   fail "a recoveryKey shorter than a public key rendered"
+fi
+
+KMIP=(--set controlplane.localStorage.encryption.kmip.endpoint=kmip.example.com:5696
+  --set controlplane.localStorage.encryption.kmip.credentialsSecretRef.name=kmip-client)
+
+got="$(localStorage encryption.kmip.endpoint --set controlplane.localStorage.encryption.keyStore=KMIP "${KMIP[@]}")"
+[[ "$got" == "kmip.example.com:5696" ]] || fail "kmip.endpoint renders $got"
+
+got="$(localStorage encryption.kmip.credentialsSecretRef.name \
+  --set controlplane.localStorage.encryption.keyStore=KMIP "${KMIP[@]}")"
+[[ "$got" == "kmip-client" ]] || fail "kmip.credentialsSecretRef renders $got"
+
+got="$(localStorage encryption.kmip.keyName --set controlplane.localStorage.encryption.keyStore=KMIP "${KMIP[@]}" \
+  --set controlplane.localStorage.encryption.kmip.keyName=cp-kek)"
+[[ "$got" == "cp-kek" ]] || fail "kmip.keyName renders $got"
+
+# kmip stays beside the Secret store, for the volumes the KMIP store wrapped.
+got="$(localStorage encryption.kmip.endpoint --set controlplane.localStorage.encryption.keyStore=Secret "${KMIP[@]}")"
+[[ "$got" == "kmip.example.com:5696" ]] || fail "kmip beside keyStore Secret renders $got"
+
+got="$(localStorage encryption.kmip --set controlplane.localStorage.encryption.keyStore=Secret)"
+[[ "$got" == "unset" ]] || fail "an unset kmip renders $got"
+
+for missing in endpoint credentialsSecretRef.name; do
+  if helm template sb "$CHART" --namespace simplyblock --api-versions cert-manager.io/v1 \
+    --set controlplane.localStorage.encryption.keyStore=KMIP "${KMIP[@]}" \
+    --set controlplane.localStorage.encryption.kmip.$missing= >/dev/null 2>&1; then
+    fail "keyStore KMIP without kmip.$missing rendered"
+  fi
+done
+
+if helm template sb "$CHART" --namespace simplyblock --api-versions cert-manager.io/v1 "${KMIP[@]}" >/dev/null 2>&1; then
+  fail "a kmip block without a keyStore rendered"
 fi
 
 if ((failures > 0)); then

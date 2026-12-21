@@ -1060,6 +1060,20 @@ controlplane:
       # recovered with the private half, which stays outside the cluster.
       # Needs keyStore. Empty adds no recovery copies and keeps existing ones.
       recoveryKey: ""
+      # -- The KMIP key store, which keyStore KMIP uses and which keeps the
+      # key-encryption key on a KMIP server that wraps every volume key
+      # itself. Kept set beside keyStore Secret, it lets the volumes it wrapped
+      # stage, and removing it leaves them unable to stage until restored.
+      kmip:
+        # -- The KMIP server, host:port.
+        endpoint: ""
+        # -- The KMIP Name of the key-encryption key, an active AES-256 key
+        # created on the server. Empty is simplyblock-controlplane-storage.
+        keyName: ""
+        credentialsSecretRef:
+          # -- A Secret in the release namespace with the client certificate
+          # as tls.crt and tls.key, and optionally the server's CA as ca.crt.
+          name: ""
 
   foundationdb:
     # Whether the chart applies the FoundationDB CRDs it carries. They are the

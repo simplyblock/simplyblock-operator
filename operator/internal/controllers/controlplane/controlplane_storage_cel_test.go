@@ -197,3 +197,67 @@ func TestControlPlaneCELValidatesTheRecoveryKey(t *testing.T) {
 		})
 	}
 }
+
+// I-19: keyStore KMIP needs the kmip block, which the Secret store admits
+// beside it, and kmip's fields are validated.
+func TestControlPlaneCELValidatesTheKMIPKeyStore(t *testing.T) {
+	apiClient := apiServer(t)
+	kmipBlock := func(edit func(map[string]any)) map[string]any {
+		b := map[string]any{
+			"endpoint":             "kmip.example.com:5696",
+			"credentialsSecretRef": map[string]any{"name": "kmip-client"},
+		}
+		if edit != nil {
+			edit(b)
+		}
+		return b
+	}
+	for _, tc := range []struct {
+		name       string
+		encryption map[string]any
+		wantDenied bool
+		wantName   string
+	}{
+		{name: "KMIP", encryption: map[string]any{"keyStore": "KMIP", "kmip": kmipBlock(nil)},
+			wantName: "simplyblock-controlplane-storage"},
+		{name: "KMIP without kmip", encryption: map[string]any{"keyStore": "KMIP"}, wantDenied: true},
+		{name: "kmip beside Secret", encryption: map[string]any{"keyStore": "Secret", "kmip": kmipBlock(nil)},
+			wantName: "simplyblock-controlplane-storage"},
+		{name: "an endpoint without a port", wantDenied: true, encryption: map[string]any{
+			"keyStore": "KMIP", "kmip": kmipBlock(func(b map[string]any) { b["endpoint"] = "kmip.example.com" }),
+		}},
+		{name: "an empty credentials name", wantDenied: true, encryption: map[string]any{
+			"keyStore": "KMIP", "kmip": kmipBlock(func(b map[string]any) { b["credentialsSecretRef"] = map[string]any{} }),
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			namespace := freshNamespace(t, apiClient)
+			cp := &unstructured.Unstructured{Object: map[string]any{
+				"metadata": map[string]any{"name": SingletonName, "namespace": namespace},
+				"spec": map[string]any{"source": map[string]any{"local": map[string]any{
+					"image":        string(testImage),
+					"localStorage": map[string]any{"encryption": tc.encryption},
+				}}},
+			}}
+			cp.SetGroupVersionKind(schema.GroupVersionKind{
+				Group: simplyblockv1alpha2.GroupVersion.Group, Version: simplyblockv1alpha2.GroupVersion.Version,
+				Kind: "ControlPlane",
+			})
+			err := apiClient.Create(context.Background(), cp)
+			switch {
+			case tc.wantDenied && err == nil:
+				t.Fatalf("encryption %v was admitted", tc.encryption)
+			case !tc.wantDenied && err != nil:
+				t.Fatalf("encryption %v was refused: %v", tc.encryption, err)
+			}
+			if tc.wantDenied {
+				return
+			}
+			got, _, _ := unstructured.NestedString(cp.Object,
+				"spec", "source", "local", "localStorage", "encryption", "kmip", "keyName")
+			if got != tc.wantName {
+				t.Fatalf("keyName read back as %q, want the default %q", got, tc.wantName)
+			}
+		})
+	}
+}

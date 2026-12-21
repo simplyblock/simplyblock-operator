@@ -158,3 +158,65 @@ func TestThePluginArgsCarryTheRecoveryKey(t *testing.T) {
 		t.Fatalf("args %q carry a recovery key none was configured", plain)
 	}
 }
+
+// kmipControlPlane encrypts with the KMIP store, or with the Secret store and
+// kmip kept for the volumes the KMIP store wrapped.
+func kmipControlPlane(keyStore simplyblockv1alpha2.ControlPlaneKeyStore) *simplyblockv1alpha2.ControlPlane {
+	cp := encryptedControlPlane()
+	cp.Spec.Source.Local.LocalStorage.Encryption.KeyStore = keyStore
+	cp.Spec.Source.Local.LocalStorage.Encryption.KMIP = &simplyblockv1alpha2.ControlPlaneKMIPKeyStore{
+		Endpoint:             "kmip.example.com:5696",
+		KeyName:              "cp-kek",
+		CredentialsSecretRef: corev1.LocalObjectReference{Name: "kmip-client"},
+	}
+	return cp
+}
+
+// U-218: the KMIP flags and the credentials mount follow kmip, whichever
+// store new volumes use.
+func TestThePluginMountsTheKMIPCredentials(t *testing.T) {
+	for _, keyStore := range []simplyblockv1alpha2.ControlPlaneKeyStore{
+		simplyblockv1alpha2.ControlPlaneKeyStoreKMIP, simplyblockv1alpha2.ControlPlaneKeyStoreSecret,
+	} {
+		t.Run(string(keyStore), func(t *testing.T) {
+			ds := storageDaemonSetFor(t, kmipControlPlane(keyStore))
+			plugin := containerNamed(t, ds, localStoragePluginContainer)
+			for _, arg := range []string{
+				"--key-store=" + string(keyStore),
+				"--kmip-endpoint=kmip.example.com:5696",
+				"--kmip-key-name=cp-kek",
+				"--kmip-credentials=" + localStorageKMIPCredentials,
+			} {
+				if !slices.Contains(plugin.Args, arg) {
+					t.Errorf("args %q lack %s", plugin.Args, arg)
+				}
+			}
+			mount := slices.IndexFunc(plugin.VolumeMounts, func(m corev1.VolumeMount) bool {
+				return m.MountPath == localStorageKMIPCredentials
+			})
+			if mount < 0 || !plugin.VolumeMounts[mount].ReadOnly {
+				t.Fatalf("mounts %v lack %s read-only", plugin.VolumeMounts, localStorageKMIPCredentials)
+			}
+			vol := slices.IndexFunc(ds.Spec.Template.Spec.Volumes, func(v corev1.Volume) bool {
+				return v.Name == plugin.VolumeMounts[mount].Name
+			})
+			if vol < 0 {
+				t.Fatalf("no volume %s", plugin.VolumeMounts[mount].Name)
+			}
+			src := ds.Spec.Template.Spec.Volumes[vol].Secret
+			if src == nil || src.SecretName != "kmip-client" || src.DefaultMode == nil || *src.DefaultMode != 0o400 {
+				t.Fatalf("volume %+v, want Secret kmip-client with mode 0400", ds.Spec.Template.Spec.Volumes[vol])
+			}
+		})
+	}
+
+	plugin := containerNamed(t, storageDaemonSetFor(t, encryptedControlPlane()), localStoragePluginContainer)
+	if slices.ContainsFunc(plugin.Args, func(a string) bool { return strings.HasPrefix(a, "--kmip-") }) {
+		t.Fatalf("args %q carry KMIP flags without kmip", plugin.Args)
+	}
+	if slices.ContainsFunc(plugin.VolumeMounts, func(m corev1.VolumeMount) bool {
+		return m.MountPath == localStorageKMIPCredentials
+	}) {
+		t.Fatal("the credentials are mounted without kmip")
+	}
+}

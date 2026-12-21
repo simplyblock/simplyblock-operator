@@ -131,6 +131,15 @@ spec:
         {{- if and .recoveryKey (ne (len .recoveryKey) 1624) }}
         {{- fail "controlplane.localStorage.encryption.recoveryKey is the 1624 characters that simplyblock-recovery keygen prints" }}
         {{- end }}
+        {{- $kmip := .kmip | default dict }}
+        {{- $kmipSecret := ($kmip.credentialsSecretRef | default dict).name }}
+        {{- $hasKMIP := or $kmip.endpoint $kmipSecret }}
+        {{- if and $hasKMIP (not .keyStore) }}
+        {{- fail "controlplane.localStorage.encryption.kmip needs controlplane.localStorage.encryption.keyStore" }}
+        {{- end }}
+        {{- if and (eq (.keyStore | toString) "KMIP") (not (and $kmip.endpoint $kmipSecret)) }}
+        {{- fail "controlplane.localStorage.encryption.keyStore KMIP needs kmip.endpoint and kmip.credentialsSecretRef.name" }}
+        {{- end }}
         {{- if .keyStore }}
         # Volumes created from now on are encrypted, under a key-encryption
         # key kept in this store.
@@ -138,6 +147,15 @@ spec:
           keyStore: {{ .keyStore | quote }}
           {{- with .recoveryKey }}
           recoveryKey: {{ . | quote }}
+          {{- end }}
+          {{- if $hasKMIP }}
+          kmip:
+            endpoint: {{ $kmip.endpoint | quote }}
+            {{- with $kmip.keyName }}
+            keyName: {{ . | quote }}
+            {{- end }}
+            credentialsSecretRef:
+              name: {{ $kmipSecret | quote }}
           {{- end }}
         {{- end }}
         {{- end }}
