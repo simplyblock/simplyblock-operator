@@ -505,7 +505,7 @@ func TestApprovingIsRefusedWhenAHugePagesSizeIsNotASize(t *testing.T) {
 	mustAllow(t, approve(t, workers, sized))
 
 	wrong := testConfig()
-	wrong.Spec.Cluster.MinHugePagesSize = "16 gigs"
+	wrong.Spec.Cluster.MinHugePagesSize = notASize
 	mustDeny(t, approve(t, workers, wrong), `spec.cluster.minHugePagesSize is "16 gigs"`)
 
 	override := testConfig()
@@ -516,6 +516,6 @@ func TestApprovingIsRefusedWhenAHugePagesSizeIsNotASize(t *testing.T) {
 
 	// A draft is still admitted on its structure alone.
 	draft := testConfig()
-	draft.Spec.Cluster.MinHugePagesSize = "16 gigs"
+	draft.Spec.Cluster.MinHugePagesSize = notASize
 	mustAllow(t, review(t, nil, admissionv1.Create, nil, draft))
 }

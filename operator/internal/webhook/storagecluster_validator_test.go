@@ -199,7 +199,7 @@ func TestACreateWithAHugePagesSizeThatIsNotASizeIsRefused(t *testing.T) {
 	}
 
 	cluster := clusterAt("cluster1", "first")
-	cluster.Spec.MinHugePagesSize = "16 gigs"
+	cluster.Spec.MinHugePagesSize = notASize
 	response := validator.Handle(context.Background(),
 		clusterRequest(t, admissionv1.Create, cluster))
 	if response.Allowed {
@@ -209,3 +209,6 @@ func TestACreateWithAHugePagesSizeThatIsNotASizeIsRefused(t *testing.T) {
 		t.Errorf("the refusal does not name the field and its value: %s", response.Result.Message)
 	}
 }
+
+// notASize is a minHugePagesSize somebody might write and nothing reads as one.
+const notASize = "16 gigs"
