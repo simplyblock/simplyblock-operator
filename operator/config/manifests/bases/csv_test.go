@@ -18,6 +18,7 @@
 package bases
 
 import (
+	"encoding/json"
 	"os"
 	"regexp"
 	"slices"
@@ -252,5 +253,19 @@ func TestTheBundleCarriesNoPrometheusOperatorObject(t *testing.T) {
 			t.Errorf("the bundle carries %s %s: OLM fails the install plan on a cluster without the "+
 				"monitoring.coreos.com CRDs", o.GetKind(), o.GetName())
 		}
+	}
+}
+
+// The console creates this ControlPlane after the install. A fixed namespace
+// puts it outside the operator's namespace, and the webhook refuses it.
+func TestTheInitializationResourceNamesNoNamespace(t *testing.T) {
+	raw := readCSV(t).Metadata.Annotations["operatorframework.io/initialization-resource"]
+	var resource unstructured.Unstructured
+	if err := json.Unmarshal([]byte(raw), &resource.Object); err != nil {
+		t.Fatalf("the initialization-resource annotation does not parse: %v", err)
+	}
+	if ns := resource.GetNamespace(); ns != "" {
+		t.Errorf("the console's sample %s is fixed to namespace %q; with the operator in another namespace it is refused",
+			resource.GetKind(), ns)
 	}
 }
