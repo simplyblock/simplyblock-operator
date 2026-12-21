@@ -18,6 +18,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -177,8 +178,14 @@ func (s *Store) Key(ctx context.Context, volume string, wrapped controlplanestor
 		IVCounterNonce:             nonce,
 		AuthenticatedEncryptionTag: tag,
 	}
-	resp, _, err := s.do(ctx, req)
+	resp, reason, err := s.do(ctx, req)
 	if err != nil {
+		if reason != 0 && status.Code(err) == codes.Unavailable && s.inactive(ctx, wrapped.KeyID) {
+			// Servers refuse a key outside the Active state with reasons
+			// of their own, PermissionDenied among them.
+			return nil, status.Errorf(codes.FailedPrecondition,
+				"the key %s of volume %s is no longer active: %v", wrapped.KeyID, volume, err)
+		}
 		return nil, err
 	}
 	plain := resp.(*payloads.DecryptResponsePayload).Data
@@ -188,6 +195,7 @@ func (s *Store) Key(ctx context.Context, volume string, wrapped controlplanestor
 	case err != nil:
 		return nil, status.Errorf(codes.FailedPrecondition, "the wrapped key of volume %s: %v", volume, err)
 	case name != volume:
+		clear(key)
 		return nil, status.Errorf(codes.FailedPrecondition,
 			"the wrapped key in the metadata of volume %s belongs to volume %s", volume, name)
 	}
@@ -195,29 +203,50 @@ func (s *Store) Key(ctx context.Context, volume string, wrapped controlplanestor
 }
 
 // Holds reads the state of the key a volume key is wrapped under. Only a key
-// the server reports as missing or destroyed is no longer held. A wrap of
-// another store is held, because this one cannot judge it.
+// the server reports as destroyed is no longer held. A key the server does
+// not find is held, because servers answer ItemNotFound also for a key the
+// client may not see, after a certificate changed identity or the endpoint
+// moved. A wrap of another store is held, because this one cannot judge it.
 func (s *Store) Holds(ctx context.Context, wrapped controlplanestorage.WrappedKey) (bool, error) {
 	if wrapped.KeyStore != Name {
 		return true, nil
 	}
-	resp, reason, err := s.do(ctx, &payloads.GetAttributesRequestPayload{
-		UniqueIdentifier: wrapped.KeyID,
-		AttributeName:    []kmip.AttributeName{kmip.AttributeNameState},
-	})
+	st, reason, err := s.state(ctx, wrapped.KeyID)
 	if reason == kmip.ResultReasonItemNotFound {
-		return false, nil
+		return true, nil
 	}
 	if err != nil {
 		return false, err
 	}
+	return st != kmip.StateDestroyed && st != kmip.StateDestroyedCompromised, nil
+}
+
+// inactive reports whether the server says the key is missing or outside
+// the Active state. An error reading the state answers false.
+func (s *Store) inactive(ctx context.Context, id string) bool {
+	st, reason, err := s.state(ctx, id)
+	if reason == kmip.ResultReasonItemNotFound {
+		return true
+	}
+	return err == nil && st != kmip.StateActive
+}
+
+// state reads a key's State attribute.
+func (s *Store) state(ctx context.Context, id string) (kmip.State, kmip.ResultReason, error) {
+	resp, reason, err := s.do(ctx, &payloads.GetAttributesRequestPayload{
+		UniqueIdentifier: id,
+		AttributeName:    []kmip.AttributeName{kmip.AttributeNameState},
+	})
+	if err != nil {
+		return 0, reason, err
+	}
 	for _, a := range resp.(*payloads.GetAttributesResponsePayload).Attribute {
 		if st, ok := a.AttributeValue.(kmip.State); ok {
-			return st != kmip.StateDestroyed && st != kmip.StateDestroyedCompromised, nil
+			return st, 0, nil
 		}
 	}
-	return false, status.Errorf(codes.Unavailable, "the KMIP server %s returned no state for key %s",
-		s.cfg.Endpoint, wrapped.KeyID)
+	return 0, 0, status.Errorf(codes.Unavailable, "the KMIP server %s returned no state for key %s",
+		s.cfg.Endpoint, id)
 }
 
 // Close drops the connection, and the next call connects again.
@@ -326,7 +355,7 @@ func gcmParameters() *kmip.CryptographicParameters {
 // failure, a connection that cannot be made included, is Unavailable. The
 // reason is the server's, zero when the operation never reached it.
 func (s *Store) do(ctx context.Context, req kmip.OperationPayload) (kmip.OperationPayload, kmip.ResultReason, error) {
-	op := req.Operation()
+	op := strings.TrimSuffix(strings.TrimPrefix(fmt.Sprintf("%T", req), "*payloads."), "RequestPayload")
 	client, err := s.conn(ctx)
 	if err != nil {
 		msg := fmt.Sprintf("connect to the KMIP server %s: %v", s.cfg.Endpoint, err)
@@ -355,7 +384,7 @@ func (s *Store) do(ctx context.Context, req kmip.OperationPayload) (kmip.Operati
 		}
 		return nil, item.ResultReason, status.Errorf(code, "KMIP %v on %s: %v", op, s.cfg.Endpoint, err)
 	}
-	if item.ResponsePayload == nil || item.ResponsePayload.Operation() != op {
+	if item.ResponsePayload == nil || item.ResponsePayload.Operation() != req.Operation() {
 		return nil, 0, status.Errorf(codes.Unavailable, "KMIP %v on %s returned no %v payload", op, s.cfg.Endpoint, op)
 	}
 	return item.ResponsePayload, 0, nil
@@ -488,6 +517,9 @@ func parseWrap(b []byte) (nonce, tag, ciphertext []byte, err error) {
 		return nil, nil, nil, errors.New("it is not a wrap of this store's version")
 	}
 	n := int(b[1])
+	if n == 0 {
+		return nil, nil, nil, errors.New("it has no nonce")
+	}
 	if len(b) < 3+n {
 		return nil, nil, nil, errors.New("it is truncated")
 	}

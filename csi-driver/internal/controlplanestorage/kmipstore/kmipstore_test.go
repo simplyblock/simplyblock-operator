@@ -20,6 +20,7 @@ import (
 	"crypto/x509"
 	"crypto/x509/pkix"
 	"encoding/pem"
+	"fmt"
 	"math/big"
 	"net"
 	"os"
@@ -54,8 +55,13 @@ type fakeKMS struct {
 	mu       sync.Mutex
 	keys     map[string]*fakeKey
 	encrypts int
-	clients  []string
-	groups   []tls.CurveID
+	// denyInactive answers PermissionDenied, as PyKMIP does, for an
+	// operation on a key that is not active, destroyed included.
+	denyInactive bool
+	// denyAll answers PermissionDenied for every Decrypt.
+	denyAll bool
+	clients []string
+	groups  []tls.CurveID
 }
 
 func newKMS() *fakeKMS { return &fakeKMS{keys: map[string]*fakeKey{}} }
@@ -68,10 +74,11 @@ func (k *fakeKMS) add(id, name string, state kmip.State, activated time.Time) {
 	k.keys[id] = &fakeKey{name: name, state: state, activated: activated, aes: key}
 }
 
-func (k *fakeKMS) setState(id string, state kmip.State) {
+// setState moves the rig's first key, k1, to a state.
+func (k *fakeKMS) setState(state kmip.State) {
 	k.mu.Lock()
 	defer k.mu.Unlock()
-	k.keys[id].state = state
+	k.keys["k1"].state = state
 }
 
 func (k *fakeKMS) locate(
@@ -124,6 +131,8 @@ func (k *fakeKMS) getAttributes(
 func (k *fakeKMS) gcm(id string, encrypt bool) (cipher.AEAD, error) {
 	key, ok := k.keys[id]
 	switch {
+	case ok && k.denyInactive && key.state != kmip.StateActive:
+		return nil, kmipserver.Errorf(kmip.ResultReasonPermissionDenied, "object %s is not active", id)
 	case !ok:
 		return nil, kmipserver.Errorf(kmip.ResultReasonItemNotFound, "no object %s", id)
 	case key.state == kmip.StateDestroyed || key.state == kmip.StateDestroyedCompromised:
@@ -178,6 +187,9 @@ func (k *fakeKMS) decrypt(
 	defer k.mu.Unlock()
 	if err := gcmParams(req.CryptographicParameters); err != nil {
 		return nil, err
+	}
+	if k.denyAll {
+		return nil, kmipserver.Errorf(kmip.ResultReasonPermissionDenied, "not permitted")
 	}
 	aead, err := k.gcm(req.UniqueIdentifier, false)
 	if err != nil {
@@ -421,7 +433,7 @@ func TestKMIPFailsWithoutKeyOrServer(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	r.kms.setState("k1", kmip.StateDeactivated)
+	r.kms.setState(kmip.StateDeactivated)
 	_, _, err = r.store.NewKey(ctx, "pvc-b")
 	wantCode(t, "NewKey without an active key", err, codes.FailedPrecondition)
 	if !strings.Contains(err.Error(), keyName) {
@@ -461,7 +473,7 @@ func TestKMIPHoldsUntilTheKeyIsDestroyed(t *testing.T) {
 		{kmip.StateDestroyed, false},
 		{kmip.StateDestroyedCompromised, false},
 	} {
-		r.kms.setState("k1", tc.state)
+		r.kms.setState(tc.state)
 		if got, err := r.store.Holds(ctx, wrapped); err != nil || got != tc.want {
 			t.Errorf("Holds of a %v key = %v, %v, want %v", tc.state, got, err, tc.want)
 		}
@@ -469,10 +481,12 @@ func TestKMIPHoldsUntilTheKeyIsDestroyed(t *testing.T) {
 	_, err = r.store.Key(ctx, "pvc-a", wrapped)
 	wantCode(t, "Key under a destroyed key", err, codes.FailedPrecondition)
 
+	// A server answers ItemNotFound also for a key the client may not see,
+	// so a missing key keeps its wrap.
 	missing := wrapped
 	missing.KeyID = "k-gone"
-	if got, err := r.store.Holds(ctx, missing); err != nil || got {
-		t.Errorf("Holds of a missing key = %v, %v, want false", got, err)
+	if got, err := r.store.Holds(ctx, missing); err != nil || !got {
+		t.Errorf("Holds of a missing key = %v, %v, want true", got, err)
 	}
 	other := wrapped
 	other.KeyStore = controlplanestorage.SecretKeyStoreName
@@ -547,4 +561,28 @@ func TestKMIPClassicalKeyExchange(t *testing.T) {
 	if !strings.Contains(err.Error(), "X25519MLKEM768") {
 		t.Fatalf("the error %q does not name X25519MLKEM768", err)
 	}
+}
+
+// U-220: a server that refuses a key outside the Active state with another
+// reason, as PyKMIP does, fails Key with FailedPrecondition once the key is
+// destroyed or deactivated, so the caller falls back to a previous wrap or
+// the recovery copy. A refusal of an active key stays Unavailable.
+func TestKMIPRefusalOfAnInactiveKeyFallsBack(t *testing.T) {
+	r := newRig(t, PostQuantumPreferred, nil)
+	r.kms.denyInactive = true
+	ctx := context.Background()
+	_, wrapped, err := r.store.NewKey(ctx, "pvc-a")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, state := range []kmip.State{kmip.StateDestroyed, kmip.StateDeactivated} {
+		r.kms.setState(state)
+		_, err = r.store.Key(ctx, "pvc-a", wrapped)
+		wantCode(t, fmt.Sprintf("Key under a key in state %v", state), err, codes.FailedPrecondition)
+	}
+
+	r.kms.setState(kmip.StateActive)
+	r.kms.denyAll = true
+	_, err = r.store.Key(ctx, "pvc-a", wrapped)
+	wantCode(t, "Key under an active key the server refuses", err, codes.Unavailable)
 }
