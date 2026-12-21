@@ -15,6 +15,7 @@ import (
 const (
 	msgNeedsTwoNodes    = "two-node arbitration needs exactly two storage nodes"
 	msgRecordUnreadable = "cannot read the arbitration record: "
+	msgNoRecord         = "the control plane holds no arbitration record yet"
 )
 
 // The operations the arbitration events report.

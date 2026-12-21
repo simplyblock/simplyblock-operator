@@ -39,9 +39,14 @@ type PoolAddParams struct {
 }
 
 type PoolUpdateParams struct {
-	Name            string `json:"name,omitempty"`
-	PoolMax         int64  `json:"pool_max,omitempty"`
-	VolumeMaxSize   int64  `json:"lvol_max,omitempty"`
+	Name string `json:"name,omitempty"`
+	// PoolMax and VolumeMaxSize go under the update's own names, max_size and
+	// volume_max_size; the create call's pool_max is ignored by the update.
+	// Both are always sent: the control plane reads a field left out as
+	// "unchanged" and 0 as "unlimited", so a limit removed from the spec has to
+	// arrive as 0 to be lifted.
+	PoolMax         int64  `json:"max_size"`
+	VolumeMaxSize   int64  `json:"volume_max_size"`
 	MaxRwIOPS       int    `json:"max_rw_iops,omitempty"`
 	MaxRwMB         int    `json:"max_rw_mbytes,omitempty"`
 	MaxRMB          int    `json:"max_r_mbytes,omitempty"`
@@ -79,10 +84,6 @@ type StorageNodeSetAddParams struct {
 	// node never came online (2026-08-27 incident, found live redeploying
 	// with domains numbered from 0).
 	FailureDomain *int `json:"failure_domain,omitempty"`
-	// Site is the replication site this node is added to, required on a sync
-	// cluster and rejected otherwise. Wire key must match the add-node endpoint
-	// (sbcli sync-replication branch).
-	Site string `json:"site,omitempty"`
 	// Expand signals that this node is being added to expand an already-active cluster.
 	Expand bool `json:"expand,omitempty"`
 	// ForceFormat wipes partitioned lblk devices at add-node time; node_configure.py

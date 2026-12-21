@@ -13,13 +13,17 @@
 package steps
 
 import (
+	"context"
 	"encoding/json"
 	"testing"
 
 	admissionv1 "k8s.io/api/admission/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/runtime"
 	clientgoscheme "k8s.io/client-go/kubernetes/scheme"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
+	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
+	"sigs.k8s.io/controller-runtime/pkg/controller/controllerutil"
 	"sigs.k8s.io/controller-runtime/pkg/webhook/admission"
 
 	"github.com/simplyblock/simplyblock-operator/internal/webhook"
@@ -31,6 +35,7 @@ import (
 	simplyblockv1alpha1 "github.com/simplyblock/simplyblock-operator/api/v1alpha1"
 	simplyblockv1alpha2 "github.com/simplyblock/simplyblock-operator/api/v1alpha2"
 	"github.com/simplyblock/simplyblock-operator/internal/upgrade"
+	"github.com/simplyblock/simplyblock-operator/internal/upgrade/retired"
 )
 
 // runMigrate drives §16's steps the way the migrate phase does.
@@ -42,10 +47,10 @@ func runMigrate(t *testing.T, scope *upgrade.Scope) error {
 	return upgrade.NewRunner(catalog, scope).ApplyAll(t.Context(), upgrade.StageMigrate)
 }
 
-func nightlyPolicy() *simplyblockv1alpha1.BackupPolicy {
-	return &simplyblockv1alpha1.BackupPolicy{
+func nightlyPolicy() *retired.BackupPolicy {
+	return &retired.BackupPolicy{
 		ObjectMeta: metav1.ObjectMeta{Name: testPolicyName, Namespace: "simplyblock"},
-		Spec: simplyblockv1alpha1.BackupPolicySpec{
+		Spec: retired.BackupPolicySpec{
 			ClusterName: "production",
 			Schedule:    "24h,7",
 			MaxAge:      "30d",
@@ -155,15 +160,15 @@ func TestCopyBackupPoliciesIsIdempotent(t *testing.T) {
 	}
 }
 
-func finishedRestore(phase string) *simplyblockv1alpha1.BackupRestore {
-	return &simplyblockv1alpha1.BackupRestore{
+func finishedRestore(phase string) *retired.BackupRestore {
+	return &retired.BackupRestore{
 		ObjectMeta: metav1.ObjectMeta{Name: "restore-1", Namespace: "simplyblock"},
-		Spec: simplyblockv1alpha1.BackupRestoreSpec{
+		Spec: retired.BackupRestoreSpec{
 			ClusterName: "production",
-			BackupRef:   simplyblockv1alpha1.BackupRef{Name: "backup-1"},
+			BackupRef:   retired.BackupRef{Name: "backup-1"},
 			TargetPool:  "pool-a",
 		},
-		Status: simplyblockv1alpha1.BackupRestoreStatus{
+		Status: retired.BackupRestoreStatus{
 			Phase:          phase,
 			ClusterUUID:    "cluster-uuid",
 			BackupID:       "backup-uuid",
@@ -179,7 +184,7 @@ func finishedRestore(phase string) *simplyblockv1alpha1.BackupRestore {
 // a controller that would run it again, which is a second volume and a claim
 // that already exists.
 func TestAbsorbBackupRestoresWritesTheOperationTerminal(t *testing.T) {
-	scope := migration(t, finishedRestore(simplyblockv1alpha1.RestorePhaseDone))
+	scope := migration(t, finishedRestore(retired.RestorePhaseDone))
 	if err := runMigrate(t, scope); err != nil {
 		t.Fatalf("ApplyAll: %v", err)
 	}
@@ -208,7 +213,7 @@ func TestAbsorbBackupRestoresWritesTheOperationTerminal(t *testing.T) {
 }
 
 func TestAbsorbBackupRestoresCarriesAFailureAsAFailure(t *testing.T) {
-	scope := migration(t, finishedRestore(simplyblockv1alpha1.RestorePhaseFailed))
+	scope := migration(t, finishedRestore(retired.RestorePhaseFailed))
 	if err := runMigrate(t, scope); err != nil {
 		t.Fatalf("ApplyAll: %v", err)
 	}
@@ -227,7 +232,7 @@ func TestAbsorbBackupRestoresCarriesAFailureAsAFailure(t *testing.T) {
 // machine did not exist when it started. Refusing here is what stops a skipped
 // preflight check turning into a half-converted operation.
 func TestAbsorbBackupRestoresRefusesOneStillRunning(t *testing.T) {
-	running := finishedRestore(simplyblockv1alpha1.RestorePhaseInProgress)
+	running := finishedRestore(retired.RestorePhaseInProgress)
 	scope := migration(t, running)
 
 	subject := upgrade.Subject{Ref: scope.Ref(running), Object: running}
@@ -246,7 +251,7 @@ func TestAbsorbBackupRestoresRefusesOneStillRunning(t *testing.T) {
 // The validator is driven directly here rather than through a client, which is
 // the only way to assert admission from a package that does not deploy it.
 func TestAnAbsorbedRestorePassesTheAdmissionItsOwnKindImposes(t *testing.T) {
-	scope := migration(t, finishedRestore(simplyblockv1alpha1.RestorePhaseDone))
+	scope := migration(t, finishedRestore(retired.RestorePhaseDone))
 	if err := runMigrate(t, scope); err != nil {
 		t.Fatalf("ApplyAll: %v", err)
 	}
@@ -292,6 +297,7 @@ func absorbedScheme(t *testing.T) *runtime.Scheme {
 	for _, add := range []func(*runtime.Scheme) error{
 		clientgoscheme.AddToScheme,
 		simplyblockv1alpha1.AddToScheme,
+		retired.AddToScheme,
 		simplyblockv1alpha2.AddToScheme,
 	} {
 		if err := add(s); err != nil {
@@ -302,3 +308,117 @@ func absorbedScheme(t *testing.T) *runtime.Scheme {
 }
 
 var _ client.Object = (*simplyblockv1alpha2.StorageBackupOps)(nil)
+
+// runRetire drives the copy and then the retirement, in their phases.
+func runRetire(t *testing.T, scope *upgrade.Scope) error {
+	t.Helper()
+
+	catalog := upgrade.NewCatalog()
+	catalog.Steps.MustRegister(copyBackupPolicies{}, retireBackupPolicies{})
+	return upgrade.NewRunner(catalog, scope).ApplyAll(t.Context(), upgrade.StageMigrate)
+}
+
+// Regression: GitHub #269. The copy left the original in place with the
+// retired controller's finalizer on it, and with that controller gone nothing
+// ever released it, so the original could not be deleted.
+func TestRetireBackupPoliciesReleasesTheFinalizerAndDeletesTheOriginal(t *testing.T) {
+	policy := nightlyPolicy()
+	policy.Finalizers = []string{"storage.simplyblock.io/backuppolicy-finalizer"}
+	scope := migration(t, policy,
+		claim("simplyblock", "data", map[string]string{"storage.simplyblock.io/backup-policy": testPolicyName}))
+
+	if err := runRetire(t, scope); err != nil {
+		t.Fatalf("ApplyAll: %v", err)
+	}
+
+	var original retired.BackupPolicy
+	err := scope.Client.Get(t.Context(), client.ObjectKey{Name: testPolicyName, Namespace: "simplyblock"}, &original)
+	if !apierrors.IsNotFound(err) {
+		t.Errorf("the original is still there (finalizers %v, err %v)", original.Finalizers, err)
+	}
+	var copied simplyblockv1alpha2.StorageBackupPolicy
+	if err := scope.Client.Get(t.Context(),
+		client.ObjectKey{Name: testPolicyName, Namespace: "simplyblock"}, &copied); err != nil {
+		t.Errorf("the copy is gone with the original: %v", err)
+	}
+}
+
+// The original is the only record of what the policy covered until its copy
+// exists, so it is not retired before then.
+func TestRetireBackupPoliciesRefusesAPolicyThatWasNotCopied(t *testing.T) {
+	policy := nightlyPolicy()
+	scope := migration(t, policy)
+
+	err := (retireBackupPolicies{}).Validate(t.Context(), scope,
+		upgrade.Subject{Ref: scope.Ref(policy), Object: policy})
+	if err == nil {
+		t.Fatal("Validate accepted retiring a policy that has no StorageBackupPolicy copy")
+	}
+}
+
+// TestRetireBackupPoliciesNeverDeletesWhileTheLegacyControllerHoldsTheFinalizer.
+// migrate runs on the source release, whose BackupPolicy controller adds its
+// finalizer back to a policy that lacks it. A delete that lands after that
+// hands the controller a policy marked for deletion, and its deletion handler
+// detaches the backend policy the copy adopted and deletes it.
+//
+// Regression: GitHub #269.
+func TestRetireBackupPoliciesNeverDeletesWhileTheLegacyControllerHoldsTheFinalizer(t *testing.T) {
+	policy := nightlyPolicy()
+	policy.Finalizers = []string{legacyPolicyFinalizer}
+	scope := migration(t, policy,
+		claim("simplyblock", "data", map[string]string{"storage.simplyblock.io/backup-policy": testPolicyName}))
+
+	finalizerBack, deletedWhileHeld := false, false
+	key := client.ObjectKey{Name: testPolicyName, Namespace: "simplyblock"}
+	scope.Client = interceptor.NewClient(scope.Client.(client.WithWatch), interceptor.Funcs{
+		Update: func(ctx context.Context, c client.WithWatch, obj client.Object, opts ...client.UpdateOption) error {
+			if err := c.Update(ctx, obj, opts...); err != nil {
+				return err
+			}
+			if _, ok := obj.(*retired.BackupPolicy); !ok || finalizerBack {
+				return nil
+			}
+			// The legacy controller reconciles the update and adds its
+			// finalizer back.
+			finalizerBack = true
+			var held retired.BackupPolicy
+			if err := c.Get(ctx, key, &held); err != nil {
+				return err
+			}
+			controllerutil.AddFinalizer(&held, legacyPolicyFinalizer)
+			return c.Update(ctx, &held)
+		},
+		Delete: func(ctx context.Context, c client.WithWatch, obj client.Object, opts ...client.DeleteOption) error {
+			if _, ok := obj.(*retired.BackupPolicy); ok {
+				var current retired.BackupPolicy
+				if err := c.Get(ctx, key, &current); err == nil &&
+					controllerutil.ContainsFinalizer(&current, legacyPolicyFinalizer) {
+					options := (&client.DeleteOptions{}).ApplyOptions(opts)
+					guarded := options.Preconditions != nil && options.Preconditions.ResourceVersion != nil &&
+						*options.Preconditions.ResourceVersion != current.ResourceVersion
+					if !guarded {
+						deletedWhileHeld = true
+					}
+				}
+			}
+			return c.Delete(ctx, obj, opts...)
+		},
+	})
+
+	if err := runRetire(t, scope); err != nil {
+		t.Fatalf("ApplyAll: %v", err)
+	}
+	if !finalizerBack {
+		t.Fatal("the legacy controller was never simulated, so the test proves nothing")
+	}
+	if deletedWhileHeld {
+		t.Error("the policy was deleted while the legacy controller held its finalizer, " +
+			"which runs the controller's deletion handler against the adopted backend policy")
+	}
+	var original retired.BackupPolicy
+	if err := scope.Client.Get(t.Context(), key, &original); !apierrors.IsNotFound(err) {
+		t.Errorf("the original is still there (finalizers %v, deleting %v, err %v)",
+			original.Finalizers, original.DeletionTimestamp != nil, err)
+	}
+}

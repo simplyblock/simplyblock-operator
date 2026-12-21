@@ -284,7 +284,8 @@ type BackupSpec struct {
 // +kubebuilder:validation:XValidation:rule="!(has(self.enableAtomic4kWrites) && self.enableAtomic4kWrites) || (has(self.enableChecksumValidation) && self.enableChecksumValidation)",message="enableAtomic4kWrites requires enableChecksumValidation to be true"
 type StorageClusterSpec struct {
 	// +operator-sdk:csv:customresourcedefinitions:type=spec,displayName="Enable Node Affinity"
-	// EnableNodeAffinity enables node-affinity placement for storage components.
+	// EnableNodeAffinity keeps a volume's data on the storage node that owns the
+	// volume, on a best-effort basis. It is not Kubernetes pod affinity.
 	// +k8s:immutable
 	// +optional
 	EnableNodeAffinity *bool `json:"enableNodeAffinity,omitempty"`
@@ -415,12 +416,6 @@ type StorageClusterStatus struct {
 	SubPhase string `json:"subPhase,omitempty"`
 	// ClusterName is the resolved backend cluster name.
 	ClusterName string `json:"clusterName,omitempty"`
-	// MgmtNodes is the number of management nodes.
-	// FIXME: Unused for now (API update required?)
-	MgmtNodes *int32 `json:"mgmtNodes,omitempty"`
-	// StorageNodes is the number of storage nodes.
-	// FIXME: Unused for now (API update required?)
-	StorageNodes *int32 `json:"storageNodes,omitempty"`
 	// NQN is the cluster NVM subsystem qualified name.
 	NQN string `json:"nqn,omitempty"`
 	// +operator-sdk:csv:customresourcedefinitions:type=status,displayName="Status"
@@ -450,12 +445,6 @@ type StorageClusterStatus struct {
 	LastDataRealignmentAt *metav1.Time `json:"lastDataRealignmentAt,omitempty"`
 	// ErasureCodingScheme is the active erasure-coding layout, for example, `2x1`.
 	ErasureCodingScheme string `json:"erasureCodingScheme,omitempty"`
-	// LastUpdated is the last backend update timestamp.
-	// FIXME: Unused for now (API update required?)
-	LastUpdated *metav1.Time `json:"lastUpdated,omitempty"`
-	// Created is the backend creation timestamp.
-	// FIXME: Unused for now (API update required?)
-	Created *metav1.Time `json:"created,omitempty"`
 	// +operator-sdk:csv:customresourcedefinitions:type=status,displayName="Configured"
 	// Configured indicates whether initial cluster setup completed.
 	Configured bool `json:"configured,omitempty"`

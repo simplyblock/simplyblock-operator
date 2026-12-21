@@ -44,7 +44,7 @@ func renderedWithJournal(
 	node := &simplyblockv1alpha2.StorageNode{
 		Spec: simplyblockv1alpha2.StorageNodeSpec{
 			Config: simplyblockv1alpha2.StorageNodeConfig{
-				DeviceNames: []string{"/dev/sda"},
+				DeviceNames: &[]string{"/dev/sda"},
 				JournalManager: &simplyblockv1alpha2.JournalManagerSpec{
 					PercentPerDevice: ptr.To(percent),
 				},
@@ -187,7 +187,7 @@ func renderedWithBlockFormat(
 	}
 	node := &simplyblockv1alpha2.StorageNode{
 		Spec: simplyblockv1alpha2.StorageNodeSpec{
-			Config: simplyblockv1alpha2.StorageNodeConfig{DeviceNames: []string{"/dev/sda"}},
+			Config: simplyblockv1alpha2.StorageNodeConfig{DeviceNames: &[]string{"/dev/sda"}},
 		},
 	}
 	out := map[string]string{}

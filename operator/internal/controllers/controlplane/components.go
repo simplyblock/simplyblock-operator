@@ -126,6 +126,11 @@ var componentTable = []component{
 		why:    "it keeps the record of what happened; the fleet serves without it",
 	},
 	{
+		name: ComponentAlertmanager, kind: kindStatefulSet, essential: false,
+		object: alertmanagerStatefulSet,
+		why:    "it delivers alerts about the fleet; the fleet serves without it",
+	},
+	{
 		name: ComponentFDBExporter, kind: kindDeployment, essential: false,
 		why: "it publishes metrics about a database that is serving either way",
 	},

@@ -23,6 +23,8 @@ package deployment
 import (
 	"context"
 	"fmt"
+	"maps"
+	"slices"
 	"sort"
 	"strings"
 
@@ -35,6 +37,7 @@ import (
 
 	simplyblockv1alpha2 "github.com/simplyblock/simplyblock-operator/api/v1alpha2"
 	"github.com/simplyblock/simplyblock-operator/internal/erasurecoding"
+	"github.com/simplyblock/simplyblock-operator/internal/utils"
 )
 
 // finding is one thing validation found, carrying the reason its event is raised
@@ -103,19 +106,24 @@ func (r *ClusterDeploymentConfigReconciler) validate(
 		findings = append(findings, finding{reason: DeviceNotFound, message: found})
 	}
 
-	if found := r.missingSites(ctx, config); found != "" {
-		findings = append(findings, finding{reason: MissingSites, message: found})
-	}
-	if found := r.siteMismatches(ctx, config); found != "" {
-		findings = append(findings, finding{reason: SiteMismatch, message: found})
-	}
-
 	overflow, err := r.failureDomainOverflow(ctx, config)
 	if err != nil {
 		return nil, err
 	}
 	if overflow != "" {
 		findings = append(findings, finding{reason: TooManyFailureDomains, message: overflow})
+	}
+
+	if found := workersSharingAHostname(config); len(found) > 0 {
+		findings = append(findings, finding{
+			reason: WorkersShareAHostname,
+			message: fmt.Sprintf(
+				"workers %s share the first label of their names, which is the name a "+
+					"worker's storage node API is published under, so the control plane "+
+					"would reach one worker's agent when it means the other's: give the "+
+					"Kubernetes nodes names that differ before the first dot",
+				strings.Join(found, "; ")),
+		})
 	}
 
 	if found := duplicateWorkers(config); len(found) > 0 {
@@ -131,7 +139,7 @@ func (r *ClusterDeploymentConfigReconciler) validate(
 
 	// What spans one cluster spans one node set of a supercluster's document,
 	// since each node set becomes a member cluster (design-superclusters.md
-	// §5.1): its stripe, its interfaces, and its limits.
+	// §5.1): its stripe, its network attachments, and its limits.
 	stripe, err := ClusterStripeChecks(ctx, r.Client, config.Namespace, config)
 	if err != nil {
 		return nil, err
@@ -140,7 +148,7 @@ func (r *ClusterDeploymentConfigReconciler) validate(
 		findings = append(findings, finding{reason: check.Reason, message: check.Message})
 	}
 	for _, scope := range clusterScopes(config, members) {
-		if found := conflictingInterfaces(scope.document); found != "" {
+		if found := conflictingAttachments(scope.document); found != "" {
 			findings = append(findings, finding{reason: WorkerNotFound, message: scope.prefix + found})
 		}
 		if found := failureDomainLayoutRefusal(scope.document); found != "" {
@@ -229,47 +237,58 @@ func duplicateWorkers(config *simplyblockv1alpha2.ClusterDeploymentConfig) []str
 	return sortedKeys(repeated)
 }
 
-// conflictingInterfaces reports groups that name different network interfaces.
+// workersSharingAHostname lists the workers of the document whose names begin
+// with the same DNS label, grouped by that label.
 //
-// A DaemonSet is one object for every node it schedules and its pod template
-// cannot differ per group, so the interfaces are the cluster's whichever group
-// states them. A document whose groups disagree therefore describes something the
-// expansion cannot build, and taking the first silently would bind every node to
-// one group's network while the document said otherwise.
-func conflictingInterfaces(config *simplyblockv1alpha2.ClusterDeploymentConfig) string {
-	mgmt := map[string]struct{}{}
-	data := map[string]struct{}{}
+// A worker's storage node API is published in the cluster's headless Service
+// under the first label of the worker's name (utils.NodeHostnameLabel), and the
+// control plane reaches the agent by that name. vm12.site-a and vm12.site-b are
+// two Kubernetes nodes and one published name with two addresses behind it: the
+// control plane read one worker's drives and told the other to bind them, and
+// the node add failed on a PCI address its host does not have (lab, 2026-12-15).
+// With the same drive layout on both it would not have failed.
+func workersSharingAHostname(config *simplyblockv1alpha2.ClusterDeploymentConfig) []string {
+	byLabel := map[string]map[string]struct{}{}
+	for _, set := range config.Spec.NodeSets {
+		for _, group := range set.Groups {
+			for _, worker := range group.Workers {
+				label := utils.NodeHostnameLabel(worker)
+				if byLabel[label] == nil {
+					byLabel[label] = map[string]struct{}{}
+				}
+				byLabel[label][worker] = struct{}{}
+			}
+		}
+	}
+	var shared []string
+	for _, label := range slices.Sorted(maps.Keys(byLabel)) {
+		if len(byLabel[label]) > 1 {
+			shared = append(shared, strings.Join(sortedKeys(byLabel[label]), " and "))
+		}
+	}
+	return shared
+}
+
+// conflictingAttachments reports groups that attach their storage nodes through
+// different NetworkAttachmentDefinitions.
+//
+// The groups of one cluster attach through the same definitions, as the API's
+// networkAttachment field states. Host NICs are not held to that: each storage
+// node is added with its own group's mgmtInterface and dataInterfaces, so
+// groups whose machines name their NICs differently share a cluster.
+func conflictingAttachments(config *simplyblockv1alpha2.ClusterDeploymentConfig) string {
 	attachments := map[string]struct{}{}
 	for _, set := range config.Spec.NodeSets {
 		for _, group := range set.Groups {
 			if attachment := group.NetworkAttachment; attachment != nil {
 				attachments[attachmentLabel(attachment)] = struct{}{}
 			}
-			if group.MgmtInterface != "" {
-				mgmt[group.MgmtInterface] = struct{}{}
-			}
-			if len(group.DataInterfaces) > 0 {
-				data[strings.Join(group.DataInterfaces, ",")] = struct{}{}
-			}
 		}
-	}
-
-	if len(mgmt) > 1 {
-		return fmt.Sprintf(
-			"the groups name different management interfaces (%s), and one DaemonSet "+
-				"serves every node of a cluster, so they cannot differ",
-			strings.Join(sortedKeys(mgmt), ", "))
-	}
-	if len(data) > 1 {
-		return fmt.Sprintf(
-			"the groups name different data interfaces (%s), and one DaemonSet serves "+
-				"every node of a cluster, so they cannot differ",
-			strings.Join(sortedKeys(data), "; "))
 	}
 	if len(attachments) > 1 {
 		return fmt.Sprintf(
-			"the groups name different network attachments (%s), and one DaemonSet serves "+
-				"every node of a cluster, so they cannot differ",
+			"the groups name different network attachments (%s), and the groups of a "+
+				"cluster attach through the same definitions",
 			strings.Join(sortedKeys(attachments), "; "))
 	}
 	return ""
@@ -456,56 +475,6 @@ func (r *ClusterDeploymentConfigReconciler) failureDomainsRequired(
 	return cluster.Spec.EnableFailureDomains != nil && *cluster.Spec.EnableFailureDomains
 }
 
-// missingSites reports a sync-replication document whose groups do not all
-// declare a site. Like a missing failure domain, provisioning holds on it
-// rather than failing, so a document approved without a site per group produces
-// nodes the backend refuses at add time.
-func (r *ClusterDeploymentConfigReconciler) missingSites(
-	ctx context.Context, config *simplyblockv1alpha2.ClusterDeploymentConfig,
-) string {
-	// On a stretched cluster an empty group site is the cluster's site
-	// (groupSite), so no group can be missing one.
-	if !r.syncReplicationRequired(ctx, config) || r.stretchedSiteOf(ctx, config) != "" {
-		return ""
-	}
-
-	var found []string
-	for _, set := range config.Spec.NodeSets {
-		for _, group := range set.Groups {
-			if group.Site == "" {
-				found = append(found, set.Name+"/"+group.Name)
-			}
-		}
-	}
-	if len(found) == 0 {
-		return ""
-	}
-	return fmt.Sprintf(
-		"the cluster has sync replication enabled and group %s %s no site; "+
-			"provisioning holds until each declares one",
-		strings.Join(found, ", "), plural(len(found), "declares", "declare"))
-}
-
-// syncReplicationRequired reports whether the document's cluster has sync
-// replication enabled, whether the document creates the cluster or adds to one
-// that already exists.
-func (r *ClusterDeploymentConfigReconciler) syncReplicationRequired(
-	ctx context.Context, config *simplyblockv1alpha2.ClusterDeploymentConfig,
-) bool {
-	if config.Spec.ClusterRef == "" {
-		template := config.Spec.Cluster
-		return template != nil && template.EnableSyncReplication != nil &&
-			*template.EnableSyncReplication
-	}
-
-	var cluster simplyblockv1alpha2.StorageCluster
-	key := client.ObjectKey{Namespace: config.Namespace, Name: config.Spec.ClusterRef}
-	if err := r.Get(ctx, key, &cluster); err != nil {
-		return false
-	}
-	return cluster.Spec.EnableSyncReplication != nil && *cluster.Spec.EnableSyncReplication
-}
-
 // failureDomainLayoutRefusal is why the control plane would refuse to activate
 // the cluster a document creates in failure-domain mode, or nothing. The control
 // plane checks the layout at a fresh activation alone, after the cluster has
@@ -663,56 +632,6 @@ func (r *ClusterDeploymentConfigReconciler) growthLimit(
 	return fmt.Sprintf(
 		"the document adds %d storage nodes to cluster %s, which has %d, and a cluster holds at most %d",
 		total.nodes()-held.nodes(), cluster.Name, held.nodes(), maxStorageNodesPerCluster), nil
-}
-
-// siteMismatches reports the node groups of a stretched cluster's document whose
-// site is not the cluster's. A stretched cluster's site is the whole Kubernetes
-// cluster it runs on, so a group naming the other site would add nodes running
-// here to the other site's half of the backend cluster. An empty site is
-// missingSites' finding, not this one.
-func (r *ClusterDeploymentConfigReconciler) siteMismatches(
-	ctx context.Context, config *simplyblockv1alpha2.ClusterDeploymentConfig,
-) string {
-	site := r.stretchedSiteOf(ctx, config)
-	if site == "" {
-		return ""
-	}
-
-	var found []string
-	for _, set := range config.Spec.NodeSets {
-		for _, group := range set.Groups {
-			if group.Site != "" && group.Site != site {
-				found = append(found, fmt.Sprintf("%s/%s (site %s)", set.Name, group.Name, group.Site))
-			}
-		}
-	}
-	if len(found) == 0 {
-		return ""
-	}
-	return fmt.Sprintf(
-		"this document deploys site %s of a stretched cluster, and group %s %s another site; "+
-			"every group must be on site %s",
-		site, strings.Join(found, ", "), plural(len(found), "names", "name"), site)
-}
-
-// stretchedSiteOf is the site of the stretched cluster the document creates or
-// grows, empty when the cluster is not one site of a stretched cluster.
-func (r *ClusterDeploymentConfigReconciler) stretchedSiteOf(
-	ctx context.Context, config *simplyblockv1alpha2.ClusterDeploymentConfig,
-) string {
-	if config.Spec.ClusterRef == "" {
-		if template := config.Spec.Cluster; template != nil && template.Stretched != nil {
-			return template.Stretched.Site
-		}
-		return ""
-	}
-
-	var cluster simplyblockv1alpha2.StorageCluster
-	key := client.ObjectKey{Namespace: config.Namespace, Name: config.Spec.ClusterRef}
-	if err := r.Get(ctx, key, &cluster); err != nil {
-		return ""
-	}
-	return cluster.StretchedSite()
 }
 
 // groupsWithNetworkAttachments names the groups that attach their storage nodes

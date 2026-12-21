@@ -602,10 +602,18 @@ rejections document.
 == Network
 
 #grid((1.3fr, 2.6fr, 2.6fr), ([To], [Before the run], [In the draft]),
-  [Use another management interface], [No setting. The run takes the interface holding the node's internal IP (section 7.2).], [Set the group's `mgmtInterface`. Every group of one cluster has to name the same interface.],
-  [Use other data interfaces], [No setting. The ranking is fixed (section 7.3).], [Set the group's `dataInterfaces`. Every group of one cluster has to name the same interfaces.],
+  [Use another management interface], [No setting. The run takes the interface holding the node's internal IP (section 7.2).], [Set the group's `mgmtInterface`. The groups of one cluster may name different interfaces: each storage node is added with its own group's.],
+  [Use other data interfaces], [No setting. The ranking is fixed (section 7.3).], [Set the group's `dataInterfaces`. The groups of one cluster may name different interfaces: each storage node is added with its own group's.],
   [Attach through Multus], [Set `spec.discover.networkAttachment.management`, and `.data` for a separate data network. In the chart: `discovery.networkAttachment.management` and `.data`.], [Set the group's `networkAttachment` and remove its interfaces. Every group of one document has to name the same attachments.],
 )
+
+#v(4pt)
+#note[Known limitation: moving a storage node to another worker (`StorageNodeOps` action `Migrate`) needs a
+worker whose interfaces have the same names as the node's current worker. The control plane looks the node's
+interfaces up on the new worker by their old names. When one is missing there, the move fails after it has
+started, and the node that was online is left offline. Nothing refuses such a move before it starts. Until
+this is fixed (simplyblock-operator issue 1246), move a node only to a worker whose interfaces are named as
+on its current one.]
 
 == Topology
 

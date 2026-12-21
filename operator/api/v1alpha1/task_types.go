@@ -7,9 +7,6 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 )
 
-// EDIT THIS FILE!  THIS IS SCAFFOLDING FOR YOU TO OWN!
-// NOTE: json tags are required.  Any new fields you add must have json tags for the fields to be serialized.
-
 // TaskSpec defines the desired state of Task
 type TaskSpec struct {
 	// +operator-sdk:csv:customresourcedefinitions:type=spec,displayName="Cluster Name"
@@ -18,10 +15,6 @@ type TaskSpec struct {
 	// +operator-sdk:csv:customresourcedefinitions:type=spec,displayName="Task ID"
 	// TaskID filters results to a specific backend task when set.
 	TaskID string `json:"taskID,omitempty"`
-	// +operator-sdk:csv:customresourcedefinitions:type=spec,displayName="Subtasks"
-	// Subtasks includes related child subtasks when supported by the backend.
-	// FIXME: Unused for now
-	Subtasks bool `json:"subtasks,omitempty"`
 }
 
 // TaskStatus defines the observed state of Task.
@@ -42,12 +35,6 @@ type TaskEntry struct {
 	TaskResult string `json:"taskResult,omitempty"`
 	// Canceled indicates whether the task was canceled.
 	Canceled bool `json:"canceled,omitempty"`
-	// ParentTask is the parent task UUID when this task is a subtask.
-	// FIXME: Unused for now
-	ParentTask string `json:"parentTask,omitempty"`
-	// StartedAt is the backend-reported task start timestamp.
-	// FIXME: Unused for now
-	StartedAt *metav1.Time `json:"startedAt,omitempty"`
 	// Retried is the number of retry attempts made for the task.
 	Retried *int32 `json:"retried,omitempty"`
 }

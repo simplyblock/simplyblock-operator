@@ -135,6 +135,10 @@ kubectl -n simplyblock get storagefenceremediation
 | `Blocked`         | A volume of another CSI driver is attached; see `status.message`.              |
 | `Tainted`         | The out-of-service taint is on the node.                                       |
 
+The install's Prometheus alerts on a worker that stays fenced, an arbiter that is
+partitioned or cannot read its record, and a remediation that is blocked or
+waiting. See [Storage state alerts](state-alerts.md#two-node-arbitration-and-fencing).
+
 ## When a node stays fenced
 
 - **State `releasable` for a long time.** The operator logs `host fence

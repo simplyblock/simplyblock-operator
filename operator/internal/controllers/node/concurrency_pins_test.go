@@ -34,8 +34,8 @@ func TestNodeControllersUnderARaisedDefault(t *testing.T) {
 		// A CheckHealth action calls StorageDeviceHealthMonitor.CheckHealth,
 		// which writes its smartFail map without a lock.
 		{"storagedeviceops", (&StorageDeviceOpsReconciler{}).SetupWithManager, 1},
-		// No state shared between clusters: the raised default applies.
-		{"storagenode-remote", (&RemoteNodeReconciler{}).SetupWithManager, 4},
+		// Sets no pin of its own: the raised default applies.
+		{"storagenode", (&StorageNodeReconciler{}).SetupWithManager, 4},
 	}
 	for _, tc := range cases {
 		t.Run(tc.controller, func(t *testing.T) {

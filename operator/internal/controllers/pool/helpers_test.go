@@ -133,6 +133,9 @@ type controlPlane struct {
 	puts    int
 	deletes int
 	hosts   []string
+	// lastPut is the body of the most recent update, as the control plane
+	// read it.
+	lastPut map[string]any
 
 	// lastAuth is the Authorization header of the most recently handled
 	// request, which is what a test checks a call authenticated with.
@@ -179,6 +182,7 @@ func (cp *controlPlane) handle(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, cp.pool)
 	case r.Method == http.MethodPut:
 		cp.puts++
+		cp.lastPut = readUpdate(cp.t, r)
 		writeJSON(w, cp.pool)
 	case r.Method == http.MethodDelete:
 		cp.deletes++
@@ -289,4 +293,32 @@ func assignmentLabels(poolName string, managed bool) map[string]string {
 		labels[LabelManagedBy] = ManagedByStorageCluster
 	}
 	return labels
+}
+
+// updatablePoolFields are the fields the control plane's pool update reads
+// (sbcli simplyblock_web/api/v2/cluster/storage_pool, UpdatableStoragePoolParams).
+// It ignores any other field and answers 204 all the same, so an update naming
+// a field it does not know is a limit silently dropped: pool_max and lvol_max,
+// the create call's names, were (cluster_81, 2026-12-16).
+var updatablePoolFields = map[string]bool{
+	"name": true, "max_size": true, "volume_max_size": true,
+	"max_rw_iops": true, "max_rw_mbytes": true, "max_r_mbytes": true, "max_w_mbytes": true,
+	"lvols_cr_name": true, "lvols_cr_namespace": true, "lvols_cr_plural": true,
+	"dhchap_rotation_interval": true,
+}
+
+// readUpdate decodes a pool update and fails the test on a field the control
+// plane would ignore.
+func readUpdate(t *testing.T, r *http.Request) map[string]any {
+	t.Helper()
+	body := map[string]any{}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		t.Errorf("decode the pool update: %v", err)
+	}
+	for key := range body {
+		if !updatablePoolFields[key] {
+			t.Errorf("the pool update sends %q, which the control plane ignores", key)
+		}
+	}
+	return body
 }

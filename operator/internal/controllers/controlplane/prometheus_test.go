@@ -271,7 +271,7 @@ func TestAnUpgradeCopiesTheOldPrometheusBeforeReplacingIt(t *testing.T) {
 	r := &ControlPlaneReconciler{Client: c, Scheme: testScheme(t)}
 	apply := func() {
 		t.Helper()
-		if err := r.applyEverything(ctx, cp, tasksHold{}); err != nil {
+		if err := r.applyEverything(ctx, cp); err != nil {
 			t.Fatalf("apply: %v", err)
 		}
 	}
@@ -332,7 +332,7 @@ func TestAnUpgradeRemovesTheObjectStore(t *testing.T) {
 	c := monitoringClient(t, append([]client.Object{cp}, leftovers...)...)
 	r := &ControlPlaneReconciler{Client: c, Scheme: testScheme(t)}
 
-	if err := r.applyEverything(ctx, cp, tasksHold{}); err != nil {
+	if err := r.applyEverything(ctx, cp); err != nil {
 		t.Fatalf("apply: %v", err)
 	}
 	for _, obj := range leftovers {
@@ -398,7 +398,7 @@ func TestAKindTheClusterDoesNotServeIsLeftOutOfTheInstall(t *testing.T) {
 	c := openShiftMonitoringClient(t, "", cp)
 	r := &ControlPlaneReconciler{Client: c, Scheme: testScheme(t)}
 
-	if err := r.applyEverything(context.Background(), cp, tasksHold{}); err != nil {
+	if err := r.applyEverything(context.Background(), cp); err != nil {
 		t.Fatalf("apply on a cluster without ScrapeConfig: %v", err)
 	}
 	if !servingCertificateApplied(t, c) {
@@ -420,7 +420,7 @@ func TestARefusedMonitoringObjectDoesNotHoldBackTheServingCertificate(t *testing
 	c := openShiftMonitoringClient(t, "ServiceMonitor", cp)
 	r := &ControlPlaneReconciler{Client: c, Scheme: testScheme(t)}
 
-	if err := r.applyEverything(context.Background(), cp, tasksHold{}); err == nil {
+	if err := r.applyEverything(context.Background(), cp); err == nil {
 		t.Error("the refused ServiceMonitor was not reported")
 	}
 	if !servingCertificateApplied(t, c) {

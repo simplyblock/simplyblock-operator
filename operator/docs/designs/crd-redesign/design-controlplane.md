@@ -241,6 +241,22 @@ does not exist, which is every control plane today (§8).
 readiness probe that is the control plane's own error rather than a
 paraphrase of it.
 
+`status.conditions` carries what the phase cannot. `FoundationDBScaled` is
+whether the database runs the coordinator count and redundancy mode the spec
+asks for, and while it does not its reason says whether the FoundationDB
+operator is carrying a change out or the operator is holding one (§4.5).
+`FaultTolerant` is whether the control plane survives the loss of one worker,
+and a control plane of one coordinator or one management API replica, which is
+what a one-node cluster runs, is `Available` with `FaultTolerant: False` saying
+what it cannot survive rather than a phase pretending otherwise. It is judged by
+what the FoundationDB operator reports the database runs (the redundancy mode
+in `status.databaseConfiguration` and the coordinators in
+`status.connectionString`, the lower of the two) and not by the count last
+handed to it, and a database not yet fully replicated is not fault tolerant
+either (`NotFullyReplicated`): a grow from one coordinator to three is `False`
+until the database runs double redundancy on three coordinators and has copied
+its data to both copies.
+
 ### 3.4 Examples
 
 A control plane the operator installs, which is what a fresh deployment gets:
@@ -560,6 +576,64 @@ With `spec.source.managed` the operator installed nothing, so deletion removes
 the object and touches neither the endpoint nor its data. The same
 `StorageCluster` hold still applies, because a namespace whose clusters have no
 control plane to reach is a namespace of objects nothing can reconcile.
+
+### 4.5 Scaling the database
+
+`spec.source.local.foundationDB.replicas` is the coordinator count, and a
+change to it on an installed control plane is carried out by the FoundationDB
+operator: steady state rewrites the `FoundationDBCluster` with the new process
+counts and the redundancy mode that goes with the count (`single` below three,
+`double` from three, `triple` from five), and the FoundationDB operator derives
+the coordinator count from the mode, one for `single`, three for `double`, and
+five for `triple`. Its own pass is ordered the safe way. Going up it recruits
+the new process groups before it configures the higher redundancy and elects
+the extra coordinators; going down it configures the lower redundancy first,
+marks the excess process groups, excludes them and elects the coordinators off
+them in the same pass, and removes a process group only once its data has moved
+and it holds no coordinator, so the last coordinator is never removed. A
+coordinator move rewrites the cluster-file ConfigMap, which the kubelet
+refreshes in every workload that mounts it as a directory. None of them is
+restarted for it: a running client follows the move on its own
+([#466](https://github.com/simplyblock/simplyblock-operator/issues/466)). A
+control plane of one coordinator and one management API replica is a valid
+installed state, which is what a one-node cluster has before it grows and after
+it shrinks back.
+
+**The operator decides only whether to hand the change over.** The scale
+decision runs before the apply of every steady-state pass, and a change it
+holds is applied at the count the database already runs, so the FoundationDB
+operator never sees it. It is held, with the reason on the `FoundationDBScaled`
+condition and a `ScalingHeld` event when the reason changes, while:
+
+| Reason                  | While                                                                                                                                                                                                                                                                                            | Released by                 |
+|-------------------------|--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|-----------------------------|
+| `HostMaintenanceActive` | A `HostMaintenance` window of this control plane is not finished: it has the coordinators moved off a worker and its zone in maintenance mode, and a count change would re-elect them onto it                                                                                                    | The window ending           |
+| `OperationActive`       | Another `ControlPlaneOps` holds `status.activeOpsRef`                                                                                                                                                                                                                                            | The operation ending        |
+| `DatabaseNotSettled`    | The database is not available, not fully replicated, or the FoundationDB operator reports an earlier generation reconciled than the one it was given: a shrink would remove copies the data still needs, and a grow would be configured on a database that cannot accept it                      | The database becoming whole |
+| `NotEnoughWorkers`      | A grow asks for more coordinators than there are workers the database may run on (its node selector and tolerations, `fdb_placement.go`). The FoundationDB operator elects one coordinator per worker and never two, so the grow would leave it electing forever. A shrink is never held on this | Workers joining             |
+
+A change handed over is `FoundationDBScaled: False` with reason `Scaling` and
+a `ScalingStarted` event naming the counts and the sequence the FoundationDB
+operator runs, until that operator reports the generation reconciled and the
+database fully replicated, which is `True` with reason `Reconciled` and one
+`ScalingComplete` event. A second change while the first is under way waits
+on `DatabaseNotSettled`.
+
+The management API replica count is a Deployment field and needs no hold: the
+apply writes it, and `FaultTolerant` says what one replica cannot survive.
+
+The chart renders the count from `controlplane.foundationdb.redundancyMode`,
+and the bootstrap reconciler applies the rendered `ControlPlane` with force
+whenever it changes, which is every chart version. An upgrade therefore keeps
+the count the live `ControlPlane` has unless the release changed
+`redundancyMode`, which the chart tells from the `ControlPlane` the previous
+release rendered into the bootstrap ConfigMap; without that record it keeps
+the live count. A count changed on the `ControlPlane` survives `helm upgrade`,
+and a changed `redundancyMode` still reaches it. The bootstrap reconciler is
+left generic rather than taught to skip the field: an apply that leaves out a
+field its manager owns removes it, so skipping it would reset the count to the
+default rather than leave it alone. A render that cannot read the cluster
+(`helm template`, GitOps tools) renders the mode's count.
 
 ---
 
@@ -956,6 +1030,9 @@ Events land on the object an administrator has open. For this kind that is the
 | A deletion is held because clusters still exist                        | `Warning` | `ClustersStillPresent` | `ControlPlane`    |
 | A managed endpoint could not be resolved or reached                    | `Warning` | `EndpointUnreachable`  | `ControlPlane`    |
 | The credentials Secret is missing or malformed                         | `Warning` | `CredentialsError`     | `ControlPlane`    |
+| A coordinator count change was handed to the FoundationDB operator     | `Normal`  | `ScalingStarted`       | `ControlPlane`    |
+| A coordinator count change is held, and why (§4.5)                     | `Warning` | `ScalingHeld`          | `ControlPlane`    |
+| The database runs the count and mode the spec asks for again           | `Normal`  | `ScalingComplete`      | `ControlPlane`    |
 | A `Backup` run created a `FoundationDBBackup`                          | `Normal`  | `BackupRequested`      | `ControlPlaneOps` |
 | A `Backup` run triggered the one already configured                    | `Normal`  | `BackupTriggered`      | `ControlPlaneOps` |
 | The operation is waiting for another to release the lock               | `Normal`  | `OperationQueued`      | `ControlPlaneOps` |
@@ -1154,10 +1231,18 @@ The chart renders the block from `tls.enabled` and `tls.mutual_enabled` rather
 than leaving it out, so a release gets the answer its values state rather than
 this kind's default. Both of those values are on as well, which makes TLS what a
 plain `helm install` produces. It has a prerequisite: cert-manager issues the
-certificates, and the chart refuses to render where `cert-manager.io/v1` is not
-served rather than installing something quieter than what the values say. The
-refusal names both ways out, because a deployment reaching it did not ask for the
-thing it is being refused.
+certificates. Where `cert-manager.io/v1` is not served, the release is rendered
+only when this kind installs cert-manager itself (`prerequisites.installCertManager`,
+which the chart's `controlplane.local.prerequisites.installCertManager` sets). The
+release then carries no cert-manager object: the CA bundle and the client
+certificates are the operator's and the `SimplyblockDriver`'s to issue under
+every install, so a release whose cert-manager arrived through the operator ends
+up with the same objects as one where it was there first, and the admission
+webhooks start on their self-signed certificate until the next render finds
+cert-manager served. Everywhere else the chart refuses to render rather than
+installing something quieter than what the values say. The refusal names the
+ways out, because a deployment reaching it did not ask for the thing it is being
+refused.
 
 FoundationDB's own connections are the second listener, and they follow the
 client-certificate decision rather than the serving one: peer TLS between

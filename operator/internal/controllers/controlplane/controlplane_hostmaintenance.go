@@ -166,7 +166,8 @@ func (r *ControlPlaneReconciler) releaseWindow(
 
 // nodeRequests maps a Node to the control plane whose namespace holds a
 // FoundationDB pod on it or a window for it, so that a cordon, an uncordon, and
-// a deletion each reach the raise.
+// a deletion each reach the raise. A task runner pod on it counts as well: the
+// cordon of its worker is what can lift the hold on it (taskshold.go).
 func (r *ControlPlaneReconciler) nodeRequests(ctx context.Context, obj client.Object) []reconcile.Request {
 	node, ok := obj.(*corev1.Node)
 	if !ok {
@@ -174,8 +175,14 @@ func (r *ControlPlaneReconciler) nodeRequests(ctx context.Context, obj client.Ob
 	}
 	namespaces := map[string]bool{}
 
-	var pods corev1.PodList
-	if err := r.List(ctx, &pods, client.HasLabels{utils.LabelFDBClusterName}); err == nil {
+	for _, selector := range []client.ListOption{
+		client.HasLabels{utils.LabelFDBClusterName},
+		client.MatchingLabels{appLabel: ComponentTasks},
+	} {
+		var pods corev1.PodList
+		if err := r.List(ctx, &pods, selector); err != nil {
+			continue
+		}
 		for i := range pods.Items {
 			if pods.Items[i].Spec.NodeName == node.Name {
 				namespaces[pods.Items[i].Namespace] = true

@@ -23,7 +23,6 @@ import (
 
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
-	simplyblockv1alpha1 "github.com/simplyblock/simplyblock-operator/api/v1alpha1"
 	simplyblockv1alpha2 "github.com/simplyblock/simplyblock-operator/api/v1alpha2"
 	"github.com/simplyblock/simplyblock-operator/internal/erasurecoding"
 	"github.com/simplyblock/simplyblock-operator/internal/utils"
@@ -38,8 +37,7 @@ import (
 // StorageNode.STATUS_REMOVED for the same reason: a removed node's stale domain
 // assignment must not inflate that domain's apparent host count for either the
 // activation gate below or the removal gate beside it. The worker is the host,
-// so a multi-socket worker's nodes count once. A remote node is the peer
-// site's node of a stretched cluster, has no worker here, and is skipped.
+// so a multi-socket worker's nodes count once.
 func FailureDomainHosts(
 	ctx context.Context, c client.Client, namespace, clusterName string,
 ) (map[string]int32, error) {
@@ -49,7 +47,7 @@ func FailureDomainHosts(
 	}
 	hostDomains := map[string]int32{}
 	for _, node := range nodes.Items {
-		if node.Spec.ClusterRef != clusterName || node.IsRemote() ||
+		if node.Spec.ClusterRef != clusterName ||
 			node.Status.Status == utils.NodeStatusRemoved {
 			continue
 		}
@@ -60,37 +58,6 @@ func FailureDomainHosts(
 		hostDomains[node.Spec.WorkerNode] = int32(domain)
 	}
 	return hostDomains, nil
-}
-
-// HostHasSurvivingSibling reports whether any storage node other than
-// excludeUUID is still reported at mgmtIP within clusterName.
-//
-// A multi-node host runs more than one storage node, all sharing one
-// management IP in FailureDomainHosts' per-host map, so a caller must not treat
-// the whole host as gone when only one of its nodes is being removed.
-//
-// It fails closed on a List error, reporting no confirmed sibling, so the
-// caller's default stays "assume the host disappears" rather than silently
-// skipping a real single-node removal.
-func HostHasSurvivingSibling(
-	ctx context.Context, c client.Client, namespace, clusterName, mgmtIP, excludeUUID string,
-) bool {
-	var sets simplyblockv1alpha1.StorageNodeSetList
-	if err := c.List(ctx, &sets, client.InNamespace(namespace)); err != nil {
-		return false
-	}
-	for _, set := range sets.Items {
-		if set.Spec.ClusterName != clusterName {
-			continue
-		}
-		for _, node := range set.Status.Nodes {
-			if node.MgmtIp == mgmtIP && node.UUID != excludeUUID &&
-				node.Status != utils.NodeStatusRemoved {
-				return true
-			}
-		}
-	}
-	return false
 }
 
 // RemovalBalanceViolation validates a set of post-removal per-domain host
@@ -144,9 +111,10 @@ func RemovalBalanceViolation(counts map[int32]int) string {
 // simplyblock_core's fd_activation_domain_count_violation and the equal-hosts
 // rule of cluster_activate so the two stay in lockstep.
 //
-// The domain floor is erasurecoding.Scheme.MinimumFailureDomains: the higher of
-// npcs+2, so a later add or remove has a spare domain to relocate a role onto,
-// and ndcs+npcs, so each chunk of a stripe has a domain of its own.
+// The domain floor is erasurecoding.Scheme.MinimumFailureDomains: ndcs+1, and
+// at least two. With two parity chunks the floor tolerates the loss of one
+// domain, and the control plane reports the cluster degraded until it has
+// ndcs+npcs, a domain for each chunk of a stripe.
 //
 // It returns a human-readable reason when the cluster is not ready and the
 // empty string when it is.

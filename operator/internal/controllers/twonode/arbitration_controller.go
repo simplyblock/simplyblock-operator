@@ -19,6 +19,7 @@ import (
 	"context"
 	"time"
 
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/client-go/tools/events"
 	ctrl "sigs.k8s.io/controller-runtime"
@@ -122,6 +123,9 @@ func (r *ArbitrationReconciler) Reconcile(ctx context.Context, req ctrl.Request)
 	log := logf.FromContext(ctx)
 	var cluster simplyblockv1alpha2.StorageCluster
 	if err := r.Get(ctx, req.NamespacedName, &cluster); err != nil {
+		if apierrors.IsNotFound(err) {
+			forgetArbitration(req.Name)
+		}
 		return ctrl.Result{}, client.IgnoreNotFound(err)
 	}
 	// A supercluster has no nodes and its UUID names no backend cluster, so
@@ -159,7 +163,7 @@ func (r *ArbitrationReconciler) Reconcile(ctx context.Context, req ctrl.Request)
 	rec, err := r.API.Get(ctx, &cluster)
 	if err != nil || rec == nil {
 		// Unreadable or not initialized: no verdict to follow, so nothing changes.
-		msg := "the control plane holds no arbitration record yet"
+		msg := msgNoRecord
 		if err != nil {
 			msg = msgRecordUnreadable + err.Error()
 			log.Info("arbitration record unreadable; leaving taints as they are", "error", err.Error())

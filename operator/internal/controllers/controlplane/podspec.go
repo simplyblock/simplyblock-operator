@@ -143,15 +143,15 @@ func monitoringSecretEnv(managed *simplyblockv1alpha2.LocalControlPlane) []corev
 	}}
 }
 
-// clusterFileMount is how a container reaches FoundationDB. The ConfigMap behind
-// it is written by the FoundationDB operator and re-written when the
-// coordinators change, which is why the workloads that mount it are annotated
-// for restart on its change.
+// clusterFileMount is how a container reaches FoundationDB. The FoundationDB
+// operator rewrites the ConfigMap behind it when the coordinators move. A
+// running client follows the move without reading the file again, and the
+// directory mount, which the kubelet refreshes, gives a client process started
+// later the current file. No workload is restarted for the change.
 func clusterFileMount() corev1.VolumeMount {
 	return corev1.VolumeMount{
 		Name:      clusterFileVolume,
-		MountPath: clusterFilePath,
-		SubPath:   clusterFileSubURL,
+		MountPath: clusterFileDir,
 	}
 }
 
@@ -164,7 +164,7 @@ func clusterFileVolumeSource() corev1.Volume {
 			ConfigMap: &corev1.ConfigMapVolumeSource{
 				LocalObjectReference: corev1.LocalObjectReference{Name: clusterFileConfigMapName},
 				Items: []corev1.KeyToPath{
-					{Key: clusterFileKey, Path: clusterFileSubURL},
+					{Key: clusterFileKey, Path: clusterFileName},
 				},
 			},
 		},
@@ -189,6 +189,10 @@ type service struct {
 	// extraEnv is what this one service needs that the shared set does not
 	// carry. Most of them need nothing.
 	extraEnv []corev1.EnvVar
+
+	// resources, when set, replaces serviceResources: for a service whose work
+	// does not fit the shared envelope (the cluster activation).
+	resources *corev1.ResourceRequirements
 }
 
 // container builds one service container from the shared shape.
@@ -211,8 +215,17 @@ func (s service) container(
 		Command:         s.cmd(),
 		Env:             env,
 		VolumeMounts:    append([]corev1.VolumeMount{clusterFileMount()}, tlsMount(local)...),
-		Resources:       serviceResources(),
+		Resources:       s.containerResources(),
 	}
+}
+
+// containerResources is the service's own envelope when it has one, else the
+// shared one.
+func (s service) containerResources() corev1.ResourceRequirements {
+	if s.resources != nil {
+		return *s.resources
+	}
+	return serviceResources()
 }
 
 // cmd is the container's command: the binary when one is named, else the module.

@@ -70,12 +70,12 @@ func TestACommandJobRunsFdbcliAgainstTheMountedClusterFile(t *testing.T) {
 	}
 	mounted := false
 	for _, m := range c.VolumeMounts {
-		if m.MountPath == clusterFilePath {
+		if m.Name == clusterFileVolume {
 			mounted = true
 		}
 	}
 	if !mounted {
-		t.Errorf("mounts = %v, the cluster file is not at %s", c.VolumeMounts, clusterFilePath)
+		t.Errorf("mounts = %v, the cluster file is not mounted", c.VolumeMounts)
 	}
 	if len(job.Spec.Template.Spec.Volumes) == 0 ||
 		job.Spec.Template.Spec.Volumes[0].ConfigMap == nil ||

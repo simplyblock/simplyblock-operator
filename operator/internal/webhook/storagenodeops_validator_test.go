@@ -165,12 +165,13 @@ func TestStorageNodeOpsDeleteIsAllowedWithNoObjectToRead(t *testing.T) {
 }
 
 // The step table guards a delete and nothing else: a create of an operation is
-// never refused for the step it records. (A create is refused only on a
-// stretched cluster's remote node, which stretched_admission_test.go covers.)
+// never refused for the step it records. (On CREATE only the devices a
+// migration or a restart brings are judged, which device_ownership_test.go
+// covers.)
 func TestStorageNodeOpsCreateIsNotJudgedByTheStepTable(t *testing.T) {
 	v := &StorageNodeOpsValidator{}
 
-	req := createOf(t, runningNodeOpsAt(simplyblockv1alpha2.StorageNodeOpsStepPromoting))
+	req := createRequest(t, runningNodeOpsAt(simplyblockv1alpha2.StorageNodeOpsStepPromoting))
 
 	if resp := v.Handle(context.Background(), req); !resp.Allowed {
 		t.Errorf("a create was refused by the delete guard: %s", resp.Result.Message)

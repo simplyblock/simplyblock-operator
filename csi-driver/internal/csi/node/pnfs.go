@@ -15,6 +15,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -64,6 +65,16 @@ const aliasPrefix = "nvme-eui."
 // is not mistaken for a dead one, bounded enough that it does not hang this
 // node the same way.
 var nfsMountOptions = []string{"vers=4.2", "soft", "timeo=100", "retrans=2"}
+
+// mountOptionsFor returns nfsMountOptions plus the ones the volume context asks
+// for.
+func mountOptionsFor(volumeContext map[string]string) []string {
+	options := slices.Clone(nfsMountOptions)
+	if extra := volumeContext[csicommon.CtxNFSMountOptions]; extra != "" {
+		options = append(options, strings.Split(extra, ",")...)
+	}
+	return options
+}
 
 // aliasPath is where the alias for a namespace goes.
 func aliasPath(nguid string) string {
@@ -205,6 +216,7 @@ func stagePNFS(
 	ctx context.Context,
 	mounter nfsMounter,
 	stagingPath, serviceAddress, exportPath, nguid, devicePath string,
+	mountOptions []string,
 ) error {
 	if _, err := ensureDeviceAlias(nguid, devicePath); err != nil {
 		// Without the alias the mount succeeds and every byte routes through
@@ -222,7 +234,7 @@ func stagePNFS(
 		return fmt.Errorf("pnfs: creating %s: %w", stagingPath, err)
 	}
 	source := nfsSource(serviceAddress, exportPath)
-	if err := mounter.Mount(source, stagingPath, "nfs", nfsMountOptions); err != nil {
+	if err := mounter.Mount(source, stagingPath, "nfs", mountOptions); err != nil {
 		return fmt.Errorf("pnfs: mounting %s at %s: %w", source, stagingPath, err)
 	}
 
@@ -307,7 +319,7 @@ func (ns *Server) stagePNFSVolume(
 	}
 
 	if err := stagePNFS(ctx, ns.mounter, stagingTargetPath,
-		service, exportPath, nguid, devicePath); err != nil {
+		service, exportPath, nguid, devicePath, mountOptionsFor(volumeContext)); err != nil {
 		return err
 	}
 

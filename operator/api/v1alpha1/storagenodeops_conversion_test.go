@@ -236,3 +236,37 @@ func TestStorageNodeOpsKeepsTheRemovalRecordThroughV1Alpha1(t *testing.T) {
 		t.Errorf("the conversion left annotations behind: %v", back.Annotations)
 	}
 }
+
+// A restart's new devices are the hub's: this version's flat newSsdPcie means a
+// migration's, and reading it back as one would turn a Restart into an operation
+// carrying a migrate block. So the restart block is stashed on the way down and
+// restored on the way up, and a v1alpha1 write keeps it.
+func TestStorageNodeOpsKeepsTheRestartsDevicesThroughV1Alpha1(t *testing.T) {
+	hub := &v1alpha2.StorageNodeOps{
+		ObjectMeta: metav1.ObjectMeta{Name: "restart-1", Namespace: "sb"},
+		Spec: v1alpha2.StorageNodeOpsSpec{
+			NodeRef: "node-1",
+			Action:  v1alpha2.StorageNodeOpsActionRestart,
+			Restart: &v1alpha2.NodeRestartSpec{NewSsdPcie: []string{"0000:5e:00.0", "/dev/disk/by-id/nvme-b"}},
+		},
+	}
+
+	var old StorageNodeOps
+	if err := old.ConvertFrom(hub); err != nil {
+		t.Fatalf("ConvertFrom: %v", err)
+	}
+	if len(old.Spec.NewSsdPcie) != 0 || old.Spec.TargetWorkerNode != "" {
+		t.Errorf("the restart's devices were written as a migration's: %+v", old.Spec)
+	}
+
+	var back v1alpha2.StorageNodeOps
+	if err := old.ConvertTo(&back); err != nil {
+		t.Fatalf("ConvertTo: %v", err)
+	}
+	if diff := cmp.Diff(hub.Spec, back.Spec); diff != "" {
+		t.Errorf("the spec changed through v1alpha1 (-before +after):\n%s", diff)
+	}
+	if len(back.Annotations) != 0 {
+		t.Errorf("the conversion left annotations behind: %v", back.Annotations)
+	}
+}

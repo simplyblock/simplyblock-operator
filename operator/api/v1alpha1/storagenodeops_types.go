@@ -91,8 +91,8 @@ type StorageNodeOpsSpec struct {
 	// +optional
 	Force *bool `json:"force,omitempty"`
 
-	// ReattachVolume reattaches volumes during the node restart.
-	// Applicable when action=restart or action=migrate.
+	// ReattachVolume moves the node's AWS EBS volumes to the instance it
+	// restarts on. It takes effect only with action=migrate.
 	// +optional
 	ReattachVolume *bool `json:"reattachVolume,omitempty"`
 

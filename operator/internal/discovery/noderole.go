@@ -144,6 +144,22 @@ func (r NodeRole) HoldsStorageNodes() bool {
 	return r == NodeRoleWorker || r == NodeRoleInfra
 }
 
+// ControlPlaneTolerations tolerate the taints distributions put on their
+// control-plane nodes, under both role names RoleOf reads: kubeadm and most
+// others taint node-role.kubernetes.io/control-plane, and clusters installed
+// before the rename still carry node-role.kubernetes.io/master. Every effect
+// is tolerated, so the effect a distribution chose does not matter.
+//
+// A run that includes control-plane nodes tolerates these on them, because the
+// taint is what marks the machine as one and including it is the decision the
+// taint exists to make somebody take.
+func ControlPlaneTolerations() []corev1.Toleration {
+	return []corev1.Toleration{
+		{Key: roleLabelPrefix + roleNameControlPlane, Operator: corev1.TolerationOpExists},
+		{Key: roleLabelPrefix + roleNameMaster, Operator: corev1.TolerationOpExists},
+	}
+}
+
 // IsCompactCluster reports whether the cluster's workers and control-plane nodes
 // are the same machines: every node is a control-plane node that also carries
 // the worker role. That is how OpenShift labels a three-node compact cluster and

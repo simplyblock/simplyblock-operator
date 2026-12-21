@@ -158,8 +158,8 @@ func fakePrometheusServer(t *testing.T, samples []promSample) *httptest.Server {
 // ── Handle: skip conditions (all resolvable without any network call) ───────────
 
 func TestSimplyblockVolumePlacementInjector_Handle_SkipConditions(t *testing.T) {
-	// Auto-placement is gated on LatencyBenchmarkEnabled (its real dependency),
-	// independent of the rebalancing Enabled flag.
+	// Auto-placement is gated on enableLatencyBenchmark (its real dependency),
+	// independent of enableVolumeAutoPlacement.
 	enabledRebalancing := &simplyblockv1alpha2.VolumeAutoPlacementSettings{
 		EnableLatencyBenchmark: ptr.To(true),
 		PrometheusURL:          ptr.To("http://unused:9090"),

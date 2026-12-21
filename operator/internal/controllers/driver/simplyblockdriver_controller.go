@@ -22,6 +22,7 @@ import (
 
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
+	policyv1 "k8s.io/api/policy/v1"
 	rbacv1 "k8s.io/api/rbac/v1"
 	storagev1 "k8s.io/api/storage/v1"
 	"k8s.io/apimachinery/pkg/api/errors"
@@ -88,6 +89,8 @@ const (
 // which admission holds to the operator's own (#204).
 // +kubebuilder:rbac:groups=apps,resources=daemonsets;statefulsets,verbs=get;list;watch
 // +kubebuilder:rbac:groups=apps,resources=daemonsets;statefulsets,verbs=create;update;patch;delete,namespace=system
+// +kubebuilder:rbac:groups=policy,resources=poddisruptionbudgets,verbs=get;list;watch
+// +kubebuilder:rbac:groups=policy,resources=poddisruptionbudgets,verbs=create;update;patch;delete,namespace=system
 // The metadata server's coordinator reads the exports of a storage cluster to
 // name its volumes and the pods of the StatefulSet to tell whether a standby is
 // ready. It writes only the StatefulSet's replicas, annotations, and finalizer,
@@ -114,6 +117,11 @@ const (
 // +kubebuilder:rbac:groups=csiaddons.openshift.io,resources=csiaddonsnodes,verbs=get;list;watch;create;update;delete
 // +kubebuilder:rbac:groups=csiaddons.openshift.io,resources=csiaddonsnodes/status,verbs=get;update;patch
 // +kubebuilder:rbac:groups=coordination.k8s.io,resources=leases,verbs=get;list;watch;create;update;delete
+// The SnapshotMetadataService that tells backup tools where the
+// snapshot-metadata sidecar is (snapshotmetadata.go). The Service and the
+// serving Certificate are covered by the other controllers' rules on the same
+// manager role.
+// +kubebuilder:rbac:groups=cbt.storage.k8s.io,resources=snapshotmetadataservices,verbs=get;list;watch;create;update;patch;delete
 
 // SimplyblockDriverReconciler applies the CSI driver deployment.
 type SimplyblockDriverReconciler struct {
@@ -125,10 +133,6 @@ type SimplyblockDriverReconciler struct {
 	// decides both whether a VolumeSnapshotClass is applied and what
 	// status.snapshotSupport records (§4.1).
 	Snapshots SnapshotAPI
-
-	// SiteLink, when set, has the CSI controller join this site's site link,
-	// which the operator runs on a member of a stretched cluster.
-	SiteLink *SiteLinkConfig
 
 	// MDSState runs the metadata server's state volume, allowed hosts, and
 	// scale for each storage cluster. Nil leaves them to nobody, which is the
@@ -252,6 +256,9 @@ func (r *SimplyblockDriverReconciler) Reconcile(ctx context.Context, req ctrl.Re
 		return ctrl.Result{}, err
 	}
 	if err := r.pruneSnapshotClass(ctx, effective); err != nil {
+		return ctrl.Result{}, err
+	}
+	if err := r.reconcileSnapshotMetadata(ctx, effective); err != nil {
 		return ctrl.Result{}, err
 	}
 	logger.V(1).Info("applied the driver deployment", "driver", names(&d).csiDriver, "adopted", met)
@@ -507,16 +514,20 @@ func (r *SimplyblockDriverReconciler) desired(
 	for _, crb := range clusterRoleBindings(d) {
 		objects = append(objects, crb)
 	}
+	objects = append(objects, leaderElectionRole(d), leaderElectionRoleBinding(d))
 	if csiAddonsEnabled(d) {
 		objects = append(objects, csiAddonsRole(d), csiAddonsRoleBinding(d), csiAddonsAuthDelegatorBinding(d))
+	}
+	if snapshotMetadataEnabled(d) {
+		objects = append(objects, snapshotMetadataSet(d)...)
 	}
 	objects = append(objects, clientCertificates(d)...)
 	groupVersion, err := r.groupSnapshotAPIVersion(ctx)
 	if err != nil {
 		return nil, err
 	}
-	controller := withGroupSnapshotAPI(withSiteLink(controllerStatefulSet(d, image), r.SiteLink), d, groupVersion)
-	objects = append(objects, nodeDaemonSet(d, image), controller, csiDriver(d))
+	controller := withGroupSnapshotAPI(controllerStatefulSet(d, image), d, groupVersion)
+	objects = append(objects, nodeDaemonSet(d, image), controller, controllerPodDisruptionBudget(d), csiDriver(d))
 
 	// The class is this deployment's and is applied wherever the kinds exist,
 	// but only where they exist: a cluster serving no snapshot API has no kind
@@ -786,7 +797,8 @@ func (r *SimplyblockDriverReconciler) finalize(ctx context.Context, d *simplyblo
 
 	for _, obj := range r.ownedClusterScoped(d) {
 		if err := r.Get(ctx, client.ObjectKeyFromObject(obj), obj); err != nil {
-			if errors.IsNotFound(err) {
+			// A kind the cluster does not serve has no object to delete.
+			if errors.IsNotFound(err) || meta.IsNoMatchError(err) {
 				continue
 			}
 			return fmt.Errorf("read %T %s before deleting it: %w", obj, obj.GetName(), err)
@@ -873,9 +885,9 @@ func (r *SimplyblockDriverReconciler) pruneSnapshotClass(
 }
 
 // ownedClusterScoped is everything the finalizer has to consider: the
-// cluster-scoped half of the object set, and the snapshot class and the
-// csi-addons auth-delegator binding whether or not their toggles currently ask
-// for them. A class applied while snapshots were enabled, or a binding applied
+// cluster-scoped half of the object set, and the snapshot class, the
+// csi-addons auth-delegator binding, and the snapshot-metadata RBAC and
+// SnapshotMetadataService whether or not their toggles currently ask for them. A class applied while snapshots were enabled, or a binding applied
 // while csi-addons was on, is one nothing else would ever remove.
 //
 // It is built here rather than filtered out of desired, because the two answer
@@ -894,7 +906,8 @@ func (r *SimplyblockDriverReconciler) ownedClusterScoped(
 	for _, crb := range clusterRoleBindings(d) {
 		out = append(out, crb)
 	}
-	return append(out, csiDriver(d), volumeSnapshotClass(d), csiAddonsAuthDelegatorBinding(d))
+	out = append(out, csiDriver(d), volumeSnapshotClass(d), csiAddonsAuthDelegatorBinding(d))
+	return append(out, snapshotMetadataClusterScoped(d)...)
 }
 
 // deploymentHolder is the object that owns the deployment: the oldest in the
@@ -977,6 +990,7 @@ func (r *SimplyblockDriverReconciler) SetupWithManager(mgr ctrl.Manager) error {
 		For(&simplyblockv1alpha2.SimplyblockDriver{}).
 		Owns(&appsv1.DaemonSet{}).
 		Owns(&appsv1.StatefulSet{}).
+		Owns(&policyv1.PodDisruptionBudget{}).
 		// A storage node's listener port is one the mds-proxy may dial, so a
 		// node that comes or changes its port rewrites the proxy's ports.
 		Watches(&simplyblockv1alpha2.StorageNode{}, handler.EnqueueRequestsFromMapFunc(r.driversWithMDS)).

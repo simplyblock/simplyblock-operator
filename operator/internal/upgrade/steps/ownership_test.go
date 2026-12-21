@@ -29,6 +29,7 @@ import (
 	simplyblockv1alpha1 "github.com/simplyblock/simplyblock-operator/api/v1alpha1"
 	simplyblockv1alpha2 "github.com/simplyblock/simplyblock-operator/api/v1alpha2"
 	"github.com/simplyblock/simplyblock-operator/internal/upgrade"
+	"github.com/simplyblock/simplyblock-operator/internal/upgrade/retired"
 )
 
 // The one cluster and the one set every fixture here is built around. Naming
@@ -68,12 +69,12 @@ func cluster() *simplyblockv1alpha1.StorageCluster {
 	}
 }
 
-func nodeSet(clusterName string) *simplyblockv1alpha1.StorageNodeSet {
-	return &simplyblockv1alpha1.StorageNodeSet{
+func nodeSet(clusterName string) *retired.StorageNodeSet {
+	return &retired.StorageNodeSet{
 		ObjectMeta: metav1.ObjectMeta{
 			Name: theSet, Namespace: "simplyblock", UID: types.UID("uid-" + theSet),
 		},
-		Spec: simplyblockv1alpha1.StorageNodeSetSpec{ClusterName: clusterName},
+		Spec: retired.StorageNodeSetSpec{ClusterName: clusterName},
 	}
 }
 
@@ -114,6 +115,9 @@ func migration(t *testing.T, objects ...client.Object) *upgrade.Scope {
 		t.Fatalf("building the scheme: %v", err)
 	}
 	if err := simplyblockv1alpha1.AddToScheme(scheme); err != nil {
+		t.Fatalf("registering v1alpha1: %v", err)
+	}
+	if err := retired.AddToScheme(scheme); err != nil {
 		t.Fatalf("registering v1alpha1: %v", err)
 	}
 	// §16.2's renames create v1alpha2 kinds, so the steps that perform them read
@@ -192,7 +196,7 @@ func TestOwnership_ReparentsEverythingAndRetiresTheSet(t *testing.T) {
 		}
 	}
 
-	var set simplyblockv1alpha1.StorageNodeSet
+	var set retired.StorageNodeSet
 	if err := live(t, scope, &set, "set-a"); !apierrors.IsNotFound(err) {
 		t.Errorf("the StorageNodeSet was not retired: %v", err)
 	}
@@ -242,7 +246,7 @@ func TestOwnership_TheSetIsNotDeletedWhileSomethingStillDependsOnIt(t *testing.T
 		t.Errorf("error = %q, want it to say what would be collected with it", err)
 	}
 
-	var set simplyblockv1alpha1.StorageNodeSet
+	var set retired.StorageNodeSet
 	if err := live(t, scope, &set, "set-a"); err != nil {
 		t.Fatalf("the set was deleted despite the refusal: %v", err)
 	}

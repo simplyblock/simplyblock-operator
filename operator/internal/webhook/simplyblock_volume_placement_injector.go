@@ -26,7 +26,6 @@ import (
 // +kubebuilder:webhook:path=/mutate-v1-pvc-simplyblock-placement,mutating=true,failurePolicy=ignore,sideEffects=None,groups="",resources=persistentvolumeclaims,verbs=create,versions=v1,name=simplyblock-volume-placement-injector.simplyblock.io,admissionReviewVersions=v1
 // +kubebuilder:rbac:groups=storage.k8s.io,resources=storageclasses,verbs=get;list;watch
 // +kubebuilder:rbac:groups=storage.simplyblock.io,resources=storageclusters,verbs=get;list;watch
-// +kubebuilder:rbac:groups=storage.simplyblock.io,resources=storagenodesets,verbs=get;list;watch
 
 // storageNodeLister is the subset of *webapi.Client this webhook depends on, narrowed to an
 // interface so callers (tests, or any future substitute) aren't tied to the concrete client.
@@ -191,11 +190,13 @@ func (h *SimplyblockVolumePlacementInjector) selectPrimaryNode(
 		return "", false
 	}
 
-	// Auto-placement is independent of auto-rebalancing (spec.Enabled): a cluster
-	// may want load-aware initial placement without ongoing migrations, or vice
-	// versa. What placement does require is latency measurement — it ranks nodes by
-	// the same latency-deviation signal — so it is gated on LatencyBenchmarkEnabled
-	// (opt-in, default false), not on the rebalancing Enabled flag.
+	// Auto-placement is independent of auto-rebalancing
+	// (spec.enableVolumeAutoPlacement): a cluster may want load-aware initial
+	// placement without ongoing migrations, or the other way round. What placement
+	// does require is latency measurement, because it ranks nodes by the same
+	// latency-deviation signal, so it is gated on
+	// spec.volumeAutoPlacement.enableLatencyBenchmark (default false) rather than
+	// on enableVolumeAutoPlacement.
 	spec := autoplacement.GetConfig(cr.Spec.VolumeAutoPlacement)
 	if !ptr.BoolFromOrFalse(spec.EnableLatencyBenchmark) {
 		log.V(1).Info("Skipping: latency benchmarking not enabled (auto-placement requires it)", "cluster", cr.Name)

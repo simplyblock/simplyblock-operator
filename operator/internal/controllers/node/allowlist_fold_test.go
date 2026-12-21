@@ -35,7 +35,7 @@ func withAllowList(
 	}
 	node := nodeRead(t, apiClient)
 	node.Spec.Config.PcieAllowList = allow //nolint:staticcheck // SA1019: the deprecated field is kept, and read, for one release
-	node.Spec.Config.DeviceNames = devices
+	node.Spec.Config.DeviceNames = listedDevices(devices)
 	if err := apiClient.Update(ctx, node); err != nil {
 		t.Fatal(err)
 	}
@@ -55,8 +55,8 @@ func TestTheAllowListIsFoldedIntoTheDeviceNames(t *testing.T) {
 	// The allow list leads, so PCI_ALLOWED renders the same text before and
 	// after the fold.
 	want := []string{"0000:02:00.0", "0000:01:00.0", "0000:03:00.0"}
-	if !slices.Equal(config.DeviceNames, want) {
-		t.Errorf("deviceNames = %v, want %v", config.DeviceNames, want)
+	if !slices.Equal(config.Devices(), want) {
+		t.Errorf("deviceNames = %v, want %v", config.Devices(), want)
 	}
 }
 
@@ -71,7 +71,7 @@ func TestTheAllowListIsNotFoldedOnALogicalBlockCluster(t *testing.T) {
 	settle(t, r)
 
 	config := nodeRead(t, apiClient).Spec.Config
-	if !slices.Equal(config.DeviceNames, []string{"/dev/sdb"}) || len(config.PcieAllowList) != 1 { //nolint:staticcheck // SA1019: the deprecated field is kept, and read, for one release
+	if !slices.Equal(config.Devices(), []string{"/dev/sdb"}) || len(config.PcieAllowList) != 1 { //nolint:staticcheck // SA1019: the deprecated field is kept, and read, for one release
 		t.Errorf("config = %+v, want it untouched", config)
 	}
 }

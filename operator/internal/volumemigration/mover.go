@@ -1,22 +1,15 @@
 // SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
 // SPDX-License-Identifier: Apache-2.0
 
-// One volume's move, raised as whichever kind the deployment uses.
+// One volume's move, raised as a PersistentVolumeOps with action Migrate.
 //
-// Two kinds express the same operation. The registered VolumeMigration is
-// namespaced, names its target by backend UUID, and reaches Completed. The
-// redesigned PersistentVolumeOps is cluster-scoped, names its target as a
-// StorageNode object, and reaches Succeeded. Three controllers raise moves —
-// the auto-rebalancer, a node drain, and the pinned-volume controller — and
-// none of them has any business knowing which kind a deployment runs.
-//
-// So they ask for a move and this decides. The interface is the four things
-// every caller does: start one, find its own again, read an outcome, and reap
-// it. What a caller cannot do through here is anything specific to one kind,
-// which is deliberate: a caller that needed that would be a caller the gate is
-// not hiding anything from.
-//
-// design-persistentvolumeops.md §10 is what the two kinds differ by.
+// Three controllers raise moves: the auto-rebalancer, a node drain, and the
+// pinned-volume controller. The interface is the four things every caller
+// does: start one, find its own again, read an outcome, and reap it. It stays
+// an interface because the callers' tests substitute it, and because the
+// callers have no business knowing how a move is represented. The registered
+// VolumeMigration kind it once also raised is retired
+// (design-persistentvolumeops.md §10).
 
 package volumemigration
 
@@ -29,14 +22,12 @@ import (
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/client"
-	"sigs.k8s.io/controller-runtime/pkg/controller/controllerutil"
 
-	simplyblockv1alpha1 "github.com/simplyblock/simplyblock-operator/api/v1alpha1"
 	simplyblockv1alpha2 "github.com/simplyblock/simplyblock-operator/api/v1alpha2"
 )
 
-// MovePhase is a move's progress, in the one vocabulary both kinds are read
-// through.
+// MovePhase is a move's progress, in a vocabulary of its own rather than the
+// operation's phase enum.
 type MovePhase string
 
 const (
@@ -63,11 +54,11 @@ func (p MovePhase) Terminal() bool {
 	}
 }
 
-// Move is one volume's move, as either kind reports it.
+// Move is one volume's move.
 type Move struct {
 	Name string
-	// Namespace is empty for the cluster-scoped kind, which is what a caller
-	// reading a move back has to carry rather than assume.
+	// Namespace is empty: the operation is cluster-scoped, and a caller reading
+	// a move back carries that rather than assuming its own namespace.
 	Namespace string
 	PVName    string
 	Phase     MovePhase
@@ -99,31 +90,28 @@ type MoveRequest struct {
 	// move twice idempotent.
 	Name string
 
-	// Namespace is where a namespaced move goes. The cluster-scoped kind takes
-	// it as the namespace its target node is looked for in rather than as its
-	// own.
+	// Namespace is where the target node is looked for. The operation itself
+	// is cluster-scoped and has none.
 	Namespace string
 
 	PVName string
 
 	// TargetNodeUUID is the backend identifier of the node to move to, which is
-	// what every caller holds. The cluster-scoped kind names the Kubernetes
-	// object instead, and resolving the one to the other is this file's job.
+	// what every caller holds. The operation names the Kubernetes object
+	// instead, and resolving the one to the other is this file's job.
 	TargetNodeUUID string
 
 	Labels map[string]string
 
-	// Owner is the object that asked for the move, when there is one. The two
-	// kinds carry it differently and that difference is not the caller's: a
-	// namespaced move takes a controller reference, and a cluster-scoped one
-	// cannot, because Kubernetes treats a namespaced owner of a cluster-scoped
-	// object as unresolvable and garbage-collects the dependent.
+	// Owner is the object that asked for the move, when there is one. The
+	// operation records it in spec.creatorRef rather than as an owner
+	// reference, because Kubernetes treats a namespaced owner of a
+	// cluster-scoped object as unresolvable and garbage-collects the dependent.
 	Owner client.Object
-	// OwnerKind is the owner's kind, which the cluster-scoped kind records in
+	// OwnerKind is the owner's kind, which the operation records in
 	// spec.creatorRef and in the managed-by label.
 	OwnerKind string
-	// Scheme resolves the owner's group and version for a controller
-	// reference. Only the namespaced kind needs it.
+	// Scheme resolves the owner's group and version.
 	Scheme *runtime.Scheme
 }
 
@@ -133,8 +121,8 @@ type Mover interface {
 	// asked for and is not an error.
 	Start(ctx context.Context, request MoveRequest) error
 
-	// List finds the moves in a namespace carrying every one of the labels. The
-	// namespace is ignored by the cluster-scoped kind, which has none.
+	// List finds the moves carrying every one of the labels. The namespace is
+	// ignored: the operation is cluster-scoped.
 	List(ctx context.Context, namespace string, labels map[string]string) ([]Move, error)
 
 	// Get reads one move back. It returns a wrapped NotFound when there is
@@ -143,115 +131,6 @@ type Mover interface {
 
 	// Delete reaps one. A move that is already gone is not an error.
 	Delete(ctx context.Context, move Move) error
-}
-
-// MigrationMover raises the registered VolumeMigration.
-type MigrationMover struct {
-	client.Client
-	Scheme *runtime.Scheme
-}
-
-func (m *MigrationMover) Start(ctx context.Context, request MoveRequest) error {
-	migration := &simplyblockv1alpha1.VolumeMigration{
-		ObjectMeta: metav1.ObjectMeta{
-			Name:      request.Name,
-			Namespace: request.Namespace,
-			Labels:    request.Labels,
-		},
-		Spec: simplyblockv1alpha1.VolumeMigrationSpec{
-			PVName:         request.PVName,
-			TargetNodeUUID: request.TargetNodeUUID,
-		},
-	}
-	if request.Owner != nil {
-		scheme := request.Scheme
-		if scheme == nil {
-			scheme = m.Scheme
-		}
-		if err := controllerutil.SetControllerReference(request.Owner, migration, scheme); err != nil {
-			return fmt.Errorf("own the migration of %s: %w", request.PVName, err)
-		}
-	}
-	if err := m.Create(ctx, migration); err != nil && !apierrors.IsAlreadyExists(err) {
-		return fmt.Errorf("create the migration of %s: %w", request.PVName, err)
-	}
-	return nil
-}
-
-func (m *MigrationMover) List(
-	ctx context.Context, namespace string, labels map[string]string,
-) ([]Move, error) {
-	var migrations simplyblockv1alpha1.VolumeMigrationList
-	options := []client.ListOption{client.InNamespace(namespace)}
-	if len(labels) > 0 {
-		options = append(options, client.MatchingLabels(labels))
-	}
-	if err := m.Client.List(ctx, &migrations, options...); err != nil {
-		return nil, fmt.Errorf("list the volume migrations: %w", err)
-	}
-	moves := make([]Move, 0, len(migrations.Items))
-	for i := range migrations.Items {
-		moves = append(moves, migrationMove(&migrations.Items[i]))
-	}
-	return moves, nil
-}
-
-func (m *MigrationMover) Get(ctx context.Context, name, namespace string) (Move, error) {
-	var migration simplyblockv1alpha1.VolumeMigration
-	if err := m.Client.Get(ctx,
-		types.NamespacedName{Name: name, Namespace: namespace}, &migration); err != nil {
-		return Move{}, err
-	}
-	return migrationMove(&migration), nil
-}
-
-func (m *MigrationMover) Delete(ctx context.Context, move Move) error {
-	migration := &simplyblockv1alpha1.VolumeMigration{
-		ObjectMeta: metav1.ObjectMeta{Name: move.Name, Namespace: move.Namespace},
-	}
-	if err := m.Client.Delete(ctx, migration); err != nil && !apierrors.IsNotFound(err) {
-		return fmt.Errorf("delete the migration %s: %w", move.Name, err)
-	}
-	return nil
-}
-
-// migrationMove reads the registered kind's merged phase-and-step enum into the
-// shared vocabulary. Validating is one of its values and is a step rather than
-// an outcome, which is the confusion the redesign's split exists to end.
-func migrationMove(migration *simplyblockv1alpha1.VolumeMigration) Move {
-	phase := MovePending
-	switch migration.Status.Phase {
-	case simplyblockv1alpha1.VolumeMigrationPhaseCompleted:
-		phase = MoveSucceeded
-	case simplyblockv1alpha1.VolumeMigrationPhaseFailed:
-		phase = MoveFailed
-	case simplyblockv1alpha1.VolumeMigrationPhaseAborted:
-		phase = MoveAborted
-	case simplyblockv1alpha1.VolumeMigrationPhaseRunning,
-		simplyblockv1alpha1.VolumeMigrationPhaseValidating:
-		phase = MoveRunning
-	}
-	return Move{
-		Name:      migration.Name,
-		Namespace: migration.Namespace,
-		PVName:    migration.Spec.PVName,
-		Phase:     phase,
-		Message:   migration.Status.ErrorMessage,
-		Members:   migration.Status.MemberCount,
-
-		TargetNodeUUID: migration.Spec.TargetNodeUUID,
-		Engaged:        migration.Status.MigrationUUID != "",
-		CreatorUID:     controllerUID(migration),
-	}
-}
-
-// controllerUID is the UID of the object controlling obj, which is how the
-// namespaced kind records its creator, or the empty string when none does.
-func controllerUID(obj metav1.Object) string {
-	if ref := metav1.GetControllerOf(obj); ref != nil {
-		return string(ref.UID)
-	}
-	return ""
 }
 
 // OperationMover raises the redesigned PersistentVolumeOps.
@@ -317,9 +196,7 @@ func (m *OperationMover) Start(ctx context.Context, request MoveRequest) error {
 //
 // A UUID nothing reports is refused rather than guessed at. The kind names a
 // Kubernetes object, so an operation written against a node that has none would
-// be refused at admission with a worse message than this one. A UUID only a
-// remote record reports is refused too: that node belongs to the other site of a
-// stretched cluster, which this site does not place volumes on.
+// be refused at admission with a worse message than this one.
 func (m *OperationMover) nodeReporting(
 	ctx context.Context, namespace, uuid string,
 ) (*simplyblockv1alpha2.StorageNode, error) {
@@ -327,20 +204,10 @@ func (m *OperationMover) nodeReporting(
 	if err := m.Client.List(ctx, &nodes, client.InNamespace(namespace)); err != nil {
 		return nil, fmt.Errorf("list the storage nodes of namespace %s: %w", namespace, err)
 	}
-	var remote *simplyblockv1alpha2.StorageNode
 	for i := range nodes.Items {
-		if nodes.Items[i].Status.UUID != uuid {
-			continue
+		if nodes.Items[i].Status.UUID == uuid {
+			return &nodes.Items[i], nil
 		}
-		if nodes.Items[i].IsRemote() {
-			remote = &nodes.Items[i]
-			continue
-		}
-		return &nodes.Items[i], nil
-	}
-	if remote != nil {
-		return nil, fmt.Errorf("node %s is StorageNode %s/%s on the peer site %q of a stretched cluster, "+
-			"and a volume cannot move to the other site", uuid, namespace, remote.Name, remote.Spec.Config.Site)
 	}
 	return nil, fmt.Errorf("no StorageNode in namespace %s reports node %s", namespace, uuid)
 }
@@ -415,17 +282,7 @@ func operationMove(ops *simplyblockv1alpha2.PersistentVolumeOps) Move {
 	return move
 }
 
-// NewMover builds the mover a deployment uses.
-//
-// The redesigned kind is the default and the registered one is opt-in, which is
-// the way round it is because a deployment that says nothing should be running
-// the kind this API group documents. The legacy kind is what an upgrade turns
-// back on while migrations raised against it drain, since a rename and a scope
-// change make a new CRD rather than a new version and an in-flight migration
-// cannot be carried across.
-func NewMover(c client.Client, scheme *runtime.Scheme, legacy bool) Mover {
-	if legacy {
-		return &MigrationMover{Client: c, Scheme: scheme}
-	}
+// NewMover builds the mover every caller raises moves through.
+func NewMover(c client.Client, scheme *runtime.Scheme) Mover {
 	return &OperationMover{Client: c, Scheme: scheme}
 }

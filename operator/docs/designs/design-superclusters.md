@@ -190,12 +190,13 @@ document.** `operator/internal/webhook/storagecluster_validator.go` refuses a
 second `StorageCluster` in a namespace, because the storage-node workload carries
 constant names (`simplyblock-storage-node-api`, the SPDK proxy
 Service, and their certificate Secrets). A `ClusterDeploymentConfig` may list several node sets with several
-groups each, but every group expands into one cluster, and validation refuses
-groups that disagree on interfaces (`conflictingInterfaces` in
-`operator/internal/controllers/deployment/validation.go`) or on device class
-(the CEL rule on `ClusterDeploymentConfigSpec`). A fleet with two kinds of
-machine is therefore two documents, two namespaces, and two clusters that
-Kubernetes sees as unrelated.
+groups each, but every group expands into one cluster, and validation refused
+groups that disagreed on interfaces (`conflictingInterfaces` in
+`operator/internal/controllers/deployment/validation.go`, since removed: each
+node is added with its own group's NICs) and refuses groups that disagree on
+device class (the CEL rule on `ClusterDeploymentConfigSpec`). A fleet with two
+kinds of machine is therefore two documents, two namespaces, and two clusters
+that Kubernetes sees as unrelated.
 
 **The CSI driver can already route between clusters.** `resolveClusterSelection`
 (`csi-driver/internal/csi/controller/placement.go`) picks a cluster from an
@@ -524,11 +525,18 @@ deals workers into node sets by failure domain for exactly this reason (§5.5).
 **The `spec.cluster` template applies to every member, and a node set may
 override it.** Sizing is uniform within a cluster because one DaemonSet serves
 every node of it, and it stays uniform within each member. Across members it may
-differ, because node sets may hold different hardware (§5.8). The interface and device-class checks that today
-span the whole document now span one node set: two node sets may differ in
-`mgmtInterface`, `dataInterfaces`, and device class, because they become two
-clusters with two DaemonSets. Two groups within one node set that disagree remain
-a finding, as `TestGroupsThatDisagreeAboutInterfacesAreReported` asserts today.
+differ, because node sets may hold different hardware (§5.8). The device-class
+check that today spans the whole document now spans one node set: two node sets
+may differ in device class, because they become two clusters with two
+DaemonSets. Interface names are not compared, within a node set or across node
+sets. Each storage node is added with its own group's `mgmtInterface` and
+`dataInterfaces`, so groups whose machines name their NICs differently share a
+member, as `TestGroupsOnDifferentlyNamedInterfacesAreValid` and
+`TestTheNodesOfTwoGroupsKeepTheirOwnInterfaces` assert. A node moved later keeps
+the names it was added with: a `Migrate` onto a worker that names its NICs
+differently takes the node offline, a known limitation
+([`design-storagenode.md`](crd-redesign/design-storagenode.md) §9,
+[#1246](https://github.com/simplyblock/simplyblock-operator/issues/1246)).
 The device-class rule is CEL on `ClusterDeploymentConfigSpec` today and spans
 every node set, so it narrows to `self.nodeSets.all(s, …)` over each set's
 groups, and `DeviceClassOf` in `expansion.go` stamps each member with its own
@@ -537,10 +545,10 @@ node set's class.
 **A worker may serve more than one member.** A `StorageNode` is identified by its
 cluster, its worker, and its slot, so the storage nodes of two members on one
 worker are distinct. The rule that a worker appears in one group
-(`duplicateWorkers` in `validation.go`) narrows to one node set, as the interface
-rule does: a worker listed twice within a node set remains a finding. A worker
-listed in several node sets is admitted when those node sets do not overlap on it.
-Their `socketsToUse` name different sockets, so each keeps the cores and the huge
+(`duplicateWorkers` in `validation.go`) narrows to one node set, as the
+device-class rule does: a worker listed twice within a node set remains a
+finding. A worker listed in several node sets is admitted when those node sets
+do not overlap on it. Their `socketsToUse` name different sockets, so each keeps the cores and the huge
 pages of its own sockets, and the devices their groups resolve to on the worker
 are disjoint. An overlap is a `WorkerOverlap` finding naming the worker and both node sets. A
 shared worker is in a failure domain of every member it serves, and its loss takes
@@ -616,7 +624,7 @@ The steps keep their names. What each does with more than one member:
   approved, control plane ready
     │
     ▼
-  Validating        ← per node set: interfaces, device class, failure domains,
+  Validating        ← per node set: attachments, device class, failure domains,
                       storage nodes ≤ 32, member name fits, one region
                       (§5.2, §5.3, §5.7)
     │  clean
@@ -688,8 +696,10 @@ The split runs after grouping and after the role split
 once per role tier:
 
 1. **Partition by what a member must share.** Workers in different regions, or
-   whose groups differ in management interface name, data interfaces, or device
-   class, cannot share a cluster, so each such class is split separately (§5.7).
+   of different device classes, cannot share a cluster, so each such class is
+   split separately (§5.7). Workers that name their NICs differently can share
+   one: the grouper puts them in different groups, and each storage node is
+   added with its own group's `mgmtInterface` and `dataInterfaces`.
 2. **Count the members.** With `s` slots per worker and `n` workers in a
    partition, a member holds at most `c = floor(32 / s)` workers, and the
    partition needs `k = ceil(n / c)` members.

@@ -796,6 +796,16 @@ the upgrade rather than converted: a terminal one is an audit record whose loss 
 tolerable, and a running one cannot be handed to a kind whose step machine did not
 exist when it started.
 
+**As implemented (GitHub #269).** The three kinds are no longer installed or
+reconciled. The upgrade tool copies each `BackupPolicy` into a
+`StorageBackupPolicy` of the same name (`copy-backup-policies`), then releases
+the original's finalizer and deletes it (`retire-backup-policies`). Both
+controllers name the control-plane policy after the object, so the copy takes
+over the policy the original created and no backend call is needed. The release
+upgrade's `release-no-retired-objects` check refuses to proceed while any
+`BackupPolicy` is left, or any `BackupRestore` or `BackupImport` is not in a
+terminal phase.
+
 ---
 
 ## 14. Open Questions

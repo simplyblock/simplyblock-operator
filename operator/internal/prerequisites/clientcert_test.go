@@ -27,7 +27,7 @@ import (
 // TLS, which only the chart issued before.
 func TestTheIssuerChainIssuesTheOperatorClientCertificate(t *testing.T) {
 	c := fake.NewClientBuilder().WithScheme(clientgoscheme.Scheme).Build()
-	if err := EnsureCertManagerIssuerChain(context.Background(), c, "simplyblock"); err != nil {
+	if err := EnsureCertManagerIssuerChain(context.Background(), c, "simplyblock", CAChain{}); err != nil {
 		t.Fatal(err)
 	}
 	cert := get(t, c, certificateGVK, "simplyblock", operatorClientCertificateName)
@@ -119,7 +119,7 @@ func TestTheBundleDeploymentIsRecreatedOnUpgrade(t *testing.T) {
 // chart to issue it, and the plugins verify the operator with the chain's CA.
 func TestTheIssuerChainIssuesTheCSILinkServingCertificate(t *testing.T) {
 	c := fake.NewClientBuilder().WithScheme(clientgoscheme.Scheme).Build()
-	if err := EnsureCertManagerIssuerChain(context.Background(), c, "simplyblock"); err != nil {
+	if err := EnsureCertManagerIssuerChain(context.Background(), c, "simplyblock", CAChain{}); err != nil {
 		t.Fatal(err)
 	}
 	cert := get(t, c, certificateGVK, "simplyblock", "simplyblock-csi-link")
@@ -199,7 +199,7 @@ func TestTheBundleServesTheCSILinkFromTheIssuedCertificate(t *testing.T) {
 // negotiates RSA key transport, and ML-DSA keys reject the usage (RFC 9881).
 func TestTheIssuerChainRequestsNoKeyEncipherment(t *testing.T) {
 	c := fake.NewClientBuilder().WithScheme(clientgoscheme.Scheme).Build()
-	if err := EnsureCertManagerIssuerChain(context.Background(), c, "simplyblock"); err != nil {
+	if err := EnsureCertManagerIssuerChain(context.Background(), c, "simplyblock", CAChain{}); err != nil {
 		t.Fatal(err)
 	}
 	for _, name := range []string{caBundleCertificateName, operatorClientCertificateName, "simplyblock-csi-link"} {

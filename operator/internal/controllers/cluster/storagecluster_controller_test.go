@@ -915,3 +915,54 @@ func TestARefusedCreationCarriesOnlyTheControlPlanesMessage(t *testing.T) {
 		})
 	}
 }
+
+// A cluster declared a single-node seed asks the control plane for one on the
+// create, and never beside the single-node flag the control plane refuses it
+// with. A cluster that says nothing, or says no, asks for nothing.
+func TestASeedClusterIsCreatedAsASeed(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		seed *bool
+		want bool
+	}{
+		{"unstated", nil, false},
+		{"off", ptr.To(false), false},
+		{"seed", ptr.To(true), true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var gotParams atlascp.CreateClusterParams
+			api := &fakeControlPlane{
+				create: func(params atlascp.CreateClusterParams) (atlascp.Cluster, error) {
+					gotParams = params
+					reading := activeCluster()
+					reading.Secret = testClusterSecret
+					return reading, nil
+				},
+				cluster: func(string) (atlascp.Cluster, error) { return activeCluster(), nil },
+			}
+			cluster := newUncreatedCluster(func(c *simplyblockv1alpha2.StorageCluster) {
+				c.Spec.SingleNodeSeed = tc.seed
+			})
+			r := newClusterReconciler(t, api, &recorder{}, cluster)
+
+			reconcileCluster(t, r, 6)
+
+			if gotParams.SingleNodeSeed != tc.want {
+				t.Errorf("single_node_seed = %v, want %v", gotParams.SingleNodeSeed, tc.want)
+			}
+			if gotParams.SingleNode {
+				t.Error("is_single_node was asked for beside the seed")
+			}
+		})
+	}
+}
+
+func upgradeSecret() *corev1.Secret {
+	return &corev1.Secret{
+		ObjectMeta: objectMeta("simplyblock-" + testClusterName + "-upgrade"),
+		Data: map[string][]byte{
+			"uuid":   []byte(testClusterUUID),
+			"secret": []byte(testClusterSecret),
+		},
+	}
+}

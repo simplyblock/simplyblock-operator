@@ -39,16 +39,6 @@ type Config struct {
 	// operator. It must be projected with the audience the operator expects.
 	LinkTokenFile string
 
-	// SiteLinkEnabled links a controller plugin to its site's fleet agent too,
-	// on a member of a stretched cluster.
-	SiteLinkEnabled bool
-	// SiteLinkAddress is the site's fleet agent, `host:port`.
-	SiteLinkAddress string
-	// SiteLinkNamespace is the agent's namespace, where it publishes its CA.
-	SiteLinkNamespace string
-	// SiteLinkTokenFile is the projected token with the site link's audience.
-	SiteLinkTokenFile string
-
 	// PodUID identifies this process lifetime to the operator, so a restarted
 	// pod supersedes the session its predecessor left behind. From the
 	// downward API (metadata.uid).
@@ -56,4 +46,13 @@ type Config struct {
 	// PodName is this pod's name, which is how a controller plugin is
 	// identified on the link (a node plugin is identified by NodeID).
 	PodName string
+
+	// LeaderElection holds the work the controller plugin starts by itself,
+	// the consistency-group label watcher, behind a Lease, so that of several
+	// controller replicas one does it. The CSI calls need no lease here: the
+	// sidecars elect their own leader and call only their own pod's plugin.
+	LeaderElection bool
+	// LeaderElectionNamespace is where that Lease lives, the pod's own
+	// namespace (downward API, POD_NAMESPACE).
+	LeaderElectionNamespace string
 }

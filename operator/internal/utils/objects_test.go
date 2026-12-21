@@ -30,30 +30,6 @@ func TestRequiredNodesFromErasureCodingScheme(t *testing.T) {
 	}
 }
 
-func TestCountOnlineHealthyNodes(t *testing.T) {
-	nodes := []simplyblockv1alpha1.NodeStatus{
-		{Status: "online", Health: true},
-		{Status: "online", Health: false},
-		{Status: "offline", Health: true},
-		{Status: "online", Health: true},
-	}
-	got := CountOnlineHealthyNodes(nodes)
-	if got != 2 {
-		t.Fatalf("got %d want 2", got)
-	}
-}
-
-func TestShouldActivateCluster(t *testing.T) {
-	cr := &simplyblockv1alpha1.StorageNodeSet{
-		Spec: simplyblockv1alpha1.StorageNodeSetSpec{
-			WorkerNodes: []string{"n1", "n2", "n3"},
-		},
-	}
-	if !ShouldActivateCluster(2, 3, cr) { // required=mod+1 => 3
-		t.Fatalf("should activate when all workers are online and requirement met")
-	}
-}
-
 func TestClusterStatusHelpers(t *testing.T) {
 	active := &simplyblockv1alpha2.StorageCluster{
 		Status: simplyblockv1alpha2.StorageClusterStatus{Status: "active"},
@@ -246,6 +222,66 @@ func TestClusterRebalancing(t *testing.T) {
 
 			if got := ClusterRebalancing(cluster); got != tc.want {
 				t.Errorf("ClusterRebalancing() = %v, want %v", got, tc.want)
+			}
+		})
+	}
+}
+
+// UnfinishedTask is the first task of the asked-for types that is not done, in
+// the order the list holds them, and nothing when there is none.
+func TestUnfinishedTask(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		tasks  []simplyblockv1alpha2.ClusterTask
+		types  []string
+		wantID string
+		want   bool
+	}{
+		{
+			name:  "an empty list holds nothing",
+			types: []string{"node_add"},
+		},
+		{
+			name: "a task of another type is not one",
+			tasks: []simplyblockv1alpha2.ClusterTask{
+				{ID: "a", Type: "device_migration", Status: "running"},
+			},
+			types: []string{"node_add"},
+		},
+		{
+			name: "a done task is not one",
+			tasks: []simplyblockv1alpha2.ClusterTask{
+				{ID: "a", Type: "node_add", Status: "done"},
+			},
+			types: []string{"node_add"},
+		},
+		{
+			name: "the first unfinished task of any asked-for type, in list order",
+			tasks: []simplyblockv1alpha2.ClusterTask{
+				{ID: "a", Type: "node_add", Status: "done"},
+				{ID: "b", Type: "device_test", Status: "running"},
+				{ID: "c", Type: "cluster_expand", Status: "suspended"},
+				{ID: "d", Type: "node_add", Status: "new"},
+			},
+			types:  []string{"node_add", "cluster_expand"},
+			wantID: "c",
+			want:   true,
+		},
+		{
+			name: "no types asked for matches nothing",
+			tasks: []simplyblockv1alpha2.ClusterTask{
+				{ID: "a", Type: "node_add", Status: "running"},
+			},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			cluster := &simplyblockv1alpha2.StorageCluster{
+				Status: simplyblockv1alpha2.StorageClusterStatus{Tasks: tc.tasks},
+			}
+
+			task, got := UnfinishedTask(cluster, tc.types...)
+			if got != tc.want || task.ID != tc.wantID {
+				t.Errorf("UnfinishedTask() = (%q, %v), want (%q, %v)", task.ID, got, tc.wantID, tc.want)
 			}
 		})
 	}

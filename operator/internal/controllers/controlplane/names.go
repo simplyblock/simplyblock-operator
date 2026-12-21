@@ -46,6 +46,10 @@ const (
 	// ComponentPrometheus keeps the metrics the control plane pushes.
 	ComponentPrometheus = "simplyblock-prometheus"
 
+	// ComponentAlertmanager is the Alertmanager Prometheus sends its alerts to:
+	// its pods' app label, its Service, and its disruption budget.
+	ComponentAlertmanager = "simplyblock-alertmanager"
+
 	// ComponentFDBCluster is the FoundationDBCluster, whose readiness is that
 	// resource's own report rather than a replica count: a cluster at two of
 	// three coordinators is serving and a count cannot say so.
@@ -138,10 +142,12 @@ const (
 const (
 	// clusterFileVolume mounts the FoundationDB cluster file at the path the
 	// client library reads by default, so nothing has to set FDB_CLUSTER_FILE.
+	// It is mounted as a directory: the kubelet never refreshes a subPath mount.
 	clusterFileVolume = "fdb-cluster-file"
-	clusterFilePath   = "/etc/foundationdb/fdb.cluster"
+	clusterFileDir    = "/etc/foundationdb"
+	clusterFileName   = "fdb.cluster"
+	clusterFilePath   = clusterFileDir + "/" + clusterFileName
 	clusterFileKey    = "cluster-file"
-	clusterFileSubURL = "fdb.cluster"
 )
 
 // appLabel is the selector key every workload here is matched by. It is `app`

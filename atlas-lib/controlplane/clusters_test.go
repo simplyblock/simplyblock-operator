@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/simplyblock/atlas/errs"
+	"github.com/simplyblock/atlas/ptr"
 )
 
 // clusterDTOOpen is clusterDTO without its closing brace, so a test can add
@@ -162,7 +163,7 @@ func TestClientSetClusterBackupConfigSendsTheLocation(t *testing.T) {
 		w.WriteHeader(http.StatusNoContent)
 	})
 
-	err := c.SetClusterBackupConfig(context.Background(), testCluster, ClusterBackup{
+	_, err := c.SetClusterBackupConfig(context.Background(), testCluster, ClusterBackup{
 		Endpoint: "http://minio:9000", BucketName: "backups", AccessKeyID: "AKID", SecretAccessKey: "SK",
 	})
 	if err != nil {
@@ -180,17 +181,45 @@ func TestClientSetClusterBackupConfigSendsTheLocation(t *testing.T) {
 	}
 }
 
-// The control plane answers 409 once the cluster already has a backup
-// configuration -- a state conflict, not a bad request -- so the caller tells
-// it apart from an invalid configuration by status code alone, with
-// errors.Is(err, errs.ErrAlreadyExists) rather than matching the body text.
+// The control plane answers 202 when the request starts a backup store change
+// (a first store, or a different one) and 204 when it changes nothing (the
+// cluster's own store, or the change already in progress). A caller that sends
+// its desired store on every pass reads the difference as "this pass started
+// it", and reports the change once rather than on every pass.
+func TestClientSetClusterBackupConfigReportsWhetherItStartedAChange(t *testing.T) {
+	for _, tc := range []struct {
+		status  int
+		started bool
+	}{
+		{http.StatusAccepted, true},
+		{http.StatusNoContent, false},
+	} {
+		c := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+			w.WriteHeader(tc.status)
+		})
+
+		started, err := c.SetClusterBackupConfig(context.Background(), testCluster, ClusterBackup{BucketName: "backups"})
+		if err != nil {
+			t.Fatalf("%d: %v", tc.status, err)
+		}
+		if started != tc.started {
+			t.Errorf("%d: started = %v, want %v", tc.status, started, tc.started)
+		}
+	}
+}
+
+// The control plane answers 409 while another backup store change is in
+// progress, and one that predates store changes answers it once the cluster has
+// a store at all -- a state conflict either way, not a bad request -- so the
+// caller tells it apart from an invalid configuration by status code alone,
+// with errors.Is(err, errs.ErrAlreadyExists) rather than matching the body text.
 func TestClientSetClusterBackupConfigAlreadyConfiguredIsErrAlreadyExists(t *testing.T) {
 	c := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusConflict)
 		_, _ = w.Write([]byte(`{"message":"Cluster ` + testCluster + ` already has a backup configuration"}`))
 	})
 
-	err := c.SetClusterBackupConfig(context.Background(), testCluster, ClusterBackup{BucketName: "backups"})
+	_, err := c.SetClusterBackupConfig(context.Background(), testCluster, ClusterBackup{BucketName: "backups"})
 
 	var refusal *StatusError
 	if !errors.As(err, &refusal) || refusal.StatusCode != http.StatusConflict {
@@ -209,7 +238,7 @@ func TestClientSetClusterBackupConfigInvalidIsPlainStatusError(t *testing.T) {
 		_, _ = w.Write([]byte(`{"message":"bucket_name is required"}`))
 	})
 
-	err := c.SetClusterBackupConfig(context.Background(), testCluster, ClusterBackup{BucketName: ""})
+	_, err := c.SetClusterBackupConfig(context.Background(), testCluster, ClusterBackup{BucketName: ""})
 
 	var refusal *StatusError
 	if !errors.As(err, &refusal) || refusal.StatusCode != http.StatusBadRequest {
@@ -248,6 +277,46 @@ func TestClientGetClusterReadsBackupConfigured(t *testing.T) {
 		}
 		if got.BackupConfigured != configured {
 			t.Errorf("BackupConfigured = %v, want %v", got.BackupConfigured, configured)
+		}
+	}
+}
+
+// BackupStoreChanging is whether a backup store change is in progress. Nil
+// says the control plane predates store changes, which a caller has to tell
+// apart from "not changing": such a control plane refuses any change of a store
+// it already holds.
+func TestClientGetClusterReadsBackupStoreChanging(t *testing.T) {
+	for _, tc := range []struct {
+		field string
+		want  *bool
+	}{
+		{"", nil},
+		{`,"backup_store_changing":true`, ptr.To(true)},
+		{`,"backup_store_changing":false`, ptr.To(false)},
+	} {
+		body := `{"id":"` + testCluster + `","name":"prod","nqn":"nqn.2023-02.io.simplyblock:` + testCluster + `",` +
+			`"status":"active","is_re_balancing":false,"is_shrinking":false,"block_size":512,"distr_ndcs":2,` +
+			`"distr_npcs":1,"ha":true,"utilization_critical":0,"utilization_warning":0,` +
+			`"provisioned_capacity_critical":0,"provisioned_capacity_warning":0,"node_affinity":false,` +
+			`"anti_affinity":false,"enable_failure_domain":false,"device_mode":"nvme","inline_checksum":false,` +
+			`"atomic_4k":false,"secret":"s3cret","tls_enabled":true,"max_fault_tolerance":1,` +
+			`"backup_enabled":true,"capacity":{"date":0,"size_free":0,"size_prov":0,` +
+			`"size_total":0,"size_used":0,"size_util":0},"snode_api_service":"sb-prod-node-api",` +
+			`"spdk_proxy_service":"sb-prod-spdk-proxy","spdk_proxy_tls_secret":"sb-prod-spdk-proxy-tls",` +
+			`"node_label_suffix":"-kqv"` + tc.field + `}`
+		c := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(body))
+		})
+
+		got, err := c.GetCluster(context.Background(), testCluster)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if (got.BackupStoreChanging == nil) != (tc.want == nil) ||
+			(got.BackupStoreChanging != nil && *got.BackupStoreChanging != *tc.want) {
+			t.Errorf("field %q: BackupStoreChanging = %v, want %v",
+				tc.field, ptr.From(got.BackupStoreChanging, false), tc.want)
 		}
 	}
 }
@@ -411,66 +480,25 @@ func TestARaidProtectedClusterIsCreatedWithRaidDevices(t *testing.T) {
 	}
 }
 
-// A stretched cluster is created with sync replication and names its creating
-// site the leader; the backend accepts both at create only. Any other cluster
-// sends neither key.
-func TestAStretchedClusterIsCreatedWithSyncReplicationAndItsLeaderSite(t *testing.T) {
-	for _, tc := range []struct {
-		params               CreateClusterParams
-		wantSync, wantLeader any
-	}{
-		{CreateClusterParams{SyncReplication: true, LeaderSite: "site-a"}, true, "site-a"},
-		{CreateClusterParams{}, nil, nil},
-	} {
-		var body map[string]any
-		c := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
-			raw, _ := io.ReadAll(r.Body)
-			_ = json.Unmarshal(raw, &body)
-			w.Header().Set("Content-Type", "application/json")
-			w.WriteHeader(http.StatusCreated)
-			_, _ = w.Write([]byte(clusterDTO))
-		})
+// The old synchronous replication is gone from the storage plane, so a create
+// carries none of its keys, whatever else it asks for.
+func TestACreateCarriesNoSyncReplicationKeys(t *testing.T) {
+	var body map[string]any
+	c := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+		raw, _ := io.ReadAll(r.Body)
+		_ = json.Unmarshal(raw, &body)
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusCreated)
+		_, _ = w.Write([]byte(clusterDTO))
+	})
 
-		tc.params.Name, tc.params.MaxSubsys, tc.params.SpdkVCPUCount = "prod", 20, 8
-		if _, err := c.CreateCluster(context.Background(), tc.params); err != nil {
-			t.Fatal(err)
-		}
-
-		if body["sync_replication"] != tc.wantSync || body["leader_site"] != tc.wantLeader {
-			t.Errorf("sync_replication = %v, leader_site = %v; want %v, %v",
-				body["sync_replication"], body["leader_site"], tc.wantSync, tc.wantLeader)
-		}
+	params := CreateClusterParams{Name: "prod", MaxSubsys: 20, SpdkVCPUCount: 8, EnableFailureDomain: true}
+	if _, err := c.CreateCluster(context.Background(), params); err != nil {
+		t.Fatal(err)
 	}
-}
-
-// A stretched cluster reports that it is sync-replicated, which site leads it,
-// and which site is out and how far its drain or fence got, which the sites'
-// operators read; a control plane that does not report them reads as none.
-func TestClientGetClusterReadsSyncReplicationAndTheLeaderSite(t *testing.T) {
-	for _, tc := range []struct {
-		body                 string
-		wantSync             bool
-		wantLeader, wantLost string
-		wantLostState        string
-	}{
-		{clusterDTO[:len(clusterDTO)-1] + `,"sync_replication":true,"leader_site":"site-a",` +
-			`"lost_site":"site-b","lost_site_state":"done"}`, true, "site-a", "site-b", "done"},
-		{clusterDTO, false, "", "", ""},
-	} {
-		c := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
-			w.Header().Set("Content-Type", "application/json")
-			_, _ = w.Write([]byte(tc.body))
-		})
-
-		got, err := c.GetCluster(context.Background(), testCluster)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if got.SyncReplication != tc.wantSync || got.LeaderSite != tc.wantLeader ||
-			got.LostSite != tc.wantLost || got.LostSiteState != tc.wantLostState {
-			t.Errorf("SyncReplication = %v, LeaderSite = %q, LostSite = %q, LostSiteState = %q; want %v, %q, %q, %q",
-				got.SyncReplication, got.LeaderSite, got.LostSite, got.LostSiteState,
-				tc.wantSync, tc.wantLeader, tc.wantLost, tc.wantLostState)
+	for _, key := range []string{"sync_replication", "leader_site"} {
+		if v, sent := body[key]; sent {
+			t.Errorf("the create body carries %s = %v", key, v)
 		}
 	}
 }
@@ -532,5 +560,38 @@ func TestAClusterReadsItsFlexGeometry(t *testing.T) {
 				t.Errorf("FlexGeometry = %v, want %v", cluster.FlexGeometry, tc.want)
 			}
 		})
+	}
+}
+
+// A single-node seed is asked for on the create as single_node_seed, and
+// leaves ha_type to the control plane's default, 'ha', which the seed
+// requires: it is activated with one node in the HA shape and grown by
+// expansion. Any other cluster sends no key.
+func TestASeedClusterIsCreatedWithSingleNodeSeed(t *testing.T) {
+	for _, tc := range []struct {
+		seed bool
+		want any
+	}{{true, true}, {false, nil}} {
+		var body map[string]any
+		c := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+			raw, _ := io.ReadAll(r.Body)
+			_ = json.Unmarshal(raw, &body)
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusCreated)
+			_, _ = w.Write([]byte(clusterDTO))
+		})
+
+		if _, err := c.CreateCluster(context.Background(), CreateClusterParams{
+			Name: "prod", MaxSubsys: 20, SpdkVCPUCount: 8, SingleNodeSeed: tc.seed,
+		}); err != nil {
+			t.Fatal(err)
+		}
+
+		if body["single_node_seed"] != tc.want {
+			t.Errorf("seed=%v: single_node_seed = %v, want %v", tc.seed, body["single_node_seed"], tc.want)
+		}
+		if body["ha_type"] != nil {
+			t.Errorf("seed=%v: ha_type = %v, want the control plane's default", tc.seed, body["ha_type"])
+		}
 	}
 }

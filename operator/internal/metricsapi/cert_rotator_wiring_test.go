@@ -43,8 +43,9 @@ const (
 //
 // Registering a rotator performs no I/O: it constructs a cache and a controller,
 // both of which stay idle until the manager starts, and the manager is never
-// started here. The one call that would reach the network is the operator's own
-// pre-create of the certificate Secret, so the client is a fake one.
+// started here. The calls that would reach the network are the operator's own:
+// the read of a leftover cert-manager Certificate and the pre-create of the
+// certificate Secret. Both the client and the API reader are therefore fake.
 func newRotatorTestManager(t *testing.T) ctrl.Manager {
 	t.Helper()
 
@@ -65,8 +66,17 @@ func newRotatorTestManager(t *testing.T) ctrl.Manager {
 	if err != nil {
 		t.Fatalf("build manager: %v", err)
 	}
-	return mgr
+	return fakeReaderManager{Manager: mgr, reader: fakeClient}
 }
+
+// fakeReaderManager replaces the manager's API reader, which the manager options
+// cannot set.
+type fakeReaderManager struct {
+	ctrl.Manager
+	reader client.Reader
+}
+
+func (m fakeReaderManager) GetAPIReader() client.Reader { return m.reader }
 
 // Regression: 2026-09-02-metrics-apiserver-cert-rotator-name — the aggregated
 // metrics API registered its certificate rotator under cert-controller's default

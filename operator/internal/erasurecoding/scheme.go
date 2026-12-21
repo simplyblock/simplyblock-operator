@@ -75,17 +75,59 @@ func (s Scheme) IsSupported() bool {
 	return false
 }
 
+// minimumRedundantNodes is the node floor of a redundant scheme outside the
+// declared one-node and two-node topologies: the control plane treats a
+// cluster of two members as a two-node cluster, which is declared
+// (clusterMode Dual) rather than reached by counting.
+const minimumRedundantNodes = 3
+
 // MinimumNodes is how many storage nodes a cluster needs before it may be built
-// with this scheme.
-//
-// It is ndcs+npcs nodes to place a stripe across, plus one spare node per
-// tolerated failure for the rebuild to land on: a cluster with exactly
-// ndcs+npcs nodes survives a failure with no node left to reconstruct the lost
-// chunks onto, so it is one failure from unprotected and a second from data
-// loss. That reproduces the documented table exactly, including the 1+0 that
-// protects nothing and therefore needs no spare.
+// with this scheme: the control plane's activation floor ndcs+1 (sbcli
+// floors.cluster_floors), and at least three for a redundant scheme. With one
+// parity chunk that is ndcs+npcs already. With two, the cluster tolerates one
+// failure only and reports degraded until it is expanded to
+// FullFaultToleranceNodes. 1+0 protects nothing and needs its one node.
 func (s Scheme) MinimumNodes() int {
+	if s.ParityChunks == 0 {
+		return s.DataChunks
+	}
+	return max(s.DataChunks+1, minimumRedundantNodes)
+}
+
+// FullFaultToleranceNodes is how many storage nodes give the cluster the full
+// fault tolerance of its scheme, ndcs+npcs. Below RebalanceTolerantNodes it
+// has it only once the rebalancing after an outage has completed, and the
+// control plane reports the cluster degraded until then.
+func (s Scheme) FullFaultToleranceNodes() int {
+	if s.ParityChunks == 0 {
+		return s.DataChunks
+	}
+	return max(s.DataChunks+s.ParityChunks, minimumRedundantNodes)
+}
+
+// RebalanceTolerantNodes is how many storage nodes keep the full fault
+// tolerance also while the cluster rebalances after an outage, ndcs+2*npcs:
+// one spare node per tolerated failure for the rebuild to land on.
+func (s Scheme) RebalanceTolerantNodes() int {
 	return s.DataChunks + 2*s.ParityChunks
+}
+
+// NodeTiersPhrase accounts for a scheme's node counts in one phrase for a
+// refusal to cite: the minimum, and from how many nodes the cluster has its
+// full fault tolerance once and while it rebalances after an outage.
+func NodeTiersPhrase(s Scheme) string {
+	minimum, full, rebalancing := s.MinimumNodes(), s.FullFaultToleranceNodes(), s.RebalanceTolerantNodes()
+	if s.ParityChunks == 0 {
+		return fmt.Sprintf("%d to place a stripe across", minimum)
+	}
+	partial := ""
+	if minimum < full {
+		partial = fmt.Sprintf(", which tolerate %d failure until the cluster is expanded",
+			minimum-s.DataChunks)
+	}
+	return fmt.Sprintf("the data chunks plus one, and at least three%s; full fault tolerance "+
+		"from %d once the rebalancing after an outage has completed, and from %d also while it runs",
+		partial, full, rebalancing)
 }
 
 // Topology is what a cluster declares about its own size: a single-node
@@ -94,6 +136,9 @@ func (s Scheme) MinimumNodes() int {
 type Topology struct {
 	SingleNode bool
 	TwoNode    bool
+	// Seed is a single-node seed (spec.singleNodeSeed): a Standard cluster
+	// activated on its first node and grown by expansion.
+	Seed bool
 }
 
 // MinimumNodesFor is MinimumNodes, except for a declared single-node or
@@ -113,14 +158,19 @@ type Topology struct {
 // runs in dual-node mode by membership; a lost node is survived by the peer,
 // and the two-node arbiter decides which one continues on a partition.
 //
-// Both are explicit declarations rather than "the cluster has one (two)
+// A single-node seed (spec.singleNodeSeed) activates any scheme on its first
+// node too, but in the HA shape: the control plane waives its node floor
+// (sbcli cluster_ops.is_seed_activation), and the cluster is grown to the
+// scheme's fault tolerance by expansion, one node at a time.
+//
+// All three are explicit declarations rather than "the cluster has one (two)
 // nodes": the activation gate counts StorageNode objects as they appear, so a
 // cluster planned for three would otherwise activate on its first one or two
 // and become a cluster nobody asked for. Every other case is unchanged, so is
 // 1+0 on one node.
 func (s Scheme) MinimumNodesFor(topology Topology) int {
 	switch {
-	case topology.SingleNode:
+	case topology.SingleNode, topology.Seed:
 		return 1
 	case topology.TwoNode && s.DataChunks == 1 && s.ParityChunks == 1:
 		return 2

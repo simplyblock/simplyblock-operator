@@ -121,8 +121,10 @@ func TestADraftIsHeldToTheDeviceAndFailureDomainFloors(t *testing.T) {
 			devices: 1, domains: []string{"a", "b", "c", "d", "e"}},
 		{name: "4+2 on eight workers in six failure domains", stripe: stripe(4, 2), workers: 8, devices: 1,
 			domains: []string{"a", "b", "c", "d", "e", "f"}},
-		{name: "2+1 on three workers in two failure domains is short of nodes first", stripe: stripe(2, 1),
-			workers: 3, devices: 1, domains: []string{"rack-a", "rack-b"}, reason: StripeBelowMinimumNodes},
+		{name: "4+1 on four workers in two failure domains is short of nodes first", stripe: stripe(4, 1),
+			workers: 4, devices: 1, domains: []string{"rack-a", "rack-b"}, reason: StripeBelowMinimumNodes},
+		{name: "2+2 on three workers, two devices each, is at its minimum", stripe: stripe(2, 2),
+			workers: 3, devices: 2},
 		{name: "1+0 on one worker, its device the journal", stripe: stripe(1, 0), workers: 1, devices: 1,
 			journal: true, reason: StripeBelowMinimumDevices},
 	} {
@@ -173,7 +175,7 @@ func TestAGrowthDocumentCountsTheDevicesAndDomainsTheClusterHas(t *testing.T) {
 	existing := func(name, worker, domain string, devices []string, reported *int32) *simplyblockv1alpha2.StorageNode {
 		node := aNode(name, worker).(*simplyblockv1alpha2.StorageNode)
 		node.Spec.Config.FailureDomain = domain
-		node.Spec.Config.DeviceNames = devices
+		node.Spec.Config.DeviceNames = listedDevices(devices)
 		if reported != nil {
 			node.Status.Resources = &simplyblockv1alpha2.StorageNodeResources{
 				Devices: &simplyblockv1alpha2.StorageNodeDevices{Online: *reported, Total: *reported},

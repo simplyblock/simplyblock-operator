@@ -56,3 +56,34 @@ func TestControllerGetVolumeEchoesTheRequestedIDWhenAbnormal(t *testing.T) {
 		t.Errorf("ControllerGetVolume returned volume id %q, want %q", id, handle)
 	}
 }
+
+// Regression: 2026-12-17-dhchap-volume-health — every volume of a DHCHAP pool
+// was reported abnormal while it served I/O, and its capabilities could not be
+// validated, because both calls asked for its connection details without a host
+// NQN. A deleted volume is still abnormal.
+func TestAVolumeWithAllowedHostsIsInspectedWithoutAHostNQN(t *testing.T) {
+	ctx := context.Background()
+	mock := newMockSBCLI()
+	defer mock.Close()
+	cs := newTestControllerServer(t, mock)
+	volume := &mockVolume{UUID: movedSourceID, Name: "dhchap", RestrictsHosts: true}
+	mock.volumes[movedSourceID] = volume
+
+	for state, abnormal := range map[string]bool{lvolOnline: false, "deleted": true} {
+		volume.Status = state
+		got, err := cs.ControllerGetVolume(ctx, &csi.ControllerGetVolumeRequest{VolumeId: movedHandle})
+		if err != nil {
+			t.Fatalf("ControllerGetVolume: %v", err)
+		}
+		if c := got.GetStatus().GetVolumeCondition(); c.GetAbnormal() != abnormal {
+			t.Errorf("%s volume: abnormal = %t (%s), want %t", state, c.GetAbnormal(), c.GetMessage(), abnormal)
+		}
+	}
+
+	volume.Status = lvolOnline
+	if _, err := cs.ValidateVolumeCapabilities(ctx, &csi.ValidateVolumeCapabilitiesRequest{
+		VolumeId: movedHandle, VolumeCapabilities: []*csi.VolumeCapability{{}},
+	}); err != nil {
+		t.Errorf("ValidateVolumeCapabilities: %v", err)
+	}
+}

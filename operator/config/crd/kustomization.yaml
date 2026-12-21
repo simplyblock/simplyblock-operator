@@ -6,19 +6,14 @@
 # It should be run by config/default
 resources:
 - bases/storage.simplyblock.io_storageclusters.yaml
-- bases/storage.simplyblock.io_storagenodesets.yaml
 - bases/storage.simplyblock.io_storagepools.yaml
 - bases/storage.simplyblock.io_tasks.yaml
 - bases/storage.simplyblock.io_storagebackups.yaml
 - bases/storage.simplyblock.io_storagebackuppolicies.yaml
 - bases/storage.simplyblock.io_storagebackupops.yaml
 - bases/storage.simplyblock.io_storagegroupbackups.yaml
-- bases/storage.simplyblock.io_backuprestores.yaml
-- bases/storage.simplyblock.io_backuppolicies.yaml
-- bases/storage.simplyblock.io_volumemigrations.yaml
 - bases/storage.simplyblock.io_storagenodes.yaml
 - bases/storage.simplyblock.io_storagenodeops.yaml
-- bases/storage.simplyblock.io_backupimports.yaml
 - bases/storage.simplyblock.io_controlplanes.yaml
 - bases/storage.simplyblock.io_storageclusterops.yaml
 - bases/storage.simplyblock.io_replicationpolicies.yaml
@@ -38,7 +33,6 @@ resources:
 - bases/storage.simplyblock.io_storagedeviceops.yaml
 - bases/storage.simplyblock.io_testfailovers.yaml
 - bases/storage.simplyblock.io_storagesitedeployments.yaml
-- bases/storage.simplyblock.io_stretchedclusters.yaml
 - bases/storage.simplyblock.io_storagefenceremediations.yaml
 - bases/storage.simplyblock.io_storagefenceremediationtemplates.yaml
 - bases/storage.simplyblock.io_s3buckets.yaml

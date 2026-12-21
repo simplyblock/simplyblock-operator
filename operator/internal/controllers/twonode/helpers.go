@@ -17,8 +17,7 @@ import (
 	simplyblockv1alpha2 "github.com/simplyblock/simplyblock-operator/api/v1alpha2"
 )
 
-// storageNodes returns the cluster's StorageNodes on this site. A remote node is
-// the peer site's node of a stretched cluster and is left out.
+// storageNodes returns the cluster's StorageNodes.
 func (r *ArbitrationReconciler) storageNodes(
 	ctx context.Context, cluster *simplyblockv1alpha2.StorageCluster,
 ) ([]simplyblockv1alpha2.StorageNode, error) {
@@ -28,7 +27,7 @@ func (r *ArbitrationReconciler) storageNodes(
 	}
 	var out []simplyblockv1alpha2.StorageNode
 	for _, n := range list.Items {
-		if n.Spec.ClusterRef == cluster.Name && !n.IsRemote() {
+		if n.Spec.ClusterRef == cluster.Name {
 			out = append(out, n)
 		}
 	}
@@ -153,12 +152,15 @@ func (r *ArbitrationReconciler) setStatus(
 ) error {
 	prev := cluster.Status.Arbitration
 	if st == nil && prev == nil {
+		forgetArbitration(cluster.Name)
 		return nil
 	}
 	if st != nil && prev != nil {
 		cmp := prev.DeepCopy()
 		cmp.ObservedAt = nil
 		if equality.Semantic.DeepEqual(cmp, st) {
+			// Nothing to write, but a restarted operator's gauges are empty.
+			recordArbitration(cluster.Name, st)
 			return nil
 		}
 	}
@@ -171,6 +173,7 @@ func (r *ArbitrationReconciler) setStatus(
 	if err := r.Status().Patch(ctx, cluster, client.MergeFrom(base)); err != nil {
 		return err
 	}
+	recordArbitration(cluster.Name, st)
 	r.announce(cluster, prev, st, nodes)
 	return nil
 }

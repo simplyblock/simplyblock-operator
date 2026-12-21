@@ -63,7 +63,7 @@ func (f *fakeMembership) ColocateConsistencyGroupMember(
 	return f.colocateErr
 }
 
-// fakeMigrations records the VolumeMigrations the watcher requests and
+// fakeMigrations records the Migrate operations the watcher requests and
 // reports a scripted phase for them.
 type fakeMigrations struct {
 	phase    string
@@ -327,7 +327,7 @@ func TestOffPinJoinRequestsThePreJoinMigration(t *testing.T) {
 	}
 	if len(migrations.requests) != 1 ||
 		migrations.requests[0] != [3]string{"cg-join-" + testLvol, "pv-data", "node-pin"} {
-		t.Fatalf("expected one VolumeMigration of pv-data to node-pin, got %v", migrations.requests)
+		t.Fatalf("expected one migration of pv-data to node-pin, got %v", migrations.requests)
 	}
 	if len(membership.joined) != 0 {
 		t.Fatalf("no join may happen before the volume is on the pin, got %v", membership.joined)
@@ -336,7 +336,7 @@ func TestOffPinJoinRequestsThePreJoinMigration(t *testing.T) {
 }
 
 func TestACompletedPreJoinMigrationIsReportedAndTheJoinFollowsOnTheNextPass(t *testing.T) {
-	watcher, pvc, recorder, _, migrations := offPinFixture(t, migrationCompleted)
+	watcher, pvc, recorder, _, migrations := offPinFixture(t, opsSucceeded)
 	if err := watcher.reconcile(context.Background(), pvc); err != nil {
 		t.Fatalf("reconcile: %v", err)
 	}
@@ -347,7 +347,7 @@ func TestACompletedPreJoinMigrationIsReportedAndTheJoinFollowsOnTheNextPass(t *t
 }
 
 func TestAFailedPreJoinMigrationIsAWarning(t *testing.T) {
-	watcher, pvc, recorder, _, _ := offPinFixture(t, migrationFailed)
+	watcher, pvc, recorder, _, _ := offPinFixture(t, opsFailed)
 	if err := watcher.reconcile(context.Background(), pvc); err != nil {
 		t.Fatalf("reconcile: %v", err)
 	}

@@ -8,8 +8,7 @@ metadata:
   annotations:
     controller-gen.kubebuilder.io/version: v0.21.0
     simplyblock.io/advanced-fields: '{"v1alpha2":["status.draft.cluster.network.podNetwork","status.draft.cluster.network.spdkOnHostNetwork","status.draft.cluster.openshift.machineConfigPool"]}'
-    simplyblock.io/invisible-fields: '{"v1alpha2":["status.draft.cluster.stretched","status.draft.nodeSets.groups.spdkSystemMemory"]}'
-    simplyblock.io/operator-managed-fields: '{"v1alpha2":["status.draft.cluster.stretched.peerCluster","status.draft.cluster.stretched.role"]}'
+    simplyblock.io/invisible-fields: '{"v1alpha2":["status.draft.nodeSets.groups.spdkSystemMemory"]}'
   name: storagesitedeployments.storage.simplyblock.io
 spec:
   group: storage.simplyblock.io
@@ -299,8 +298,6 @@ spec:
                         enableMetadataJournal:
                           type: boolean
                         enableNodeAffinity:
-                          type: boolean
-                        enableSyncReplication:
                           type: boolean
                         fabricType:
                           maxLength: 32
@@ -594,32 +591,6 @@ spec:
                           maxItems: 16
                           type: array
                           x-kubernetes-list-type: set
-                        stretched:
-                          properties:
-                            peerCluster:
-                              maxLength: 63
-                              type: string
-                            peerSite:
-                              maxLength: 63
-                              pattern: ^[A-Za-z0-9][A-Za-z0-9._-]{0,62}$
-                              type: string
-                            role:
-                              enum:
-                                - Leader
-                                - Follower
-                              type: string
-                            site:
-                              maxLength: 63
-                              pattern: ^[A-Za-z0-9][A-Za-z0-9._-]{0,62}$
-                              type: string
-                          required:
-                            - peerSite
-                            - role
-                            - site
-                          type: object
-                          x-kubernetes-validations:
-                            - message: site and peerSite must differ
-                              rule: self.site != self.peerSite
                         stripe:
                           properties:
                             dataChunks:
@@ -791,10 +762,6 @@ spec:
                                 reservedSystemCPU:
                                   maxLength: 63
                                   pattern: ^[0-9]+(-[0-9]+)?(,[0-9]+(-[0-9]+)?)*$
-                                  type: string
-                                site:
-                                  maxLength: 63
-                                  pattern: ^[A-Za-z0-9][A-Za-z0-9._-]{0,62}$
                                   type: string
                                 spdkSystemMemory:
                                   maxLength: 32

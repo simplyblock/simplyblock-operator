@@ -521,13 +521,13 @@ is still editable. Approving without reading it is how a device mistake becomes
 an immutable document, and no mechanism below the reviewer prevents that.
 
 **The erasure coding is the other thing only this operator checks.** A scheme
-decides how many storage nodes the deployment must have: `ndcs+npcs` of them to
-place a stripe across, plus one spare per tolerated failure to rebuild onto,
-which is 3 for 1+1, 4 for 2+1, 6 for 4+1, 5 for 1+2, 6 for 2+2, and 8 for 4+2.
-The control plane validates the scheme itself on the cluster create and counts
-devices at activation — `ndcs+npcs+1` of them — and never nodes, so a fleet of
-four configured 4+2 is admitted everywhere below this document and produces a
-cluster that loses data on the second failure it was configured to survive.
+decides how many storage nodes the deployment must have: the control plane's
+activation floor `ndcs+1`, and at least three, which is 3 for 1+1, 2+1, 1+2,
+and 2+2, and 5 for 4+1 and 4+2. With two parity chunks that floor tolerates one
+failure only, and the control plane reports the cluster degraded until it has
+`ndcs+npcs` nodes; below `ndcs+2*npcs` it also reports degraded while it
+rebalances after an outage. The control plane holds the floor at activation,
+after every node has been created, so validation checks it first.
 Validation counts the nodes the document produces, one per slot per worker, adds
 the ones the cluster already has for a growth document, and reports
 `StripeBelowMinimumNodes` when the total is short. A document that says nothing
@@ -979,14 +979,40 @@ runs what. The same is true of a fleet whose `os-release` nothing could read,
 which on a probe means its host's root filesystem was not mounted into it.
 
 **`spec.discover.tolerations` is what the run may probe through, and what the
-draft then states.** A probe pod is pinned with `spec.nodeName`, which bypasses
-the scheduler and not the taints: a `NoSchedule` taint still keeps the pod off
-and a `NoExecute` taint evicts one that landed, so a run against a dedicated
-storage plane that tolerates nothing inspects nothing. The same tolerations
-reach the draft's `spec.cluster.tolerations`, because the taints a run was
-allowed to probe through are the taints the cluster it proposes has to live
-with, and a document that stated the machines but not their taints described a
-deployment whose DaemonSet schedules nowhere.
+draft then states.** A worker carrying a `NoSchedule` or `NoExecute` taint that
+none of them tolerates is not inspected, and its `WorkerDeclined` event names
+the taint. A probe pod is pinned with `spec.nodeName`, which bypasses the
+scheduler: the kubelet still refuses or evicts it for an untolerated `NoExecute`
+taint, and a `NoSchedule` taint would not stop it, but the storage-node
+DaemonSet is scheduled and would not land there, so the run declines both
+effects alike. A run against a dedicated storage plane that tolerates nothing
+inspects nothing. The same tolerations reach the draft's
+`spec.cluster.tolerations`, because the taints a run was allowed to probe
+through are the taints the cluster it proposes has to live with, and a document
+that stated the machines but not their taints described a deployment whose
+DaemonSet schedules nowhere. `PreferNoSchedule` keeps no pod off a node and is
+ignored.
+
+**Including control-plane nodes tolerates the taint that marks them.** kubeadm
+and most distributions taint every control-plane node with
+`node-role.kubernetes.io/control-plane` (older clusters with
+`node-role.kubernetes.io/master`). A run that includes control-plane nodes,
+through `enableControlPlaneNodes` or because the cluster is compact, tolerates
+those taints on nodes whose role labels make them control-plane nodes, and on
+no other node. The draft adds a toleration for each such taint on a
+control-plane node it includes, with a note naming the node, so the storage-node
+DaemonSet lands where the draft put a storage node. A run that excludes
+control-plane nodes declines one for its role before its taints, so the event
+names the one setting that resolves both.
+
+**A condition taint is declined as transient.** The node lifecycle controller
+taints a node under `node.kubernetes.io/` while it reports a condition (not
+ready, unreachable, under memory, disk, or PID pressure), and the cloud provider
+taints it `node.cloudprovider.kubernetes.io/uninitialized` until it is
+initialized. A probe there fails or is evicted, so the node is declined,
+and the event says to run discovery again once the condition has cleared rather
+than pointing at the tolerations: tolerating it would copy a toleration for a
+passing state onto every storage node of the draft.
 It also means two documents written against one Kubernetes cluster agree on it
 without anybody coordinating, since both runs read the same evidence.
 
@@ -1187,6 +1213,7 @@ Both kinds are new, so both tables are new infrastructure.
 | Event                                                    | Type      | Reason                             | On                        |
 |----------------------------------------------------------|-----------|------------------------------------|---------------------------|
 | A draft names a worker that does not exist               | `Warning` | `WorkerNotFound`                   | `ClusterDeploymentConfig` |
+| A draft names two workers with one first DNS label       | `Warning` | `WorkersShareAHostname`            | `ClusterDeploymentConfig` |
 | A draft names a device no node advertises                | `Warning` | `DeviceNotFound`                   | `ClusterDeploymentConfig` |
 | A draft's devices are not the class its cluster uses     | `Warning` | `DeviceClassMismatch`              | `ClusterDeploymentConfig` |
 | A draft would map more than 256 failure domains          | `Warning` | `TooManyFailureDomains`            | `ClusterDeploymentConfig` |
@@ -2199,11 +2226,20 @@ type DiscoverSpec struct {
 	// Tolerations are what the probe pods tolerate, and what the draft states
 	// for the storage nodes it proposes.
 	//
-	// A probe is pinned to its worker with spec.nodeName rather than scheduled
-	// onto it, which bypasses the scheduler and not the taints: a NoSchedule
-	// taint still keeps the pod off, and a NoExecute taint evicts one that
-	// landed. A fleet that dedicates machines to storage taints them, so a run
-	// against one that tolerates nothing inspects nothing.
+	// A worker carrying a NoSchedule or NoExecute taint that none of these
+	// tolerates is not inspected, and its WorkerDeclined event names that taint.
+	// A probe is pinned to its worker with spec.nodeName, so only a NoExecute
+	// taint would stop the probe itself, but the storage-node DaemonSet is
+	// scheduled and lands on neither, so both effects decline the worker. A
+	// fleet that dedicates machines to storage taints them, so a run against one
+	// that tolerates nothing inspects nothing. PreferNoSchedule is ignored.
+	//
+	// Two kinds of taint are handled without an entry here. A run that includes
+	// control-plane nodes tolerates the control-plane taint on them, and the
+	// draft states that toleration for the ones it includes. A taint Kubernetes
+	// sets for a node condition, such as node.kubernetes.io/not-ready or
+	// node.kubernetes.io/memory-pressure, declines the worker until it clears,
+	// and tolerating one here would copy it onto every storage node.
 	//
 	// They reach the draft as well, because the taints a run was allowed to
 	// probe through are the taints the cluster it proposes has to live with.
@@ -2222,6 +2258,12 @@ type DiscoverSpec struct {
 	// closely enough to spot three control-plane nodes in it. A combined three-node
 	// or single-node deployment is the case that wants it, and those are set up
 	// deliberately.
+	//
+	// Including them tolerates the taint that marks them,
+	// node-role.kubernetes.io/control-plane or the older
+	// node-role.kubernetes.io/master, on control-plane nodes only, and the
+	// draft adds that toleration for the ones it includes. Any other taint on
+	// them still needs an entry in Tolerations.
 	//
 	// There is no field beside it for infrastructure nodes, because those are used
 	// without asking: an OpenShift infra node is the tier a cluster's own

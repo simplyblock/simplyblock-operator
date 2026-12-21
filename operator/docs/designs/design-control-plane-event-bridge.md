@@ -563,6 +563,7 @@ condition, rate limit), as for the other event fixes.
 | 4c | Conditions from state and the event pair of §6.4. Done: `BelowFloor` on StorageCluster (which gains `status.conditions`) and `PortFenceLoop` on StorageNode. A reading without the field leaves the condition as it is. To come: `CapacityHigh`, `ReplicationStalled`, `MigrationBlocked`, `JournalDegraded`, `LvstoreMemberDegraded`, `ControlPlaneDegraded` | operator |
 | 4d | Done: `status.openProblems`, the `Problems` and `Critical` printer columns and `simplyblock_storagecluster_problem_state` (§6.5) | operator |
 | 4e | Done: the `simplyblock-problems` PrometheusRule on the operator-managed Prometheus (floor, fence loop, capacity warning and critical, replication degraded), selected by its `ruleSelector`, and removed by the cleanup script | operator |
+| 4f | Done: the `simplyblock-state` PrometheusRule, alerts on the resolvable state the operator and the management API already export (node, device, cluster and pool phases and statuses, SMART and performance verdicts, device latency, control plane and CSI readiness, RPO, failing backups), and fencing gauges for two-node arbitration and StorageFenceRemediation. See `docs/runbooks/state-alerts.md`. They go to the Alertmanager the install runs beside Prometheus (`docs/runbooks/alerting.md`), which delivers nowhere until a receiver is configured | operator |
 
 Phase 1 is useful without phase 2. It covers the node and device entries the
 audit ranked highest (I/O errors, fence loops, RPC timeouts). Phase 0 must

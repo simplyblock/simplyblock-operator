@@ -74,6 +74,14 @@ const (
 	// ClusterStatusRebalancing is a cluster redistributing data across its
 	// nodes, which the control plane refuses every volume migration during.
 	ClusterStatusRebalancing = "rebalancing"
+	// ClusterStatusReadOnly is an activated cluster that refuses client writes,
+	// which the control plane's capacity monitor puts a full cluster at.
+	ClusterStatusReadOnly = "read_only"
+	// ClusterStatusInExpansion and ClusterStatusInShrink are an activated
+	// cluster under a node add or a node removal, which owns its layout and
+	// restores its status when it finishes.
+	ClusterStatusInExpansion = "in_expansion"
+	ClusterStatusInShrink    = "in_shrink"
 
 	// The control plane's own names for the jobs that move data between nodes
 	// or devices. A volume migration is refused while any of them is unfinished,

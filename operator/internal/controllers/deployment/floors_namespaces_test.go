@@ -273,7 +273,7 @@ func TestAGrowthDocumentCountsAnExistingNodesNamespacesFromTheControlPlane(t *te
 	})
 	existing := func(name, worker string) client.Object {
 		node := aNode(name, worker).(*simplyblockv1alpha2.StorageNode)
-		node.Spec.Config.DeviceNames = []string{theController}
+		node.Spec.Config.SetDevices([]string{theController})
 		node.Status.Resources = &simplyblockv1alpha2.StorageNodeResources{
 			Devices: &simplyblockv1alpha2.StorageNodeDevices{Online: 1, Total: 1},
 		}

@@ -39,9 +39,10 @@ var (
 	ErrVolumeExists     = errors.New("volume already exists")
 	ErrSnapshotNotFound = errors.New("snapshot not found")
 	ErrSnapshotExists   = errors.New("snapshot already exists")
-	// ErrSiteConflict is a create on a stretched cluster pinned to a node of
-	// another site than the one it names.
-	ErrSiteConflict = errors.New("the volume's host is on another site")
+
+	// ErrSnapshotMetadataUnsupported means the control plane has no
+	// allocated-blocks or changed-blocks endpoint: it predates them.
+	ErrSnapshotMetadataUnsupported = errors.New("the control plane does not report snapshot blocks")
 
 	// ErrClusterNotFound means the clusterID referenced by a request is no longer
 	// present in the driver's secret configuration, i.e., the cluster has been
@@ -116,6 +117,25 @@ type ClusterAPI interface {
 type StoragePool struct {
 	Name string `json:"name"`
 	UUID string `json:"id"`
+
+	// DHCHAPKeys is where the key pair a DHCHAP pool shares across its
+	// subsystems stands, null for a pool without DHCHAP and from a control plane
+	// that does not rotate keys. Read it through Keys.
+	DHCHAPKeys *PoolDHCHAPKeys `json:"dhchap_keys,omitempty"`
+}
+
+// PoolDHCHAPKeys is where a DHCHAP pool's shared key pair stands. Generation
+// counts the rotations of the pair, and RotationPending holds while a rotation
+// has not yet reached every storage node. The control plane also reports when
+// the pair last rotated and its rotation interval; the node needs neither.
+type PoolDHCHAPKeys struct {
+	Generation      int64 `json:"generation"`
+	RotationPending bool  `json:"rotation_pending"`
+}
+
+// Keys is the pool's key state, nil for a pool that has none to follow.
+func (p StoragePool) Keys() *PoolDHCHAPKeys {
+	return p.DHCHAPKeys
 }
 
 type LvolConnectResp struct {
@@ -304,16 +324,6 @@ func (client APIClient) createVolume(ctx context.Context, poolID string, params 
 	raw, err := client.do(ctx, http.MethodPost, client.v2volumes(poolID), params)
 	if err != nil {
 		if isHTTPStatus(err, http.StatusConflict) {
-			// A name that exists is a plain detail; a host on another site is a
-			// detail naming that site.
-			var e *HTTPError
-			_ = errors.As(err, &e)
-			var conflict struct {
-				NodeSite string `json:"node_site"`
-			}
-			if json.Unmarshal([]byte(e.Message), &conflict) == nil && conflict.NodeSite != "" {
-				return "", fmt.Errorf("%w: %s", ErrSiteConflict, e.Message)
-			}
 			err = ErrVolumeExists
 		}
 		return "", err
@@ -609,24 +619,26 @@ func (client APIClient) deleteSnapshotScanPools(ctx context.Context, snapshotID 
 }
 
 // findPoolForVolume scans all storage pools to find which one contains the given
-// volume UUID, and returns that pool's UUID. A volume no pool holds is
-// reported as ErrVolumeNotFound, so callers can tell "not in this cluster"
-// from a control plane that failed to answer.
-func (client APIClient) findPoolForVolume(ctx context.Context, lvolID string) (string, error) {
+// volume UUID, and returns that pool's UUID together with the volume record the
+// scan fetched to find it, so a caller after the record need not fetch it a
+// second time. A volume no pool holds is reported as ErrVolumeNotFound, so
+// callers can tell "not in this cluster" from a control plane that failed to
+// answer.
+func (client APIClient) findPoolForVolume(ctx context.Context, lvolID string) (string, json.RawMessage, error) {
 	pools, err := client.listStoragePools(ctx)
 	if err != nil {
-		return "", fmt.Errorf("failed to list pools for volume %s: %w", lvolID, err)
+		return "", nil, fmt.Errorf("failed to list pools for volume %s: %w", lvolID, err)
 	}
 	for _, pool := range pools {
-		_, err := client.getVolumeByUUID(ctx, pool.UUID, lvolID)
+		record, err := client.do(ctx, http.MethodGet, client.v2volume(pool.UUID, lvolID), nil)
 		if err == nil {
-			return pool.UUID, nil
+			return pool.UUID, record, nil
 		}
 		if !isHTTPStatus(err, http.StatusNotFound) {
-			return "", fmt.Errorf("unexpected error searching for volume %s in pool %s: %w", lvolID, pool.UUID, err)
+			return "", nil, fmt.Errorf("unexpected error searching for volume %s in pool %s: %w", lvolID, pool.UUID, err)
 		}
 	}
-	return "", fmt.Errorf("volume %s not found in any pool: %w", lvolID, ErrVolumeNotFound)
+	return "", nil, fmt.Errorf("volume %s not found in any pool: %w", lvolID, ErrVolumeNotFound)
 }
 
 // getLvolConnections returns the raw NVMe-oF connection list for a volume.

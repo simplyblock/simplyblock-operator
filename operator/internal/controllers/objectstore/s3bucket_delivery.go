@@ -264,6 +264,10 @@ func (r *S3BucketReconciler) deliverToNode(
 			"access_protocol": "nfs",
 			"export_service":  export.Status.ServiceAddress,
 			"export_path":     export.Spec.ExportPath,
+			// Several gateways serve one bucket, each through its own node's
+			// mount. With cached attributes, one reports an object's old size
+			// after another replaced it.
+			"nfs_mount_options": "actimeo=0",
 		},
 		MountPrefix: gatewayMountPrefix(bucket.Namespace, bucket.Spec.ObjectStoreRef),
 	})

@@ -22,6 +22,11 @@ const (
 	// while it is still a draft, rather than after somebody approved it.
 	WorkerNotFound = "WorkerNotFound"
 
+	// WorkersShareAHostname is two workers of the document whose names begin
+	// with the same DNS label, the name a worker's storage node API is
+	// published under.
+	WorkersShareAHostname = "WorkersShareAHostname"
+
 	// NoManagementInterface is a group that names no interface for the storage
 	// nodes to bind their management address to.
 	NoManagementInterface = "NoManagementInterface"
@@ -35,18 +40,10 @@ const (
 	// the ones its cluster has already mapped, exceed what the mapping holds.
 	TooManyFailureDomains = "TooManyFailureDomains"
 
-	// MissingSites is a sync-replication document whose groups do not all declare
-	// a site. Every node of a sync cluster needs one, so provisioning holds until
-	// they are filled in.
-	MissingSites = "MissingSites"
-	// SiteMismatch is a node group of a stretched cluster's site whose site is
-	// not that cluster's site: its nodes would join the other site's half of the
-	// cluster while running on this one.
-	SiteMismatch = "SiteMismatch"
 	// FailureDomainLayout is a document creating a cluster in failure-domain
 	// mode whose domains the control plane refuses to activate: fewer than the
-	// higher of the stripe's parity plus two and its data plus parity, or
-	// holding unequal numbers of workers.
+	// stripe's data chunks plus one (at least two), or holding unequal numbers
+	// of workers.
 	FailureDomainLayout = "FailureDomainLayout"
 
 	// What the document says about erasure coding, which is the one part of a
@@ -70,16 +67,13 @@ const (
 	// AwaitingNodes is the expansion waiting for a node it created to come
 	// online before it asks for the cluster to be activated.
 	AwaitingNodes = "AwaitingNodes"
+	// AwaitingNodeAdds is the expansion with every node online, waiting for the
+	// control plane to finish adding the last of them before it asks for the
+	// activation.
+	AwaitingNodeAdds = "AwaitingNodeAdds"
 	// ActivatedLate is a document that failed waiting for its nodes and whose
 	// nodes then came online: the activation it still owed was asked for.
 	ActivatedLate = "ActivatedLate"
-	// WaitingForPeerSite is a stretched cluster's leader whose own nodes are
-	// online but whose other site has not yet brought up the nodes the backend
-	// needs before the cluster can activate.
-	WaitingForPeerSite = "WaitingForPeerSite"
-	// ActivationLeftToLeader is a stretched cluster's follower whose nodes are
-	// online; the activation is its leader's, so it asks for none.
-	ActivationLeftToLeader = "ActivationLeftToLeader"
 
 	// ActivationRequested is the expansion having asked, which is the last thing
 	// a document does.

@@ -26,8 +26,10 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
+	simplyblockv1alpha1 "github.com/simplyblock/simplyblock-operator/api/v1alpha1"
 	simplyblockv1alpha2 "github.com/simplyblock/simplyblock-operator/api/v1alpha2"
 	"github.com/simplyblock/simplyblock-operator/internal/upgrade"
+	"github.com/simplyblock/simplyblock-operator/internal/upgrade/retired"
 )
 
 const ns = "simplyblock"
@@ -37,6 +39,10 @@ func scopeWith(t *testing.T, objects ...client.Object) *upgrade.Scope {
 	scheme := runtime.NewScheme()
 	for _, add := range []func(*runtime.Scheme) error{
 		clientgoscheme.AddToScheme, apiextensionsv1.AddToScheme, simplyblockv1alpha2.AddToScheme,
+		// The retired kinds, which the tool's own client registers to find
+		// what is left of them.
+		simplyblockv1alpha1.AddToScheme,
+		retired.AddToScheme,
 	} {
 		if err := add(scheme); err != nil {
 			t.Fatal(err)
@@ -114,6 +120,41 @@ func TestAV1Alpha1StorageVersionIsRefused(t *testing.T) {
 	crd.Spec.Versions[0].Storage, crd.Spec.Versions[1].Storage = false, true
 	if f := run(t, scopeWith(t, crd), noV1Alpha1Storage); len(f) != 0 {
 		t.Errorf("%v on a v1alpha2 deployment", f)
+	}
+}
+
+// Regression: GitHub #269. A deployment the API migration moved to v1alpha2
+// storage still holds objects encoded at v1alpha1 until §24 rewrites them, and
+// the CRD lists both as stored. The single-version CRD this upgrade applies is
+// refused over that list, so the preflight refuses it first and says why.
+func TestADeploymentStillStoringObjectsAtV1alpha1IsRefused(t *testing.T) {
+	crd := &apiextensionsv1.CustomResourceDefinition{
+		ObjectMeta: metav1.ObjectMeta{Name: "storagenodes.storage.simplyblock.io"},
+		Spec: apiextensionsv1.CustomResourceDefinitionSpec{Versions: []apiextensionsv1.CustomResourceDefinitionVersion{
+			{Name: "v1alpha1", Served: true}, {Name: "v1alpha2", Served: true, Storage: true},
+		}},
+		Status: apiextensionsv1.CustomResourceDefinitionStatus{StoredVersions: []string{"v1alpha1", "v1alpha2"}},
+	}
+	f := run(t, scopeWith(t, crd), noV1Alpha1Storage)
+	if !f.Blocked() {
+		t.Fatal("objects still stored at v1alpha1 were not refused")
+	}
+	if text := f[0].String(); !strings.Contains(text, "storagenodes") || !strings.Contains(text, "migrate") {
+		t.Errorf("the refusal does not name the kind and the remedy:\n%s", text)
+	}
+
+	// Task and the replication kinds never moved, so they store v1alpha1 for
+	// good, and that is no reason to refuse anything.
+	tasks := &apiextensionsv1.CustomResourceDefinition{
+		ObjectMeta: metav1.ObjectMeta{Name: "tasks.storage.simplyblock.io"},
+		Spec: apiextensionsv1.CustomResourceDefinitionSpec{Versions: []apiextensionsv1.CustomResourceDefinitionVersion{
+			{Name: "v1alpha1", Served: true, Storage: true},
+		}},
+		Status: apiextensionsv1.CustomResourceDefinitionStatus{StoredVersions: []string{"v1alpha1"}},
+	}
+	crd.Status.StoredVersions = []string{"v1alpha2"}
+	if f := run(t, scopeWith(t, crd, tasks), noV1Alpha1Storage); len(f) != 0 {
+		t.Errorf("%v on a deployment whose stored versions were rewritten", f)
 	}
 }
 

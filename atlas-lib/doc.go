@@ -14,7 +14,8 @@
 //
 // Public packages, each one cohesive concern:
 //
-//	nvme            Discover and look up local NVMe controllers and namespaces.
+//	nvme            Discover and look up local NVMe controllers and namespaces;
+//	                nvme/test rebuilds a captured sysfs tree for tests.
 //	nvmeof          Connect and disconnect NVMe-oF (TCP) targets.
 //	nvmepr          Register, acquire, and preempt a namespace's persistent
 //	                reservation, and read who is registered under which host;

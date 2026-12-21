@@ -261,12 +261,12 @@ func prefillFromReports(b *supportbundle.Bundle) Request {
 	thirty := int32(30)
 	vcpus = max(vcpus, minimumVCPUCount)
 	req.Cluster = Cluster{Name: req.Name + "-cluster", EnableDriveFormat: &on, MaxSubsystemCount: &thirty, VCPUCount: &vcpus}
-	// 2+1 where the workers carry it, 1+1 where they are too few for 2+1's
-	// spare: the operator's own minimums, which a proposal it refuses would
-	// only send back.
+	// 2+1 where the workers keep it fully fault tolerant while it rebalances
+	// after an outage, 1+1 where they are too few for 2+1's spare: the count
+	// discovery proposes a stripe by.
 	data, parity := int32(2), int32(1)
 	switch {
-	case len(req.Workers) >= 3 && len(req.Workers) < (erasurecoding.Scheme{DataChunks: 2, ParityChunks: 1}).MinimumNodes():
+	case len(req.Workers) >= 3 && len(req.Workers) < (erasurecoding.Scheme{DataChunks: 2, ParityChunks: 1}).RebalanceTolerantNodes():
 		data = 1
 	case len(req.Workers) == 2:
 		data, req.Cluster.ClusterMode = 1, string(simplyblockv1alpha2.ClusterModeDual)

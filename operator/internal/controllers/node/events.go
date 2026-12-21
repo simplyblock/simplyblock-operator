@@ -29,13 +29,8 @@ const (
 	// controller, and the event is the only thing that distinguishes them.
 	ClusterNotReady      = "ClusterNotReady"
 	FailureDomainMissing = "FailureDomainMissing"
-	SiteMissing          = "SiteMissing"
-	// RemoteNodeAdded and RemoteNodeRemoved are a stretched cluster's other-site
-	// node appearing in, or leaving, this site's listing.
-	RemoteNodeAdded   = "RemoteNodeAdded"
-	RemoteNodeRemoved = "RemoteNodeRemoved"
-	HostUnreachable   = "HostUnreachable"
-	AwaitingSlot      = "AwaitingSlot"
+	HostUnreachable      = "HostUnreachable"
+	AwaitingSlot         = "AwaitingSlot"
 
 	// AwaitingArray is a node of a multi-attach cluster held before its add,
 	// because adding it creates its LUN on the cluster's storage array and the
@@ -119,6 +114,15 @@ const (
 	// AbortRefused says spec.abort arrived at a step that cannot be stopped,
 	// and that the operation is running on.
 	AbortRefused = "AbortRefused"
+
+	// TargetNotPrepared says a relocation is holding its restart until the
+	// worker it is aimed at can run the node: Ready, not cordoned, and on the
+	// machine configuration of the cluster's storage workers.
+	TargetNotPrepared = "TargetNotPrepared"
+
+	// RelocationNotLanded says the node of a relocation is not on the target:
+	// its restart failed, or something else brought it back where it was.
+	RelocationNotLanded = "RelocationNotLanded"
 
 	// StepDeadlineExceeded distinguishes an operation still working from one
 	// that stopped, which is the distinction status.message cannot express.

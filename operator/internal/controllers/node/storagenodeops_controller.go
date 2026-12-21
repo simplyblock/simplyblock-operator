@@ -171,7 +171,7 @@ type ClusterCache interface {
 // +kubebuilder:rbac:groups=storage.simplyblock.io,resources=storagenodes,verbs=get;list;watch;update;patch
 // +kubebuilder:rbac:groups=storage.simplyblock.io,resources=storagenodes/status,verbs=get;update;patch
 // +kubebuilder:rbac:groups=storage.simplyblock.io,resources=storageclusters,verbs=get;list;watch
-// +kubebuilder:rbac:groups=storage.simplyblock.io,resources=volumemigrations,verbs=get;list;watch;create;update;patch;delete
+// +kubebuilder:rbac:groups=storage.simplyblock.io,resources=persistentvolumeops,verbs=get;list;watch;create;update;patch;delete
 // +kubebuilder:rbac:groups="",resources=persistentvolumes,verbs=get;list;watch
 // +kubebuilder:rbac:groups="",resources=persistentvolumeclaims,verbs=get;list;watch
 // +kubebuilder:rbac:groups="",resources=nodes,verbs=get;list;watch;update;patch
@@ -312,8 +312,6 @@ func (r *StorageNodeOpsReconciler) Reconcile(
 		case err != nil:
 			return ctrl.Result{}, err
 		case node.Status.ActiveOpsRef == ops.Name:
-		case node.IsRemote():
-			// The lock refuses a remote node's operation; the gate does not hold it.
 		default:
 			ready, reason, err := r.clusterReady(ctx, &ops, node)
 			if err != nil {
@@ -719,15 +717,6 @@ func (r *StorageNodeOpsReconciler) acquireLock(
 		return false, err
 	}
 
-	// A remote node is the peer site's, managed by that site's operator.
-	// Admission refuses an operation on one; this is the refusal for an
-	// operation admitted while the webhook was down or on a failed read.
-	if node.IsRemote() {
-		_, err := r.finish(ctx, ops, simplyblockv1alpha2.StorageNodeOpsPhaseFailed,
-			remoteNodeRefusal(node))
-		return false, err
-	}
-
 	if held := node.Status.ActiveOpsRef; held != "" && held != ops.Name {
 		r.emit(ctx, ops, corev1.EventTypeNormal, OperationQueued, fmt.Sprintf(
 			"Node %s is held by operation %s; this one is waiting", node.Name, held))
@@ -804,14 +793,6 @@ func (r *StorageNodeOpsReconciler) releaseLock(
 	}
 	operationActiveState.WithLabelValues(node.Spec.ClusterRef, node.Name).Set(0)
 	return nil
-}
-
-// remoteNodeRefusal is the terminal message for an operation whose target is a
-// remote node of a stretched cluster.
-func remoteNodeRefusal(node *simplyblockv1alpha2.StorageNode) string {
-	return fmt.Sprintf("RemoteNode: node %s belongs to site %q of the stretched cluster "+
-		"and is managed by that site's operator; run the operation there",
-		node.Name, node.Spec.Config.Site)
 }
 
 // node reads the operation's target.
@@ -947,7 +928,8 @@ func (r *StorageNodeOpsReconciler) clusterReady(
 	return true, "", nil
 }
 
-// degradedByOwnDomain reports a maintenance window whose cluster is degraded
+// degradedByOwnDomain reports a maintenance window, or the relocation of a node
+// that is down, whose cluster is degraded
 // only by nodes of the window's own failure domain, on a cluster where a
 // failure domain is the unit, or only by the window's own unit, on any cluster
 // (maintenancedomains.go).
@@ -967,8 +949,13 @@ func (r *StorageNodeOpsReconciler) clusterReady(
 // at a time, because the first worker's shutdown is what degrades the cluster
 // the second worker's window is then held on.
 //
-// Only a maintenance window is admitted this way. The other operation the gate
-// holds moves data into the cluster, which a degraded cluster cannot take.
+// A relocation is admitted the same way when its own node is one of the nodes
+// that are down. That is the node of a host that died, and the relocation is
+// what brings it back: held until the cluster was active, it waited on the
+// very thing it was there to repair. A relocation of a node that is still
+// serving takes a node out of a cluster that is already degraded, and is held.
+//
+// No other operation is admitted this way.
 func (r *StorageNodeOpsReconciler) degradedByOwnDomain(
 	ctx context.Context,
 	ops *simplyblockv1alpha2.StorageNodeOps,
@@ -976,8 +963,16 @@ func (r *StorageNodeOpsReconciler) degradedByOwnDomain(
 	cluster *simplyblockv1alpha2.StorageCluster,
 	status string,
 ) (bool, error) {
-	if ops.Spec.Action != simplyblockv1alpha2.StorageNodeOpsActionHostMaintenance ||
-		status != utils.ClusterStatusDegraded {
+	if status != utils.ClusterStatusDegraded {
+		return false, nil
+	}
+	switch ops.Spec.Action {
+	case simplyblockv1alpha2.StorageNodeOpsActionHostMaintenance:
+	case simplyblockv1alpha2.StorageNodeOpsActionMigrate:
+		if node.Status.Status == "" || !accountsForDegraded(node.Status.Status) {
+			return false, nil
+		}
+	default:
 		return false, nil
 	}
 	layout, err := r.maintenanceLayout(ctx, cluster)
@@ -1055,7 +1050,6 @@ func readingFromDTO(dto subscriptions.NodeDTO) NodeReading {
 		LvolPort:      dto.LvolPort,
 		NVMeOFPort:    dto.NVMeOFPort,
 		FailureDomain: dto.FailureDomain,
-		Site:          dto.Site,
 		Socket:        dto.Socket,
 
 		SecondaryNodeID: dto.SecondaryNodeID,

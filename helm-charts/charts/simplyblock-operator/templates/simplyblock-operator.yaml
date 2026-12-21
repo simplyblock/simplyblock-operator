@@ -70,15 +70,6 @@ spec:
             {{- if include "simplyblock.csiLinkCertSecret" . }}
             - --csi-link-cert-path=/etc/simplyblock/csi-link-certs
             {{- end }}
-            {{- if .Values.siteLink.enabled }}
-            # The site end of a stretched cluster's site link: the elected
-            # replica links to this site's fleet agent and, through it and the
-            # relay on the hub, reaches the other site's operator.
-            - --site-link
-            - --site-link-address={{ .Values.siteLink.address }}
-            - --site-link-namespace={{ .Values.siteLink.agentNamespace }}
-            {{- end }}
-            - --hub-work-agent-username={{ .Values.hubWorkAgent.username }}
             {{- if and .Values.tls.enabled .Values.tls.mutual_enabled }}
             # The CA in the operator's own TLS volume is the one that issued
             # the CSI plugins' client certificates.
@@ -88,13 +79,6 @@ spec:
             - --cert-manager-ca-chain
             - --cert-manager-root-issuer={{ index .Values.tls "cert-manager" "cluster-issuer" }}
             - --cert-manager-create-root-issuer={{ index .Values.tls "cert-manager" "createSelfSignedIssuer" }}
-            {{- end }}
-            {{- if .Values.volumeMigration.legacy }}
-            # An upgrade turns this on so the migrations already raised against
-            # the registered kind keep being driven. A rename and a scope change
-            # make a new CRD rather than a new version, so an in-flight
-            # migration cannot be carried across and is drained instead.
-            - --legacy-volume-migration
             {{- end }}
             {{- if .Values.operatorMetrics.enabled }}
             - --metrics-bind-address=:{{ .Values.operatorMetrics.port }}
@@ -115,16 +99,6 @@ spec:
               valueFrom:
                 fieldRef:
                   fieldPath: spec.nodeName
-            {{- if .Values.siteLink.enabled }}
-            - name: POD_NAME
-              valueFrom:
-                fieldRef:
-                  fieldPath: metadata.name
-            - name: POD_UID
-              valueFrom:
-                fieldRef:
-                  fieldPath: metadata.uid
-            {{- end }}
             {{- with .Values.image.rebalancer }}
             {{- if or .repository .tag }}
             # A pinned rebalancer. Without one the operator derives the image from
@@ -184,11 +158,6 @@ spec:
               name: csi-link-certs
               readOnly: true
             {{- end }}
-            {{- if .Values.siteLink.enabled }}
-            - mountPath: /var/run/secrets/simplyblock/site-link
-              name: site-link-token
-              readOnly: true
-            {{- end }}
             {{- if .Values.metricsAPI.enabled }}
             # Same arrangement as the webhook cert above, for the same reason:
             # cert-controller writes the aggregated API's serving cert only into
@@ -239,18 +208,8 @@ spec:
         # the rotator times out with "could not mount certs" and the manager exits.
         # optional:true lets the pod start before the operator creates/populates it.
         # In cert-manager mode the operator writes the issued cert to disk itself,
-        # so a writable emptyDir is required there instead.
-        {{- if .Values.siteLink.enabled }}
-        # Bound to this pod and to the site link's audience, so the fleet agent
-        # can tell this operator from any other holder of its ServiceAccount.
-        - name: site-link-token
-          projected:
-            sources:
-              - serviceAccountToken:
-                  path: token
-                  audience: simplyblock-site-link
-                  expirationSeconds: 3600
-        {{- end }}
+        # so a writable emptyDir is required there instead. The mode follows
+        # simplyblock.webhookCertManager, as SB_TLS_PROVIDER does.
         {{- if include "simplyblock.csiLinkCertSecret" . }}
         # The link's serving certificate. optional:true lets the pod start
         # before the operator has issued it, and TLS handshakes fail until it
@@ -261,7 +220,7 @@ spec:
             optional: true
         {{- end }}
         - name: webhook-certs
-          {{- if .Values.tls.enabled }}
+          {{- if include "simplyblock.webhookCertManager" . }}
           emptyDir: {}
           {{- else }}
           secret:

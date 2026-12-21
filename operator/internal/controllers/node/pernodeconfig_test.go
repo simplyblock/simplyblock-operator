@@ -106,16 +106,70 @@ func TestNothingToCloneFromIsNotAFailure(t *testing.T) {
 	}
 }
 
-// An entry that predates the allow-list field gets one appended, which is what a
-// node whose list was empty needs; the init container reads the last assignment.
-func TestAnEntryWithNoAllowListGetsOne(t *testing.T) {
-	merged := mergeAllowedIntoEntry("MAX_SUBSYS_COUNT=10\n", []string{"0000:05:00.0"})
-
-	if !strings.Contains(merged, "MAX_SUBSYS_COUNT=10") {
-		t.Errorf("the entry lost what it already said:\n%s", merged)
+// An entry with no allow list, or an empty one, takes every eligible device of
+// the host, the drives the migration binds among them. Writing them in would
+// narrow the target to them and lose the rest.
+func TestAnEntryWithNoAllowListKeepsTakingEveryDevice(t *testing.T) {
+	for _, entry := range []string{
+		"MAX_SUBSYS_COUNT=10\n",
+		"MAX_SUBSYS_COUNT=10\nPCI_ALLOWED=''\n",
+		"MAX_SUBSYS_COUNT=10\nLBLK=true\nBLK_NAMES=''\n",
+	} {
+		merged := mergeAllowedIntoEntry(entry, []string{"0000:05:00.0", "/dev/disk/by-id/nvme-b"})
+		if merged != entry {
+			t.Errorf("an entry taking every device was narrowed:\n%s\nbecame\n%s", entry, merged)
+		}
 	}
-	if !strings.Contains(merged, "PCI_ALLOWED='0000:05:00.0'") {
-		t.Errorf("the drives the migration bound are not in the entry:\n%s", merged)
+}
+
+// A logical block cluster names its devices by path, and the init container
+// hands BLK_NAMES to the backend, not PCI_ALLOWED. A path merged into the allow
+// list binds nothing, and the target host starts without the drive the
+// migration was meant to add.
+func TestAMigrationsBlockDevicesJoinTheBlockList(t *testing.T) {
+	const blockEntry = "MAX_SUBSYS_COUNT=10\n" +
+		"PCI_ALLOWED=''\n" +
+		"PCI_BLOCKED=''\n" +
+		"LBLK=true\n" +
+		"BLK_NAMES='/dev/disk/by-id/nvme-a'\n" +
+		"NVME_DEVICES=''\n"
+
+	merged := mergeAllowedIntoEntry(blockEntry, []string{"/dev/disk/by-id/nvme-b", "/dev/disk/by-id/nvme-a"})
+
+	if !strings.Contains(merged, "BLK_NAMES='/dev/disk/by-id/nvme-a,/dev/disk/by-id/nvme-b'\n") {
+		t.Errorf("the block list is not the merge of both:\n%s", merged)
+	}
+	if !strings.Contains(merged, "PCI_ALLOWED=''\n") {
+		t.Errorf("a device path landed in the PCI allow list:\n%s", merged)
+	}
+}
+
+// A multi-attach node whose journal is a LUN on the array hands no device over:
+// the render leaves BLK_NAMES empty, so a clone adding names to it would hand
+// over what the render never does.
+func TestAnArrayOnlyEntryGetsNoBlockNames(t *testing.T) {
+	const arrayEntry = "MAX_SUBSYS_COUNT=10\n" +
+		"PCI_ALLOWED=''\n" +
+		"LBLK=true\n" +
+		"BLK_NAMES=''\n" +
+		"NVME_DEVICES=''\n" +
+		"LBLK_ARRAY_ONLY=true\n"
+
+	if merged := mergeAllowedIntoEntry(arrayEntry, []string{"/dev/disk/by-id/scsi-lun"}); merged != arrayEntry {
+		t.Errorf("an array-only entry changed:\n%s", merged)
+	}
+}
+
+// A migration names its new drives in either spelling, and each goes to the list
+// that spelling belongs to.
+func TestAMigrationsAddressesStayInTheAllowList(t *testing.T) {
+	merged := mergeAllowedIntoEntry(aRenderedEntry, []string{"0000:04:00.0"})
+
+	if !strings.Contains(merged, "PCI_ALLOWED='0000:02:00.0,0000:03:00.0,0000:04:00.0'") {
+		t.Errorf("the address is not in the allow list:\n%s", merged)
+	}
+	if strings.Contains(merged, "BLK_NAMES=") {
+		t.Errorf("an NVMe entry got a block list:\n%s", merged)
 	}
 }
 
@@ -160,7 +214,7 @@ func renderedFor(t *testing.T, class simplyblockv1alpha2.StorageClusterDeviceCla
 	}
 	node := &simplyblockv1alpha2.StorageNode{
 		Spec: simplyblockv1alpha2.StorageNodeSpec{
-			Config: simplyblockv1alpha2.StorageNodeConfig{DeviceNames: names},
+			Config: simplyblockv1alpha2.StorageNodeConfig{DeviceNames: listedDevices(names)},
 		},
 	}
 	out := map[string]string{}
@@ -230,7 +284,7 @@ func TestTheDeviceListIsTheAllowList(t *testing.T) {
 	node := &simplyblockv1alpha2.StorageNode{
 		Spec: simplyblockv1alpha2.StorageNodeSpec{
 			Config: simplyblockv1alpha2.StorageNodeConfig{
-				DeviceNames: []string{"0000:01:00.0", "0000:02:00.0"},
+				DeviceNames: &[]string{"0000:01:00.0", "0000:02:00.0"},
 			},
 		},
 	}
@@ -292,7 +346,7 @@ func TestTheDeprecatedAllowListAndTheDeviceListAreMerged(t *testing.T) {
 		Spec: simplyblockv1alpha2.StorageNodeSpec{
 			Config: simplyblockv1alpha2.StorageNodeConfig{
 				PcieAllowList: []string{"0000:02:00.0"},
-				DeviceNames:   []string{"0000:01:00.0"},
+				DeviceNames:   &[]string{"0000:01:00.0"},
 			},
 		},
 	}

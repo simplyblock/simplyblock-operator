@@ -18,6 +18,7 @@ import (
 
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
+	policyv1 "k8s.io/api/policy/v1"
 	rbacv1 "k8s.io/api/rbac/v1"
 	storagev1 "k8s.io/api/storage/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -74,6 +75,8 @@ func TestDesiredCoversTheWholeObjectSet(t *testing.T) {
 			counts["ds"]++
 		case *appsv1.StatefulSet:
 			counts["sts"]++
+		case *policyv1.PodDisruptionBudget:
+			counts["pdb"]++
 		case *storagev1.CSIDriver:
 			counts["csidriver"]++
 		default:
@@ -84,8 +87,10 @@ func TestDesiredCoversTheWholeObjectSet(t *testing.T) {
 	want := map[string]int{
 		// Six cluster roles: one per plugin, and one per API-server-facing sidecar.
 		"sa": 2, "cm": 2, "role": 6, "binding": 7,
-		"namespacedRole": 1, "namespacedBinding": 1,
-		"ds": 1, "sts": 1, "csidriver": 1,
+		// The csi-addons sidecar's Role and the controller's leader-election
+		// Role, each with its binding.
+		"namespacedRole": 2, "namespacedBinding": 2,
+		"ds": 1, "sts": 1, "pdb": 1, "csidriver": 1,
 		// the VolumeSnapshotClass, which is unstructured
 		"other": 1,
 	}

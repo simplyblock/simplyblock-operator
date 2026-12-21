@@ -9,7 +9,7 @@ metadata:
     capabilities: Basic Install
     operatorframework.io/initialization-resource: '{"apiVersion":"storage.simplyblock.io/v1alpha2","kind":"ControlPlane","metadata":{"name":"simplyblock","namespace":"simplyblock"},"spec":{"source":{"local":{"image":"quay.io/simplyblock-io/simplyblock:26.4.0-beta7"}}}}'
     operatorframework.io/suggested-namespace: simplyblock
-    operators.operatorframework.io/internal-objects: '["backupimports.storage.simplyblock.io", "backuppolicies.storage.simplyblock.io", "backuprestores.storage.simplyblock.io", "controlplaneops.storage.simplyblock.io", "nfsexports.storage.simplyblock.io", "persistentvolumeops.storage.simplyblock.io", "replicationops.storage.simplyblock.io", "replicationpairs.storage.simplyblock.io", "replicationpolicies.storage.simplyblock.io", "replicationslots.storage.simplyblock.io", "storagebackupops.storage.simplyblock.io", "storagebackuppolicies.storage.simplyblock.io", "storagebackups.storage.simplyblock.io", "storageclusterops.storage.simplyblock.io", "storageclusters.storage.simplyblock.io", "storagedeviceops.storage.simplyblock.io", "storagedevices.storage.simplyblock.io", "storagefenceremediations.storage.simplyblock.io", "storagefenceremediationtemplates.storage.simplyblock.io", "storagegroupbackups.storage.simplyblock.io", "storagenodeops.storage.simplyblock.io", "storagenodes.storage.simplyblock.io", "storagenodesets.storage.simplyblock.io", "storagepoolops.storage.simplyblock.io", "storagepools.storage.simplyblock.io", "storagesitedeployments.storage.simplyblock.io", "stretchedclusters.storage.simplyblock.io", "tasks.storage.simplyblock.io", "testfailovers.storage.simplyblock.io", "volumegroupsnapshotops.storage.simplyblock.io", "volumemigrations.storage.simplyblock.io"]'
+    operators.operatorframework.io/internal-objects: '["controlplaneops.storage.simplyblock.io", "nfsexports.storage.simplyblock.io", "persistentvolumeops.storage.simplyblock.io", "replicationops.storage.simplyblock.io", "replicationpairs.storage.simplyblock.io", "replicationpolicies.storage.simplyblock.io", "replicationslots.storage.simplyblock.io", "storagebackupops.storage.simplyblock.io", "storagebackuppolicies.storage.simplyblock.io", "storagebackups.storage.simplyblock.io", "storageclusterops.storage.simplyblock.io", "storageclusters.storage.simplyblock.io", "storagedeviceops.storage.simplyblock.io", "storagedevices.storage.simplyblock.io", "storagefenceremediations.storage.simplyblock.io", "storagefenceremediationtemplates.storage.simplyblock.io", "storagegroupbackups.storage.simplyblock.io", "storagenodeops.storage.simplyblock.io", "storagenodes.storage.simplyblock.io", "storagepoolops.storage.simplyblock.io", "storagepools.storage.simplyblock.io", "storagesitedeployments.storage.simplyblock.io", "tasks.storage.simplyblock.io", "testfailovers.storage.simplyblock.io", "volumegroupsnapshotops.storage.simplyblock.io"]'
     categories: Storage
     com.redhat.openshift.versions: v4.19
     containerImage: quay.io/simplyblock-io/simplyblock-operator@sha256:b7db1d324fa1d6d272f40d696a46c11147de541ca54eb95e67760bc821dec4d8
@@ -33,58 +33,6 @@ spec:
   apiservicedefinitions: {}
   customresourcedefinitions:
     owned:
-    - description: BackupRestore is the Schema for the backuprestores API.
-      displayName: Backup Restore
-      kind: BackupRestore
-      name: backuprestores.storage.simplyblock.io
-      resources:
-      - kind: PersistentVolumeClaim
-        name: restored-claim
-        version: v1
-      - kind: PersistentVolume
-        name: restored-volume
-        version: v1
-      specDescriptors:
-      - description: BackupRef references the StorageBackup resource to restore from.
-        displayName: Backup Ref
-        path: backupRef
-      - description: Name is the StorageBackup resource name.
-        displayName: Backup Name
-        path: backupRef.name
-      - description: ClusterName is the target storage cluster name.
-        displayName: Cluster Name
-        path: clusterName
-      - description: PVCTemplate describes the PVC to create once the restore completes.
-        displayName: PVC Template
-        path: pvcTemplate
-      - description: |-
-          TargetNode is the UUID of the storage node to restore onto.
-          Defaults to the node that originally held the backup.
-        displayName: Target Node
-        path: targetNode
-      - description: |-
-          TargetPool overrides the pool to restore into.
-          Defaults to the source backup's pool.
-        displayName: Target Pool
-        path: targetPool
-      statusDescriptors:
-      - description: Message contains the latest reconciliation detail or error.
-        displayName: Message
-        path: message
-      - description: Phase is the high-level lifecycle shown in kubectl output.
-        displayName: Phase
-        path: phase
-      - description: PVName is the name of the PersistentVolume created by the controller.
-        displayName: Persistent Volume
-        path: pvName
-      - description: PVCName is the name of the PersistentVolumeClaim created from
-          pvcTemplate.
-        displayName: PersistentVolumeClaim
-        path: pvcName
-      - description: RestoredLvolID is the UUID of the newly-created logical volume.
-        displayName: Restored LVOL ID
-        path: restoredLvolID
-      version: v1alpha1
     - description: StoragePool is the Schema for the storagepools API
       displayName: Storage Pool
       kind: StoragePool
@@ -105,16 +53,6 @@ spec:
         displayName: Storage Pool UUID
         path: uuid
       version: v1alpha2
-    - description: BackupImport is the Schema for the backupimports API.
-      displayName: Backup Import
-      kind: BackupImport
-      name: backupimports.storage.simplyblock.io
-      version: v1alpha1
-    - description: BackupPolicy is the Schema for the backuppolicies API.
-      displayName: Backup Policy
-      kind: BackupPolicy
-      name: backuppolicies.storage.simplyblock.io
-      version: v1alpha1
     - description: ControlPlane is the simplyblock control plane for one Kubernetes
         cluster, FoundationDB together with the management API, either installed
         by the operator or already existing. A Kubernetes cluster holds one, under
@@ -127,6 +65,40 @@ spec:
       - description: Where the control plane comes from. source.local installs it in this cluster from the given image.
         displayName: Source
         path: source
+      - description: Channels the install's alerts are delivered to. Each receiver sets exactly one of Slack, Microsoft Teams, email, PagerDuty and webhook, and reads its credential from a Secret in this namespace.
+        displayName: Alert Receivers
+        path: source.local.alerting.receivers
+      - description: Name of the receiver, lowercase letters, digits and dashes.
+        displayName: Name
+        path: source.local.alerting.receivers[0].name
+      - description: Severities delivered to this receiver, critical and warning. Empty delivers both.
+        displayName: Severities
+        path: source.local.alerting.receivers[0].severities
+      - description: Secret holding the Slack incoming webhook URL.
+        displayName: Slack Webhook Secret
+        path: source.local.alerting.receivers[0].slack.webhookURL.name
+        x-descriptors:
+        - 'urn:alm:descriptor:io.kubernetes:Secret'
+      - description: Secret holding the Microsoft Teams Workflows webhook URL.
+        displayName: Teams Webhook Secret
+        path: source.local.alerting.receivers[0].msteams.webhookURL.name
+        x-descriptors:
+        - 'urn:alm:descriptor:io.kubernetes:Secret'
+      - description: Secret holding the SMTP user's password.
+        displayName: SMTP Password Secret
+        path: source.local.alerting.receivers[0].email.authPassword.name
+        x-descriptors:
+        - 'urn:alm:descriptor:io.kubernetes:Secret'
+      - description: Secret holding the PagerDuty Events API v2 routing key.
+        displayName: PagerDuty Routing Key Secret
+        path: source.local.alerting.receivers[0].pagerduty.routingKey.name
+        x-descriptors:
+        - 'urn:alm:descriptor:io.kubernetes:Secret'
+      - description: Secret holding the webhook URL.
+        displayName: Webhook URL Secret
+        path: source.local.alerting.receivers[0].webhook.url.name
+        x-descriptors:
+        - 'urn:alm:descriptor:io.kubernetes:Secret'
       statusDescriptors:
       - description: Lifecycle phase of the control plane.
         displayName: Phase
@@ -199,11 +171,6 @@ spec:
       kind: VolumeGroupReplicationOps
       name: volumegroupreplicationops.storage.simplyblock.io
       version: v1alpha2
-    - description: VolumeMigration is the Schema for the volumemigrations API.
-      displayName: Volume Migration
-      kind: VolumeMigration
-      name: volumemigrations.storage.simplyblock.io
-      version: v1alpha1
     - description: ClusterDeploymentConfig is the Schema for the clusterdeploymentconfigs
         API.
       displayName: Cluster Deployment Config
@@ -449,8 +416,9 @@ spec:
       - description: CriticalThresholdSpec defines critical-level capacity thresholds.
         displayName: Critical Threshold
         path: criticalThreshold
-      - description: EnableNodeAffinity enables node-affinity placement for storage
-          components.
+      - description: EnableNodeAffinity keeps a volume's data on the storage node
+          that owns the volume, on a best-effort basis. It is not Kubernetes pod
+          affinity.
         displayName: Enable Node Affinity
         path: enableNodeAffinity
       - description: FabricType defines the storage fabric type.
@@ -492,134 +460,6 @@ spec:
         displayName: Cluster UUID
         path: uuid
       version: v1alpha2
-    - description: StorageNodeSet is the Schema for the storagenodesets API
-      displayName: Storage Node
-      kind: StorageNodeSet
-      name: storagenodesets.storage.simplyblock.io
-      resources:
-      - kind: ClusterRole
-        name: simplyblock-storage-node
-        version: v1
-      - kind: ClusterRoleBinding
-        name: simplyblock-storage-node
-        version: v1
-      - kind: DaemonSet
-        name: simplyblock-storage-node
-        version: v1
-      - kind: Service
-        name: simplyblock-storage-node
-        version: v1
-      - kind: ServiceAccount
-        name: simplyblock-storage-node
-        version: v1
-      specDescriptors:
-      - description: Action triggers an imperative node operation.
-        displayName: Action
-        path: action
-      - description: ClusterImage is the container image used for storage-node workloads.
-        displayName: Cluster Image
-        path: clusterImage
-      - description: ClusterName is the target storage cluster name.
-        displayName: Cluster Name
-        path: clusterName
-      - description: DataIfname lists data-plane network interfaces.
-        displayName: Data Interfaces
-        path: dataIfname
-      - description: DeviceNames explicitly defines a comma separated list of nvme
-          namespace names like nvme0n1,nvme1n1...
-        displayName: Device Names
-        path: deviceNames
-      - description: DriveSizeRange filters devices by size range.
-        displayName: Drive Size Range
-        path: driveSizeRange
-      - description: EnableCpuTopology enables topology-aware CPU handling.
-        displayName: Enable CPU Topology
-        path: enableCpuTopology
-      - description: EnableJournalDevice dedicates a whole NVMe device to the journal
-          manager instead of carving a journal partition out of every storage device.
-          When true the smallest device on the node becomes the journal device, and
-          the remaining devices are used whole; when false (the default) each device
-          is GPT-partitioned into a journal slice plus a storage slice.
-        displayName: Enable Journal Device
-        path: enableJournalDevice
-      - description: Force enables forced action execution where supported.
-        displayName: Force
-        path: force
-      - description: ForceFormat4K forces 4K blocksize formatting of the NVMe device
-          where supported.
-        displayName: Force Format 4K
-        path: forceFormat4K
-      - description: JournalManagerSpec configures journal manager behavior.
-        displayName: Journal Manager
-        path: journalManager
-      - description: MgmtIfname is the management interface name used by storage nodes.
-        displayName: Management Interface
-        path: mgmtIfname
-      - description: NodeUUID is required when action is specified
-        displayName: Node UUID
-        path: nodeUUID
-      - description: NodesPerSocket defines how many storage nodes are created per
-          NUMA socket.
-        displayName: Nodes Per Socket
-        path: nodesPerSocket
-      - description: OpenShiftCluster indicates OpenShift-specific behavior should
-          be enabled.
-        displayName: OpenShift Cluster
-        path: openShiftCluster
-      - description: PcieAllowList is the list of PCI addresses allowed for use.
-        displayName: PCIe Allow List
-        path: pcieAllowList
-      - description: PcieDenyList is the list of PCI addresses excluded from use.
-        displayName: PCIe Deny List
-        path: pcieDenyList
-      - description: PcieModel filters devices by PCI model.
-        displayName: PCIe Model
-        path: pcieModel
-      - description: ReattachVolume reattaches volumes during restart where supported
-          by the backend.
-        displayName: Reattach Volume
-        path: reattachVolume
-      - description: ReservedSystemCPU defines CPUs reserved for system workloads.
-        displayName: Reserved System CPU
-        path: reservedSystemCPU
-      - description: SkipKubeletConfiguration skips kubelet configuration changes.
-        displayName: Skip Kubelet Configuration
-        path: skipKubeletConfiguration
-      - description: SocketsToUse restricts deployment to selected NUMA sockets.
-        displayName: Sockets To Use
-        path: socketsToUse
-      - description: SpdkImage is the SPDK image reference used by node services.
-        displayName: SPDK Image
-        path: spdkImage
-      - description: SpdkProxyImage is the SPDK proxy image reference used by node
-          services.
-        displayName: SPDK Proxy Image
-        path: spdkProxyImage
-      - description: Tolerations configures pod tolerations for storage-node pods.
-        displayName: Tolerations
-        path: tolerations
-      - description: UbuntuHost indicates the node host OS is Ubuntu.
-        displayName: Ubuntu Host
-        path: ubuntuHost
-      - description: WorkerNode is a single worker node used by action flows.
-        displayName: Worker Node
-        path: workerNode
-      - description: WorkerNodes is the set of Kubernetes worker nodes to manage.
-        displayName: Worker Nodes
-        path: workerNodes
-      statusDescriptors:
-      - description: Message is a human-readable action result or error.
-        displayName: Action Message
-        path: actionStatus.message
-      - displayName: Action State
-        path: actionStatus.state
-      - description: DrainCoordination tracks the upgrade-drain state per worker node.
-        displayName: Drain Coordination
-        path: drainCoordination
-      - description: Nodes is the observed state of each managed storage node.
-        displayName: Nodes
-        path: nodes
-      version: v1alpha1
     - description: Task is the Schema for the tasks API
       displayName: Task
       kind: Task
@@ -656,14 +496,6 @@ spec:
       displayName: Storage Site Deployment
       kind: StorageSiteDeployment
       name: storagesitedeployments.storage.simplyblock.io
-      version: v1alpha2
-    - description: Deploys one stretched cluster across two managed sites from the
-        hub, through OCM. Discovers both sites, applies the shared sizing and images
-        to both drafts and, once approved, has the leader site create the backend
-        cluster and the follower site adopt it; status projects both sites.
-      displayName: Stretched Cluster
-      kind: StretchedCluster
-      name: stretchedclusters.storage.simplyblock.io
       version: v1alpha2
     - description: ObjectStore is one S3 gateway, comprising the Deployment that
         serves the buckets delivered to it, its Service, and that Service's serving
@@ -729,6 +561,51 @@ spec:
     Only the Control Plane, Simplyblock Driver, and Operator Ops are meant to be created by hand; discovery creates the Cluster Deployment Config. The operator owns every other simplyblock resource, and they are hidden from this page.
 
     The full guide, including air-gapped installation, is at https://docs.simplyblock.io/latest/kubernetes/installation/openshift/.
+
+    ## Monitoring
+
+    The operator serves its metrics on port 8443 of the Service `simplyblock-operator-controller-manager-metrics-service`. Once a Control Plane installed in this cluster (`spec.source.local`) is *Ready*, its own Prometheus (Service `simplyblock-prometheus`, port 9090) scrapes them and evaluates the operator's alerts; nothing has to be applied for that. On OpenShift, the operator then keeps monitoring for user-defined projects out of the `simplyblock` namespace, so the operator's metrics are in that Prometheus.
+
+    With a Control Plane that runs elsewhere (`spec.source.managed`), the operator installs no Prometheus and no ServiceMonitor. Another Prometheus collects the operator's metrics only with the manifests below.
+
+    The bundle ships no ServiceMonitor: OLM fails the install of a bundle that carries an object of a kind the cluster does not serve, so it would not install where the Prometheus Operator is absent. To have another Prometheus Operator instance scrape the operator, for example kube-prometheus-stack, apply the following once the operator is installed. The ServiceMonitor goes into the namespace the operator runs in, `simplyblock`. Give it the labels that Prometheus's `serviceMonitorSelector` requires (kube-prometheus-stack: `release: <release name>`), and name Prometheus's service account in the binding:
+
+    ```yaml
+    apiVersion: monitoring.coreos.com/v1
+    kind: ServiceMonitor
+    metadata:
+      name: simplyblock-operator-metrics
+      namespace: simplyblock
+      labels:
+        release: kube-prometheus-stack
+    spec:
+      selector:
+        matchLabels:
+          control-plane: controller-manager
+          app.kubernetes.io/name: simplyblock-operator
+      endpoints:
+      - port: https
+        path: /metrics
+        scheme: https
+        bearerTokenFile: /var/run/secrets/kubernetes.io/serviceaccount/token
+        tlsConfig:
+          insecureSkipVerify: true
+    ---
+    apiVersion: rbac.authorization.k8s.io/v1
+    kind: ClusterRoleBinding
+    metadata:
+      name: simplyblock-operator-metrics-reader-prometheus
+    roleRef:
+      apiGroup: rbac.authorization.k8s.io
+      kind: ClusterRole
+      name: simplyblock-operator-metrics-reader
+    subjects:
+    - kind: ServiceAccount
+      name: kube-prometheus-stack-prometheus
+      namespace: monitoring
+    ```
+
+    The endpoint accepts a scrape only with a token the API server authorizes for `get` on `/metrics`, and refuses any other with 403. The service account of kube-prometheus-stack already has that permission from its own chart; for an account that does not, the binding grants it. The operator serves a self-signed certificate, so the scrape does not verify it. The token is the Prometheus pod's own, read through `bearerTokenFile`, because a token Secret of the Prometheus service account cannot live in the `simplyblock` namespace. A Prometheus with `arbitraryFSAccessThroughSMs.deny: true` drops a ServiceMonitor that reads a file and scrapes nothing; kube-prometheus-stack sets `deny: false`. A Prometheus limited by `serviceMonitorNamespaceSelector` must include the `simplyblock` namespace. With a Control Plane installed in this cluster, a Prometheus that selects every ServiceMonitor needs none of this: it already scrapes the operator through the control plane's ServiceMonitor `simplyblock-operator`, and the one above would scrape it a second time.
   displayName: Simplyblock Operator
   icon:
   - base64data: PD94bWwgdmVyc2lvbj0iMS4wIiBlbmNvZGluZz0idXRmLTgiPz4KPCEtLSBHZW5lcmF0b3I6IEFkb2JlIElsbHVzdHJhdG9yIDI4LjIuMCwgU1ZHIEV4cG9ydCBQbHVnLUluIC4gU1ZHIFZlcnNpb246IDYuMDAgQnVpbGQgMCkgIC0tPgo8c3ZnIHZlcnNpb249IjEuMSIgaWQ9IkxheWVyXzEiIHhtbG5zPSJodHRwOi8vd3d3LnczLm9yZy8yMDAwL3N2ZyIgeG1sbnM6eGxpbms9Imh0dHA6Ly93d3cudzMub3JnLzE5OTkveGxpbmsiIHg9IjBweCIgeT0iMHB4IgoJIHZpZXdCb3g9IjAgMCAzMDAgMzAwIiBzdHlsZT0iZW5hYmxlLWJhY2tncm91bmQ6bmV3IDAgMCAzMDAgMzAwOyIgeG1sOnNwYWNlPSJwcmVzZXJ2ZSI+CjxzdHlsZSB0eXBlPSJ0ZXh0L2NzcyI+Cgkuc3Qwe2ZpbGw6IzI3NzZFQTt9CglAbWVkaWEgKHByZWZlcnMtY29sb3Itc2NoZW1lOiBkYXJrKSB7CgkJLnN0MHtmaWxsOiNGRkZGRkY7fQoJfQo8L3N0eWxlPgo8cGF0aCBjbGFzcz0ic3QwIiBkPSJNMjQyLjQxLDEzMS42M2gtNTEuMjZsLTIwLjY4LDM1LjgyaDUxLjI2bC0zMS4wMiw1My43M0g4Ny41OUw2Ni45LDI1N2gxNDQuNDhsNTEuNy04OS41NUwyNDIuNDEsMTMxLjYzegoJIE0xMzQuMjksMjEyLjE5bDcyLjM0LTEyNS4zaC00MS4zNmwtNzIuMzQsMTI1LjNIMTM0LjI5eiBNMTY1LjI4LDEzMS42M2wtMjAuNjgsMzUuODJoLTEwLjM4bDIwLjY4LTM1LjgySDE2NS4yOHogTTEyOS4wOSwxMzEuNjMKCUg3Ni45NmwzMS4wMi01My43M2gxMDMuOWwyMC42OS0zNS44Mkg4Ny4zbC01MS43LDg5LjU1bDIwLjY4LDM1LjgyaDUyLjEzTDEyOS4wOSwxMzEuNjN6Ii8+Cjwvc3ZnPgo=
