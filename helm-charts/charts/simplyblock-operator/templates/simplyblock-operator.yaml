@@ -124,10 +124,10 @@ spec:
             # pod for the reason above.
             - name: SB_OPERATOR_IMAGE
               value: "{{ .Values.image.operator.repository }}:{{ .Values.image.operator.tag }}"
-            {{- with include "sbcc.trustedAccount" . }}
-            # The Control Center reads storage through the management API with
-            # its own service account; the management API trusts it next to
-            # this operator (controlCenter.controlPlane.trustServiceAccount).
+            {{- with include "simplyblock.extraAdminServiceAccounts" . }}
+            # Accounts the management API trusts next to this operator's: the
+            # Control Center's (controlCenter.controlPlane.trustServiceAccount)
+            # and the CSI plugins' (driver.enableServiceAccountAuth).
             - name: SB_EXTRA_ADMIN_SERVICE_ACCOUNTS
               value: {{ . | quote }}
             {{- end }}
