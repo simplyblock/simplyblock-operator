@@ -643,8 +643,9 @@ const (
 // ControlPlaneKMIPKeyStore configures the KMIP key store.
 type ControlPlaneKMIPKeyStore struct {
 	// Endpoint is the KMIP server, host:port, for example
-	// kmip.example.com:5696.
-	// +kubebuilder:validation:Pattern=`^[a-zA-Z0-9.-]+:[0-9]{1,5}$`
+	// kmip.example.com:5696. An IPv6 address is written in brackets, as in
+	// [2001:db8::1]:5696. The port is 1 to 65535.
+	// +kubebuilder:validation:Pattern=`^([a-zA-Z0-9.-]+|\[[0-9a-fA-F:.]+\]):([1-9][0-9]{0,3}|[1-5][0-9]{4}|6[0-4][0-9]{3}|65[0-4][0-9]{2}|655[0-2][0-9]|6553[0-5])$`
 	// +kubebuilder:validation:Required
 	Endpoint string `json:"endpoint"`
 

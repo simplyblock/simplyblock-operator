@@ -227,6 +227,33 @@ func TestControlPlaneCELValidatesTheKMIPKeyStore(t *testing.T) {
 		{name: "an endpoint without a port", wantDenied: true, encryption: map[string]any{
 			"keyStore": "KMIP", "kmip": kmipBlock(func(b map[string]any) { b["endpoint"] = "kmip.example.com" }),
 		}},
+		{name: "an IPv6 endpoint", encryption: map[string]any{
+			"keyStore": "KMIP", "kmip": kmipBlock(func(b map[string]any) { b["endpoint"] = "[2001:db8::1]:5696" }),
+		}, wantName: "simplyblock-controlplane-storage"},
+		{name: "an IPv4 endpoint", encryption: map[string]any{
+			"keyStore": "KMIP", "kmip": kmipBlock(func(b map[string]any) { b["endpoint"] = "192.0.2.10:5696" }),
+		}, wantName: "simplyblock-controlplane-storage"},
+		{name: "the highest port", encryption: map[string]any{
+			"keyStore": "KMIP", "kmip": kmipBlock(func(b map[string]any) { b["endpoint"] = "kmip.example.com:65535" }),
+		}, wantName: "simplyblock-controlplane-storage"},
+		{name: "port 1", encryption: map[string]any{
+			"keyStore": "KMIP", "kmip": kmipBlock(func(b map[string]any) { b["endpoint"] = "kmip.example.com:1" }),
+		}, wantName: "simplyblock-controlplane-storage"},
+		{name: "a port above 65535", wantDenied: true, encryption: map[string]any{
+			"keyStore": "KMIP", "kmip": kmipBlock(func(b map[string]any) { b["endpoint"] = "kmip.example.com:65536" }),
+		}},
+		{name: "port 0", wantDenied: true, encryption: map[string]any{
+			"keyStore": "KMIP", "kmip": kmipBlock(func(b map[string]any) { b["endpoint"] = "kmip.example.com:0" }),
+		}},
+		{name: "an IPv6 endpoint without brackets", wantDenied: true, encryption: map[string]any{
+			"keyStore": "KMIP", "kmip": kmipBlock(func(b map[string]any) { b["endpoint"] = "2001:db8::1:5696" }),
+		}},
+		{name: "an IPv6 endpoint without a port", wantDenied: true, encryption: map[string]any{
+			"keyStore": "KMIP", "kmip": kmipBlock(func(b map[string]any) { b["endpoint"] = "[2001:db8::1]" }),
+		}},
+		{name: "a zero-padded port", wantDenied: true, encryption: map[string]any{
+			"keyStore": "KMIP", "kmip": kmipBlock(func(b map[string]any) { b["endpoint"] = "kmip.example.com:05696" }),
+		}},
 		{name: "an empty credentials name", wantDenied: true, encryption: map[string]any{
 			"keyStore": "KMIP", "kmip": kmipBlock(func(b map[string]any) { b["credentialsSecretRef"] = map[string]any{} }),
 		}},
