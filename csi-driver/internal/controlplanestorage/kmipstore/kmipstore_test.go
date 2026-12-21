@@ -58,6 +58,8 @@ type fakeKMS struct {
 	// denyInactive answers PermissionDenied, as PyKMIP does, for an
 	// operation on a key that is not active, destroyed included.
 	denyInactive bool
+	// maxVersion caps the server's TLS version, 0 for the default.
+	maxVersion uint16
 	// denyAll answers PermissionDenied for every Decrypt.
 	denyAll bool
 	clients []string
@@ -299,6 +301,7 @@ func startServerOn(t *testing.T, addr string, p *pki, kms *fakeKMS, curves []tls
 		ClientAuth:       tls.RequireAndVerifyClientCert,
 		CurvePreferences: curves,
 		MinVersion:       tls.VersionTLS12,
+		MaxVersion:       kms.maxVersion,
 		VerifyConnection: func(cs tls.ConnectionState) error {
 			kms.mu.Lock()
 			defer kms.mu.Unlock()
@@ -646,5 +649,23 @@ func TestKMIPNewestKeyWithoutActivationDates(t *testing.T) {
 	r.kms.add("10", keyName, kmip.StateActive, time.Time{})
 	if _, w, err := r.store.NewKey(context.Background(), "pvc-a"); err != nil || w.KeyID != "10" {
 		t.Fatalf("NewKey wrapped under %q (%v), want 10", w.KeyID, err)
+	}
+}
+
+// U-223: a TLS 1.2 server is named as such in the classical key exchange
+// event, because a TLS 1.2 client checks the connection before the server's
+// key exchange and sees no group, as against PyKMIP's TLS1.2 suite.
+func TestKMIPClassicalKeyExchangeOverTLS12(t *testing.T) {
+	r := &rig{kms: newKMS(), pki: newPKI(t), dir: t.TempDir()}
+	r.kms.maxVersion = tls.VersionTLS12
+	r.kms.add("k1", keyName, kmip.StateActive, time.Now().Add(-time.Hour))
+	addr := startServer(t, r.pki, r.kms, nil)
+	writeCredentials(t, r.dir, r.pki, r.pki, "plugin-1")
+	r.store = r.connect(t, addr, PostQuantumPreferred)
+	if _, _, err := r.store.NewKey(context.Background(), "pvc-a"); err != nil {
+		t.Fatalf("NewKey over TLS 1.2: %v", err)
+	}
+	if len(r.events) != 1 || !strings.Contains(r.events[0], "TLS 1.2") || strings.Contains(r.events[0], "CurveID(0)") {
+		t.Fatalf("events %v, want one naming TLS 1.2 and no CurveID(0)", r.events)
 	}
 }

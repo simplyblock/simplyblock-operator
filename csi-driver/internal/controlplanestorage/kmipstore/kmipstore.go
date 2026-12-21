@@ -489,20 +489,27 @@ func (s *Store) tlsConfig() (*tls.Config, error) {
 }
 
 // verifyKeyExchange refuses a classical key exchange when a post-quantum one
-// is required, and reports the first one otherwise.
+// is required, and reports the first one otherwise. Over TLS 1.2 the client
+// checks the connection before the server's key exchange, so no group is
+// known yet, and the exchange is named by the version instead: TLS 1.2 has
+// no post-quantum key exchange.
 func (s *Store) verifyKeyExchange(cs tls.ConnectionState) error {
 	if cs.CurveID == tls.X25519MLKEM768 {
 		return nil
 	}
+	exchange := fmt.Sprint(cs.CurveID)
+	if cs.Version < tls.VersionTLS13 {
+		exchange = "of " + tls.VersionName(cs.Version)
+	}
 	if s.cfg.KeyExchange == PostQuantumRequired {
-		return fmt.Errorf("the KMIP server chose the key exchange %v, and X25519MLKEM768 is required", cs.CurveID)
+		return fmt.Errorf("the KMIP server chose the key exchange %s, and X25519MLKEM768 is required", exchange)
 	}
 	if s.cfg.Event != nil && s.warned.CompareAndSwap(false, true) {
 		s.cfg.Event(classicalReason, fmt.Sprintf(
-			"The KMIP server %s chose the classical key exchange %v, so a recording of the connection, "+
+			"The KMIP server %s chose the classical key exchange %s, so a recording of the connection, "+
 				"which carries volume keys, is readable once that exchange is broken. "+
 				"Offer X25519MLKEM768 on the server, or set keyExchange to PostQuantumRequired to refuse it",
-			s.cfg.Endpoint, cs.CurveID))
+			s.cfg.Endpoint, exchange))
 	}
 	return nil
 }

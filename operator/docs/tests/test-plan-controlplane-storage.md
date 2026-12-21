@@ -378,6 +378,7 @@ File: `operator/internal/controllers/controlplane/controlplane_storage_test.go`,
 | U-220 | A server that refuses a `Decrypt` of a destroyed or deactivated key with `PermissionDenied` fails `Key` with `FailedPrecondition`, and one that refuses an active key the same way fails it with `Unavailable`                                         | Negative   | `TestKMIPRefusalOfAnInactiveKeyFallsBack`        |
 | U-221 | The store accepts a host name or an address with a port from 1 to 65535, an IPv6 address in brackets, refuses at start any endpoint the CRD refuses, an IPv6 zone and a bracketed host name included, and reaches a server at `[::1]`                  | Boundary   | `TestKMIPEndpointIsHostAndPort`                  |
 | U-222 | With no activation date reported, as PyKMIP reports none, the newest of the active keys `"9"` and `"10"` is `"10"`                                                                                                                                     | Regression | `TestKMIPNewestKeyWithoutActivationDates`        |
+| U-223 | A TLS 1.2 server, whose key exchange the client cannot see when it checks the connection, is named by its version in the classical key exchange event, never as `CurveID(0)`                                                                           | Regression | `TestKMIPClassicalKeyExchangeOverTLS12`          |
 
 ### KMIP Configuration (design §4.6, §6.10)
 
@@ -602,7 +603,7 @@ Run against a live cluster with the operator installed from this branch. Data-pa
 
 | Class       | Scenarios | Covered | Not covered              |
 |-------------|-----------|---------|--------------------------|
-| Unit (`U-`) | 217       | 217     | none                     |
+| Unit (`U-`) | 218       | 218     | none                     |
 | Unit (`L-`) | 15        | 15      | none                     |
 | Integration | 18        | 18      | none                     |
 | E2E         | 19        | 0       | E-01 … E-09, E-11 … E-20 |
