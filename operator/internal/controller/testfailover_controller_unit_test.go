@@ -35,6 +35,8 @@ const (
 	testFSTypeXFS      = "xfs"
 	testFabricTCP      = "tcp"
 	testSourceCluster  = "ramen-cluster-a"
+	testGroupSnap1     = "B:pb:s1"
+	testGroupSnap2     = "B:pb:s2"
 )
 
 // atResolvingPoint returns a drill seeded at ResolvingPoint with its source
@@ -587,7 +589,7 @@ func TestFailoverResolvingPointGroupResolvesGeneration(t *testing.T) {
 	if got.Status.Step.State != string(simplyblockv1alpha2.TestFailoverStepCloning) {
 		t.Fatalf("step = %q, want Cloning", got.Status.Step.State)
 	}
-	if len(got.Status.Clones) != 2 || got.Status.Clones[0].SnapshotID != "B:pb:s1" || got.Status.Clones[1].SnapshotID != "B:pb:s2" {
+	if len(got.Status.Clones) != 2 || got.Status.Clones[0].SnapshotID != testGroupSnap1 || got.Status.Clones[1].SnapshotID != testGroupSnap2 {
 		t.Errorf("clone snapshot handles = %+v, want B:pb:s1 and B:pb:s2", got.Status.Clones)
 	}
 	if got.Status.Report == nil || got.Status.Report.RecoveryPoint != "generation 7" {
@@ -635,7 +637,7 @@ func TestFailoverResolvingPointGroupOnASharedPolicy(t *testing.T) {
 	if got.Status.Step.State != string(simplyblockv1alpha2.TestFailoverStepCloning) {
 		t.Fatalf("step = %q, want Cloning; message=%q", got.Status.Step.State, got.Status.Message)
 	}
-	if got.Status.Clones[0].SnapshotID != "B:pb:s1" || got.Status.Clones[1].SnapshotID != "B:pb:s2" {
+	if got.Status.Clones[0].SnapshotID != testGroupSnap1 || got.Status.Clones[1].SnapshotID != testGroupSnap2 {
 		t.Errorf("clone snapshot handles = %+v, want data-1=B:pb:s1, data-2=B:pb:s2", got.Status.Clones)
 	}
 }
@@ -700,7 +702,7 @@ func TestFailoverResolvingPointGroupPairsByReplicaVolume(t *testing.T) {
 	if got.Status.Step.State != string(simplyblockv1alpha2.TestFailoverStepCloning) {
 		t.Fatalf("step = %q, want Cloning; message=%q", got.Status.Step.State, got.Status.Message)
 	}
-	if got.Status.Clones[0].SnapshotID != "B:pb:s1" || got.Status.Clones[1].SnapshotID != "B:pb:s2" {
+	if got.Status.Clones[0].SnapshotID != testGroupSnap1 || got.Status.Clones[1].SnapshotID != testGroupSnap2 {
 		t.Errorf("clone snapshot handles = %+v, want data-1=B:pb:s1, data-2=B:pb:s2", got.Status.Clones)
 	}
 }
@@ -1045,8 +1047,8 @@ func TestFailoverPlacingGroupDeliversAllMembersThenReady(t *testing.T) {
 	tf.Status.Phase = simplyblockv1alpha2.TestFailoverPhaseProvisioning
 	tf.Status.Step = statemachine.KubeSnapshot{State: string(simplyblockv1alpha2.TestFailoverStepPlacing)}
 	tf.Status.Clones = []simplyblockv1alpha2.TestFailoverClone{
-		{SourceRef: "data-1", SourceHandle: "C:pool-1:lvol-a", SnapshotID: "B:pb:s1", CloneID: "B:pb:c1", SourceFSType: testFSTypeXFS, SizeBytes: 1073741824},
-		{SourceRef: "data-2", SourceHandle: "C:pool-1:lvol-b", SnapshotID: "B:pb:s2", CloneID: "B:pb:c2", SourceFSType: testFSTypeXFS, SizeBytes: 1073741824},
+		{SourceRef: "data-1", SourceHandle: "C:pool-1:lvol-a", SnapshotID: testGroupSnap1, CloneID: "B:pb:c1", SourceFSType: testFSTypeXFS, SizeBytes: 1073741824},
+		{SourceRef: "data-2", SourceHandle: "C:pool-1:lvol-b", SnapshotID: testGroupSnap2, CloneID: "B:pb:c2", SourceFSType: testFSTypeXFS, SizeBytes: 1073741824},
 	}
 	r, cl := newTestFailoverReconciler(t, tf)
 	ctx := context.Background()
