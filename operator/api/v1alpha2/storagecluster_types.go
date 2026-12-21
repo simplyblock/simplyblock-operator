@@ -269,6 +269,8 @@ func (b *BackupStoreSpec) EffectiveCredentials() (BackupCredentials, bool) {
 // StorageClusterSpec's rather than this type's.
 // +kubebuilder:validation:XValidation:rule="has(self.credentialsSecretRef) || has(self.credentials)",message="one of credentials and the deprecated credentialsSecretRef must be set"
 // +kubebuilder:validation:XValidation:rule="!(has(self.credentialsSecretRef) && has(self.credentials))",message="credentials and the deprecated credentialsSecretRef are exclusive"
+// +kubebuilder:validation:XValidation:rule="!has(self.caBundleSecretRef) || url(self.endpoint).getScheme() == 'https'",message="caBundleSecretRef requires an https endpoint"
+// +kubebuilder:validation:XValidation:rule="!has(self.caBundleSecretRef) || (has(self.caBundleSecretRef.name) && size(self.caBundleSecretRef.name) > 0)",message="caBundleSecretRef.name is required"
 type BackupStoreSpec struct {
 	// Endpoint is the S3 endpoint, for example, https://s3.example.com.
 	// +kubebuilder:validation:Pattern=`^https?://[a-zA-Z0-9.-]+(:[0-9]{1,5})?(/.*)?$`
@@ -298,6 +300,12 @@ type BackupStoreSpec struct {
 	// one of the two.
 	// +optional
 	Credentials *BackupCredentials `json:"credentials,omitempty"`
+
+	// CABundleSecretRef names a Secret in the cluster's namespace whose ca.crt
+	// holds the PEM CA bundle the endpoint's certificate is verified against,
+	// for a store behind a private CA. Unset means the public trust store.
+	// +optional
+	CABundleSecretRef *corev1.LocalObjectReference `json:"caBundleSecretRef,omitempty"`
 }
 
 // StorageClusterDeviceClass is the class of backend storage a cluster is built
@@ -1575,7 +1583,7 @@ type OpenProblem struct {
 	// Kind and Name are the object the problem is on, in this namespace.
 	Kind string `json:"kind"`
 	Name string `json:"name"`
-	// Type is the condition type, e.g. BelowFloor or PortFenceLoop.
+	// Type is the condition type, e.g., BelowFloor or PortFenceLoop.
 	Type string `json:"type"`
 	// Severity is Critical or Warning.
 	Severity string `json:"severity"`
