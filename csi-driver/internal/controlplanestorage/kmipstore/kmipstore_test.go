@@ -598,15 +598,19 @@ func TestKMIPRefusalOfAnInactiveKeyFallsBack(t *testing.T) {
 func TestKMIPEndpointIsHostAndPort(t *testing.T) {
 	dir := t.TempDir()
 	for endpoint, valid := range map[string]bool{
-		"kmip.example.com:5696":  true,
-		"192.0.2.10:65535":       true,
-		"[2001:db8::1]:1":        true,
-		"kmip.example.com":       false,
-		"kmip.example.com:0":     false,
-		"kmip.example.com:65536": false,
-		"kmip.example.com:port":  false,
-		"2001:db8::1:5696":       false,
-		":5696":                  false,
+		"kmip.example.com:5696":   true,
+		"192.0.2.10:65535":        true,
+		"[2001:db8::1]:1":         true,
+		"kmip.example.com":        false,
+		"kmip.example.com:0":      false,
+		"kmip.example.com:65536":  false,
+		"kmip.example.com:port":   false,
+		"2001:db8::1:5696":        false,
+		":5696":                   false,
+		"kmip.example.com:05696":  false,
+		"[fe80::1%eth0]:5696":     false,
+		"kmip_x:5696":             false,
+		"[kmip.example.com]:5696": false,
 	} {
 		_, err := New(Config{Endpoint: endpoint, KeyName: keyName, Credentials: dir})
 		if valid != (err == nil) {

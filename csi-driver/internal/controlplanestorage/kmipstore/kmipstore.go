@@ -16,10 +16,9 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
-	"net"
 	"os"
 	"path/filepath"
-	"strconv"
+	"regexp"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -118,18 +117,17 @@ func New(cfg Config) (*Store, error) {
 	return &Store{cfg: cfg}, nil
 }
 
-// checkEndpoint accepts host:port with a port from 1 to 65535, an IPv6
-// address in brackets.
+// endpointPattern is the pattern of the ControlPlane's kmip.endpoint: a host
+// name or an address with a port from 1 to 65535, an IPv6 address in
+// brackets. The plugin checks the flag against it, so a value set by hand
+// is held to what the API admits.
+var endpointPattern = regexp.MustCompile(`^([a-zA-Z0-9.-]+|\[[0-9a-fA-F:.]+\]):` +
+	`([1-9][0-9]{0,3}|[1-5][0-9]{4}|6[0-4][0-9]{3}|65[0-4][0-9]{2}|655[0-2][0-9]|6553[0-5])$`)
+
 func checkEndpoint(endpoint string) error {
-	host, port, err := net.SplitHostPort(endpoint)
-	if err != nil {
-		return fmt.Errorf("the KMIP endpoint %q is not host:port: %w", endpoint, err)
-	}
-	if host == "" {
-		return fmt.Errorf("the KMIP endpoint %q names no host", endpoint)
-	}
-	if n, err := strconv.ParseUint(port, 10, 16); err != nil || n == 0 || port[0] == '0' {
-		return fmt.Errorf("the KMIP endpoint %q has the port %q, and the port is 1 to 65535", endpoint, port)
+	if !endpointPattern.MatchString(endpoint) {
+		return fmt.Errorf("the KMIP endpoint %q is not host:port, with an IPv6 address in brackets "+
+			"and a port from 1 to 65535", endpoint)
 	}
 	return nil
 }

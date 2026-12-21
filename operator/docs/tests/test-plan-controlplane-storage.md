@@ -376,7 +376,7 @@ File: `operator/internal/controllers/controlplane/controlplane_storage_test.go`,
 | U-216 | Against a server offering X25519 only, `PostQuantumPreferred` connects and emits `ControlPlaneKMSKeyExchangeClassical` once, and `PostQuantumRequired` fails with `Unavailable`                                                                        | Negative | `TestKMIPClassicalKeyExchange`                   |
 | U-217 | The driver accepts `--key-store` naming a store it runs, `Secret` or `KMIP`, and refuses one it does not run                                                                                                                                           | Negative | `TestKeyStoreFlagNamesARunningStore`             |
 | U-220 | A server that refuses a `Decrypt` of a destroyed or deactivated key with `PermissionDenied` fails `Key` with `FailedPrecondition`, and one that refuses an active key the same way fails it with `Unavailable`                                         | Negative | `TestKMIPRefusalOfAnInactiveKeyFallsBack`        |
-| U-221 | The store accepts a host name or an address with a port from 1 to 65535, an IPv6 address in brackets, refuses any other endpoint at start, and reaches a server at `[::1]`                                                                             | Boundary | `TestKMIPEndpointIsHostAndPort`                  |
+| U-221 | The store accepts a host name or an address with a port from 1 to 65535, an IPv6 address in brackets, refuses at start any endpoint the CRD refuses, an IPv6 zone and a bracketed host name included, and reaches a server at `[::1]`                  | Boundary | `TestKMIPEndpointIsHostAndPort`                  |
 
 ### KMIP Configuration (design §4.6, §6.10)
 
