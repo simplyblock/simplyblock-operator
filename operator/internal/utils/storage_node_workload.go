@@ -572,9 +572,12 @@ func talosMachineConfigEnv(mode simplyblockv1alpha2.TalosMachineConfigMode) stri
 func BuildStorageNodeSetClusterRole(isOpenShift bool) *rbacv1.ClusterRole {
 	baseRules := []rbacv1.PolicyRule{
 		{
+			// Read on every namespace: the hugepage count sums what the other
+			// pods on a worker request. Pod writes and exec are in the
+			// namespaced role below (#204).
 			APIGroups: []string{""},
-			Resources: []string{"pods", "pods/exec"},
-			Verbs:     []string{"list", "get", "create", "delete", "watch"},
+			Resources: []string{"pods"},
+			Verbs:     []string{"list", "get", "watch"},
 		},
 		{
 			// The events about an SPDK pod (OOMKilling, Evicted, Killing), read
@@ -823,6 +826,34 @@ func SpdkProxyEndpointSliceName(cluster *simplyblockv1alpha2.StorageCluster, rpc
 func NodeHostnameLabel(nodeName string) string {
 	label, _, _ := strings.Cut(nodeName, ".")
 	return label
+}
+
+// storageNodePodRole names the namespaced role that lets the agent run its SPDK pods.
+const storageNodePodRole = "simplyblock-storage-node-pods"
+
+// BuildStorageNodeSetPodRole grants the agent the pod writes and exec it needs
+// on the SPDK pods, which it runs in its own namespace (#204).
+func BuildStorageNodeSetPodRole(namespace string) *rbacv1.Role {
+	return &rbacv1.Role{
+		TypeMeta:   metav1.TypeMeta{Kind: "Role", APIVersion: "rbac.authorization.k8s.io/v1"},
+		ObjectMeta: metav1.ObjectMeta{Name: storageNodePodRole, Namespace: namespace},
+		Rules: []rbacv1.PolicyRule{
+			{APIGroups: []string{""}, Resources: []string{"pods"}, Verbs: []string{"create", "delete"}},
+			{APIGroups: []string{""}, Resources: []string{"pods/exec"}, Verbs: []string{"get", "create"}},
+		},
+	}
+}
+
+// BuildStorageNodeSetPodRoleBinding binds that role to the storage-node account.
+func BuildStorageNodeSetPodRoleBinding(namespace string) *rbacv1.RoleBinding {
+	return &rbacv1.RoleBinding{
+		TypeMeta:   metav1.TypeMeta{Kind: "RoleBinding", APIVersion: "rbac.authorization.k8s.io/v1"},
+		ObjectMeta: metav1.ObjectMeta{Name: storageNodePodRole, Namespace: namespace},
+		Subjects: []rbacv1.Subject{{
+			Kind: "ServiceAccount", Name: "simplyblock-storage-node-sa", Namespace: namespace,
+		}},
+		RoleRef: rbacv1.RoleRef{Kind: "Role", Name: storageNodePodRole, APIGroup: "rbac.authorization.k8s.io"},
+	}
 }
 
 func BuildStorageNodeSetClusterRoleBinding(namespace string) *rbacv1.ClusterRoleBinding {
