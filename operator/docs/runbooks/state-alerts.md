@@ -165,48 +165,49 @@ describes what each state means and what to do when a node stays fenced.
 The control plane works out what somebody has to act on and leaves out what was
 done on purpose: a node an operator shut down, a device they removed, a node
 that is down only while a peer restarts. The management API exports each alert
-that fires (`simplyblock_alert_firing`), and this one alert fires for each,
-with the alert's `kind` and `severity` as labels. Route and silence by them.
-The alert's message and details are in the control plane's alert list
-(`GET /api/v2/clusters/<cluster id>/alerts`).
+that fires (`simplyblock_alert_firing`), and this one alert fires for each kind
+no alert above covers, with the alert's `kind` and `severity` as labels. Route
+and silence by them. The alert's message and details are in the control plane's
+alert list (`GET /api/v2/clusters/<cluster id>/alerts`).
 
-Some kinds are states an alert above covers too. That alert mutes this one for
-the same object, so a state is announced once and the muted one still shows in
-the Alertmanager as inhibited. The other kinds have no other alert.
+| Kind                                    | Severity | Means                                                               |
+|-----------------------------------------|----------|---------------------------------------------------------------------|
+| `node_restart_hung`                     | critical | a node has been restarting for more than 3 minutes                  |
+| `node_restart_refused`                  | critical | a node is offline and its restart was refused for good              |
+| `node_unrecoverable_io_error`           | critical | a node reported an I/O error it could not recover, in the last hour |
+| `node_unrecoverable_jc_error`           | critical | a node reported a journal error, in the last hour                   |
+| `node_jc_compression_error`             | critical | a node reported a journal compression error, in the last hour       |
+| `device_unavailable`                    | critical | a device of an online node was removed, and nobody asked for it     |
+| `device_shrunk`                         | critical | a device's block device is smaller than the device                  |
+| `cluster_provisioned_capacity_critical` | warning  | a cluster reached its provisioned capacity limit, in the last hour  |
 
-| Kind                                    | Severity | Means                                                              | Muted by, for the same object                                               |
-|-----------------------------------------|----------|--------------------------------------------------------------------|-----------------------------------------------------------------------------|
-| `node_offline`                          | critical | a node is offline and nobody shut it down                          | `SimplyblockStorageNodeOffline`                                             |
-| `node_down`                             | critical | a node has been down for more than a minute, with no peer restart  | `SimplyblockStorageNodeFailed`                                              |
-| `node_unavailable`                      | critical | a node is unreachable                                              | `SimplyblockStorageNodeFailed`                                              |
-| `node_restart_hung`                     | critical | a node has been restarting for more than 3 minutes                 | nothing                                                                     |
-| `node_restart_refused`                  | critical | a node is offline and its restart was refused for good             | nothing                                                                     |
-| `node_unrecoverable_io_error`           | critical | a node reported an I/O error it could not recover, in the last hour | nothing                                                                     |
-| `node_unrecoverable_jc_error`           | critical | a node reported a journal error, in the last hour                  | nothing                                                                     |
-| `node_jc_compression_error`             | critical | a node reported a journal compression error, in the last hour      | nothing                                                                     |
-| `device_unavailable`                    | critical | a device of an online node is unavailable, failed or gone          | `SimplyblockStorageDeviceFailed`, `SimplyblockStorageDeviceDegraded`        |
-| `device_shrunk`                         | critical | a device's block device is smaller than the device                 | nothing                                                                     |
-| `device_slow`                           | warning  | a device is slow against the others                                | `SimplyblockStorageDeviceSlow`                                              |
-| `device_unhealthy`                      | either   | a device's health log says it fails (critical) or wears out (warning) | `SimplyblockStorageDeviceSMARTFailing`, `SimplyblockStorageDeviceSMARTWarning` |
-| `cluster_degraded`                      | critical | a cluster is degraded and no operator shut a node down             | `SimplyblockStorageClusterDegraded`                                         |
-| `cluster_suspended`                     | critical | a cluster is suspended                                             | `SimplyblockStorageClusterSuspended`                                        |
-| `cluster_capacity_critical`             | warning  | a cluster reached its critical capacity threshold, in the last hour | `SimplyblockClusterCapacityCritical`                                        |
-| `cluster_provisioned_capacity_critical` | warning  | a cluster reached its provisioned capacity limit, in the last hour | nothing                                                                     |
+The control plane has more kinds, for states an alert above announces. This
+alert does not fire for those: each state is announced once, by the alert that
+announced it before, after that alert's wait and with its severity. A degraded
+cluster notifies as a warning, though the control plane rates it critical.
 
-The control plane rates a degraded cluster critical, where
-`SimplyblockStorageClusterDegraded` is a warning. While that one fires it
-mutes this one, so a degraded cluster notifies as a warning, as before.
+| Kind                                    | Announced by                                                                   |
+|-----------------------------------------|--------------------------------------------------------------------------------|
+| `node_offline`                          | `SimplyblockStorageNodeOffline`                                                |
+| `node_down`, `node_unavailable`         | `SimplyblockStorageNodeFailed`                                                 |
+| `device_slow`                           | `SimplyblockStorageDeviceSlow`                                                 |
+| `device_unhealthy`                      | `SimplyblockStorageDeviceSMARTFailing`, `SimplyblockStorageDeviceSMARTWarning` |
+| `cluster_degraded`                      | `SimplyblockStorageClusterDegraded`                                            |
+| `cluster_suspended`                     | `SimplyblockStorageClusterSuspended`                                           |
+| `cluster_capacity_critical`             | `SimplyblockClusterCapacityCritical`                                           |
 
-A removed device is `device_unavailable` with no alert to mute it: the
-operator's device alerts cover the Failed and Degraded phases only.
+The control plane's `device_unavailable` is a device that is unavailable,
+failed or removed. `SimplyblockStorageDeviceFailed` and
+`SimplyblockStorageDeviceDegraded` announce the first two, so this alert fires
+only for a device that is in neither's phase (`Failed`, `Degraded`, `Unknown`):
+a removed one, or one the operator has no object for.
 
 The control plane names a node and a device by its own ids, and the alerts
 above by their objects. The rule takes the object names from
 `simplyblock_storagenode_info` and `simplyblock_storagedevice_info`, which the
 operator exports, so this alert carries `node` and `device` like the others,
 and the control plane's ids as `snode` and `device_id`. An alert on a node or
-device the operator has no object for fires without the names, and nothing
-mutes it.
+device the operator has no object for fires without the names.
 
 `SimplyblockControlPlaneAlertsNotEvaluated` is the one sign that the alert
 above is quiet because the control plane is blind, not because nothing is
