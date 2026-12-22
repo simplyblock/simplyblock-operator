@@ -46,6 +46,7 @@ import (
 
 	"k8s.io/klog"
 
+	"github.com/simplyblock/atlas/locks"
 	"github.com/simplyblock/atlas/nfsclient"
 	export "github.com/simplyblock/atlas/nfsexport"
 
@@ -458,21 +459,26 @@ func (p *layoutPrimer) startHeal(ctx context.Context, path string) {
 	if p.heal == nil {
 		return
 	}
-	p.mu.Lock()
-	h, ok := p.heals[path]
-	if !ok {
-		h = &mountHeal{}
-		p.heals[path] = h
-	}
-	now := p.now()
-	if h.running || now.Before(h.retryAt) {
-		p.mu.Unlock()
+	var h *mountHeal
+	due := false
+	locks.ViaLock(&p.mu, func() {
+		var ok bool
+		if h, ok = p.heals[path]; !ok {
+			h = &mountHeal{}
+			p.heals[path] = h
+		}
+		now := p.now()
+		if h.running || now.Before(h.retryAt) {
+			return
+		}
+		h.running = true
+		h.attempts++
+		h.retryAt = now.Add(healWait(h.attempts))
+		due = true
+	})
+	if !due {
 		return
 	}
-	h.running = true
-	h.attempts++
-	h.retryAt = now.Add(healWait(h.attempts))
-	p.mu.Unlock()
 
 	go func() {
 		hctx, cancel := context.WithTimeout(ctx, healTimeout)
@@ -483,20 +489,18 @@ func (p *layoutPrimer) startHeal(ctx context.Context, path string) {
 		} else {
 			klog.Infof("pnfs: healed the namespace of %s", path)
 		}
-		p.mu.Lock()
-		h.running = false
-		p.mu.Unlock()
+		locks.ViaLock(&p.mu, func() { h.running = false })
 	}()
 }
 
 // healed records that the staging mount at path has its namespace, so the
 // next loss of it is healed at once.
 func (p *layoutPrimer) healed(path string) {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	if h, ok := p.heals[path]; ok && !h.running {
-		delete(p.heals, path)
-	}
+	locks.ViaLock(&p.mu, func() {
+		if h, ok := p.heals[path]; ok && !h.running {
+			delete(p.heals, path)
+		}
+	})
 }
 
 // healWait is how long after the attempts-th heal in a row the next may start.

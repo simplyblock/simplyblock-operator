@@ -20,7 +20,6 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"sync"
 	"testing"
 	"time"
 
@@ -205,10 +204,7 @@ func TestAPublishedPNFSVolumeIsTrackedByTheGuardian(t *testing.T) {
 // healRecording makes p's heals land in the returned channel.
 func healRecording(p *layoutPrimer) <-chan string {
 	healed := make(chan string, 8)
-	var mu sync.Mutex
 	p.heal = func(_ context.Context, stagingPath string) error {
-		mu.Lock()
-		defer mu.Unlock()
 		healed <- stagingPath
 		return nil
 	}
