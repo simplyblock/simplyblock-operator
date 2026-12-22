@@ -33,6 +33,7 @@ import (
 	"github.com/simplyblock/atlas/ptr"
 	simplyblockv1alpha2 "github.com/simplyblock/simplyblock-operator/api/v1alpha2"
 	"github.com/simplyblock/simplyblock-operator/internal/utils"
+	"github.com/simplyblock/simplyblock-operator/internal/workloadrbac"
 )
 
 const (
@@ -129,8 +130,6 @@ func snapshotMetadataVolume(d *simplyblockv1alpha2.SimplyblockDriver) corev1.Vol
 func snapshotMetadataSet(d *simplyblockv1alpha2.SimplyblockDriver) []client.Object {
 	return []client.Object{
 		snapshotMetadataService(d),
-		snapshotMetadataRunnerRole(d),
-		snapshotMetadataClientRole(d),
 		snapshotMetadataBinding(d),
 	}
 }
@@ -177,44 +176,9 @@ func snapshotMetadataCertificate(d *simplyblockv1alpha2.SimplyblockDriver) *unst
 	return u
 }
 
-var (
-	snapshotGroups = []string{"snapshot.storage.k8s.io"}
-	cbtGroups      = []string{"cbt.storage.k8s.io"}
-	snapshotKinds  = []string{"volumesnapshots", "volumesnapshotcontents"}
-)
-
-// snapshotMetadataRunnerRole is upstream's external-snapshot-metadata-runner,
-// narrowed to reads on SnapshotMetadataService: the operator writes that
-// object, and the sidecar only looks up its own. TokenReview and
-// SubjectAccessReview are how it authenticates and authorizes each caller.
-func snapshotMetadataRunnerRole(d *simplyblockv1alpha2.SimplyblockDriver) *rbacv1.ClusterRole {
-	return &rbacv1.ClusterRole{
-		ObjectMeta: metav1.ObjectMeta{Name: names(d).clusterRole(snapshotMetadataComponent)},
-		Rules: []rbacv1.PolicyRule{
-			rule([]string{"authentication.k8s.io"}, []string{"tokenreviews"}, "create"),
-			rule([]string{"authorization.k8s.io"}, []string{"subjectaccessreviews"}, "create"),
-			rule(cbtGroups, []string{"snapshotmetadataservices"}, "get", "list", "watch"),
-			rule(snapshotGroups, snapshotKinds, "get", "list"),
-		},
-	}
-}
-
-// snapshotMetadataClientRole is what a backup tool's account needs to find
-// the sidecar and name the snapshots it asks about, upstream's
-// external-snapshot-metadata-client-runner. Nothing here binds it: the
-// backup tool's installation does. A tool that mints its own audience-scoped
-// tokens also needs create on serviceaccounts/token for its account, which is
-// its own installation's to grant.
-func snapshotMetadataClientRole(d *simplyblockv1alpha2.SimplyblockDriver) *rbacv1.ClusterRole {
-	return &rbacv1.ClusterRole{
-		ObjectMeta: metav1.ObjectMeta{Name: names(d).clusterRole(snapshotMetadataClientComponent)},
-		Rules: []rbacv1.PolicyRule{
-			rule(cbtGroups, []string{"snapshotmetadataservices"}, "get", "list"),
-			rule(snapshotGroups, snapshotKinds, "get", "list", "watch"),
-		},
-	}
-}
-
+// snapshotMetadataBinding grants the sidecar the shipped
+// csi-snapshot-metadata role. The client role beside it is for a backup tool's
+// installation to bind.
 func snapshotMetadataBinding(d *simplyblockv1alpha2.SimplyblockDriver) *rbacv1.ClusterRoleBinding {
 	n := names(d)
 	return &rbacv1.ClusterRoleBinding{
@@ -226,8 +190,8 @@ func snapshotMetadataBinding(d *simplyblockv1alpha2.SimplyblockDriver) *rbacv1.C
 		}},
 		RoleRef: rbacv1.RoleRef{
 			APIGroup: rbacv1.GroupName,
-			Kind:     "ClusterRole",
-			Name:     n.clusterRole(snapshotMetadataComponent),
+			Kind:     clusterRoleKind,
+			Name:     workloadrbac.CSISnapshotMetadata,
 		},
 	}
 }
@@ -333,8 +297,6 @@ func snapshotMetadataClusterScoped(d *simplyblockv1alpha2.SimplyblockDriver) []c
 	return []client.Object{
 		snapshotMetadataServiceObject(d, nil),
 		snapshotMetadataBinding(d),
-		snapshotMetadataRunnerRole(d),
-		snapshotMetadataClientRole(d),
 	}
 }
 

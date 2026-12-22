@@ -50,6 +50,7 @@ import (
 	"github.com/simplyblock/atlas/ptr"
 	simplyblockv1alpha2 "github.com/simplyblock/simplyblock-operator/api/v1alpha2"
 	"github.com/simplyblock/simplyblock-operator/internal/utils"
+	"github.com/simplyblock/simplyblock-operator/internal/workloadrbac"
 )
 
 // The FoundationDB group, and the version of it this install writes.
@@ -114,11 +115,8 @@ func sizedFoundationDBObjects(
 	objects := []client.Object{
 		serviceAccount(ns, fdbOperatorServiceAccount, nil),
 		serviceAccount(ns, fdbPodServiceAccount, nil),
-		fdbManagerRoleObject(),
-		fdbManagerClusterRoleObject(),
 		fdbManagerRoleBindingObject(ns),
 		fdbManagerClusterRoleBindingObject(ns),
-		fdbPodRoleObject(ns),
 		fdbPodRoleBindingObject(ns),
 		fdbOperatorDeployment(cp),
 		sizedFoundationDBCluster(cp, spread, processes),
@@ -130,8 +128,8 @@ func sizedFoundationDBObjects(
 // not remove with the ControlPlane, and which the finalizer therefore deletes.
 func foundationDBClusterScoped() []client.Object {
 	return []client.Object{
-		fdbManagerRoleObject(),
-		fdbManagerClusterRoleObject(),
+		legacyClusterRole(workloadrbac.FDBManager),
+		legacyClusterRole(workloadrbac.FDBManagerNodes),
 		fdbManagerClusterRoleBindingObject(""),
 	}
 }
@@ -145,68 +143,14 @@ func serviceAccount(namespace, name string, annotations map[string]string) *core
 	}
 }
 
-// fdbManagerRoleObject is what the FoundationDB operator does inside the namespace:
-// the pods, volumes, and services that make up a database, and the three
-// FoundationDB kinds themselves. It is a ClusterRole bound by a RoleBinding, so
-// the grant is cluster-shaped and its effect is one namespace.
-func fdbManagerRoleObject() *rbacv1.ClusterRole {
-	return &rbacv1.ClusterRole{
-		ObjectMeta: metav1.ObjectMeta{Name: fdbOperatorRoleName},
-		Rules: []rbacv1.PolicyRule{
-			{
-				APIGroups: []string{""},
-				Resources: []string{
-					"configmaps", "events", "persistentvolumeclaims", "pods", "secrets", "services",
-				},
-				Verbs: []string{"create", "delete", "get", "list", "patch", "update", "watch"},
-			},
-			{
-				APIGroups: []string{"apps"},
-				Resources: []string{"deployments"},
-				Verbs:     []string{"create", "delete", "get", "list", "patch", "update", "watch"},
-			},
-			{
-				APIGroups: []string{fdbGroup},
-				Resources: []string{
-					"foundationdbbackups", "foundationdbclusters", "foundationdbrestores",
-				},
-				Verbs: []string{"create", "delete", "get", "list", "patch", "update", "watch"},
-			},
-			{
-				APIGroups: []string{fdbGroup},
-				Resources: []string{
-					"foundationdbbackups/status", "foundationdbclusters/status",
-					"foundationdbrestores/status",
-				},
-				Verbs: []string{"get", "patch", "update"},
-			},
-			{
-				APIGroups: []string{"coordination.k8s.io"},
-				Resources: []string{"leases"},
-				Verbs:     []string{"create", "delete", "get", "list", "patch", "update", "watch"},
-			},
-		},
-	}
-}
-
-// fdbManagerClusterRoleObject is the one thing the operator needs outside the
-// namespace: the nodes it reads to place a database across fault domains.
-func fdbManagerClusterRoleObject() *rbacv1.ClusterRole {
-	return &rbacv1.ClusterRole{
-		ObjectMeta: metav1.ObjectMeta{Name: fdbOperatorClusterRole},
-		Rules: []rbacv1.PolicyRule{{
-			APIGroups: []string{""},
-			Resources: []string{"nodes"},
-			Verbs:     []string{"get", "list", "watch"},
-		}},
-	}
-}
-
+// fdbManagerRoleBindingObject grants the FoundationDB operator what it does
+// inside the namespace: the pods, volumes, and services of a database, and the
+// FoundationDB kinds. The role is cluster-shaped and its effect one namespace.
 func fdbManagerRoleBindingObject(namespace string) *rbacv1.RoleBinding {
 	return &rbacv1.RoleBinding{
 		ObjectMeta: metav1.ObjectMeta{Name: fdbOperatorRoleBinding, Namespace: namespace},
 		RoleRef: rbacv1.RoleRef{
-			APIGroup: rbacv1.GroupName, Kind: "ClusterRole", Name: fdbOperatorRoleName,
+			APIGroup: rbacv1.GroupName, Kind: "ClusterRole", Name: workloadrbac.FDBManager,
 		},
 		Subjects: []rbacv1.Subject{{
 			Kind: "ServiceAccount", Name: fdbOperatorServiceAccount, Namespace: namespace,
@@ -214,11 +158,14 @@ func fdbManagerRoleBindingObject(namespace string) *rbacv1.RoleBinding {
 	}
 }
 
+// fdbManagerClusterRoleBindingObject grants the one thing the FoundationDB
+// operator needs outside the namespace: reading nodes to place a database
+// across fault domains.
 func fdbManagerClusterRoleBindingObject(namespace string) *rbacv1.ClusterRoleBinding {
 	return &rbacv1.ClusterRoleBinding{
 		ObjectMeta: metav1.ObjectMeta{Name: fdbOperatorClusterBinding},
 		RoleRef: rbacv1.RoleRef{
-			APIGroup: rbacv1.GroupName, Kind: "ClusterRole", Name: fdbOperatorClusterRole,
+			APIGroup: rbacv1.GroupName, Kind: "ClusterRole", Name: workloadrbac.FDBManagerNodes,
 		},
 		Subjects: []rbacv1.Subject{{
 			Kind: "ServiceAccount", Name: fdbOperatorServiceAccount, Namespace: namespace,
@@ -226,25 +173,14 @@ func fdbManagerClusterRoleBindingObject(namespace string) *rbacv1.ClusterRoleBin
 	}
 }
 
-// fdbPodRoleObject is what a FoundationDB pod does to itself. The unified monitor in
-// each pod writes locality and launcher-environment annotations onto its own pod
-// to signal the operator, which the namespace's default account cannot do.
-func fdbPodRoleObject(namespace string) *rbacv1.Role {
-	return &rbacv1.Role{
-		ObjectMeta: metav1.ObjectMeta{Name: fdbPodRoleName, Namespace: namespace},
-		Rules: []rbacv1.PolicyRule{{
-			APIGroups: []string{""},
-			Resources: []string{"pods"},
-			Verbs:     []string{"get", "list", "watch", "update", "patch"},
-		}},
-	}
-}
-
+// fdbPodRoleBindingObject lets a FoundationDB pod annotate itself: the unified
+// monitor signals the operator through locality annotations on its own pod,
+// which the namespace's default account cannot write.
 func fdbPodRoleBindingObject(namespace string) *rbacv1.RoleBinding {
 	return &rbacv1.RoleBinding{
 		ObjectMeta: metav1.ObjectMeta{Name: fdbPodRoleBinding, Namespace: namespace},
 		RoleRef: rbacv1.RoleRef{
-			APIGroup: rbacv1.GroupName, Kind: "Role", Name: fdbPodRoleName,
+			APIGroup: rbacv1.GroupName, Kind: "ClusterRole", Name: workloadrbac.FDBClusterPods,
 		},
 		Subjects: []rbacv1.Subject{{
 			Kind: "ServiceAccount", Name: fdbPodServiceAccount, Namespace: namespace,

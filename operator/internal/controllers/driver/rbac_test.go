@@ -1,10 +1,11 @@
 // SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
 // SPDX-License-Identifier: Apache-2.0
 
-// The RBAC has to be the chart's, because adoption reconciles toward the state
-// that is running: a rule this package widens is a permission the deployment did
-// not have before the handover, and one it narrows is a sidecar that stops
-// working after it.
+// The rules are the shipped roles' (config/rbac/workload_role.yaml), read here
+// as the operator binds them, and they have to be the chart's, because adoption
+// reconciles toward the state that is running: a rule widened is a permission
+// the deployment did not have before the handover, and one narrowed is a
+// sidecar that stops working after it.
 //
 // The subject namespace is the load-bearing part. Each binding names a
 // ServiceAccount together with the namespace it lives in, which is why two
@@ -18,21 +19,28 @@ import (
 	"testing"
 
 	rbacv1 "k8s.io/api/rbac/v1"
+
+	"github.com/simplyblock/simplyblock-operator/internal/workloadrbac"
+	"github.com/simplyblock/simplyblock-operator/internal/workloadrbac/workloadrbactest"
 )
+
+// shippedRules is the rule set of the shipped role a component's binding names.
+func shippedRules(t *testing.T, component string) []rbacv1.PolicyRule {
+	t.Helper()
+	return workloadrbactest.ShippedRole(t, componentRoles[component]).Rules
+}
 
 func TestEveryComponentHasARoleAndABinding(t *testing.T) {
 	d := testDriver("simplyblock")
 
-	roles := clusterRoles(d)
 	bindings := clusterRoleBindings(d)
-	if len(roles) != len(clusterRoleComponents) || len(bindings) != len(clusterRoleComponents) {
-		t.Fatalf("got %d roles and %d bindings, want %d of each",
-			len(roles), len(bindings), len(clusterRoleComponents))
+	if len(bindings) != len(clusterRoleComponents) {
+		t.Fatalf("got %d bindings, want %d", len(bindings), len(clusterRoleComponents))
 	}
 
-	for _, r := range roles {
-		if len(r.Rules) == 0 {
-			t.Errorf("%s has no rules, so its sidecar can do nothing", r.Name)
+	for _, component := range clusterRoleComponents {
+		if len(shippedRules(t, component)) == 0 {
+			t.Errorf("%s has no rules, so its sidecar can do nothing", componentRoles[component])
 		}
 	}
 }
@@ -69,8 +77,8 @@ func TestBindingsNameTheirOwnAccountAndRole(t *testing.T) {
 		if s.Name != want {
 			t.Errorf("%s subject = %q, want %q", b.Name, s.Name, want)
 		}
-		if b.RoleRef.Name != n.clusterRole(component) {
-			t.Errorf("%s roleRef = %q, want %q", b.Name, b.RoleRef.Name, n.clusterRole(component))
+		if b.RoleRef.Kind != clusterRoleKind || b.RoleRef.Name != componentRoles[component] {
+			t.Errorf("%s roleRef = %+v, want ClusterRole %q", b.Name, b.RoleRef, componentRoles[component])
 		}
 	}
 }
@@ -122,10 +130,11 @@ func TestRulesMatchTheChart(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.component+"/"+tc.resource, func(t *testing.T) {
 			var found *rbacv1.PolicyRule
-			for i, r := range clusterRoleRules[tc.component] {
+			rules := shippedRules(t, tc.component)
+			for i, r := range rules {
 				if len(r.APIGroups) == 1 && r.APIGroups[0] == tc.group &&
 					len(r.Resources) == 1 && r.Resources[0] == tc.resource {
-					found = &clusterRoleRules[tc.component][i]
+					found = &rules[i]
 					break
 				}
 			}
@@ -150,10 +159,11 @@ func TestRulesMatchTheChart(t *testing.T) {
 // so this is the narrowest verb set self-labeling allows.
 func TestNodeRoleCanPatchNodesForVDOCapability(t *testing.T) {
 	var found *rbacv1.PolicyRule
-	for i, r := range clusterRoleRules[nodeComponent] {
+	rules := shippedRules(t, nodeComponent)
+	for i, r := range rules {
 		if len(r.APIGroups) == 1 && r.APIGroups[0] == "" &&
 			len(r.Resources) == 1 && r.Resources[0] == "nodes" {
-			found = &clusterRoleRules[nodeComponent][i]
+			found = &rules[i]
 			break
 		}
 	}
@@ -174,8 +184,8 @@ func TestNodeRoleCanPatchNodesForVDOCapability(t *testing.T) {
 // No rule reaches everything. A wildcard in a CSI sidecar's role is the escalation
 // primitive that turns a sidecar compromise into cluster-admin.
 func TestNoRuleIsAWildcard(t *testing.T) {
-	for component, rules := range clusterRoleRules {
-		for _, r := range rules {
+	for _, component := range clusterRoleComponents {
+		for _, r := range shippedRules(t, component) {
 			for _, v := range r.Verbs {
 				if v == "*" {
 					t.Errorf("%s grants a wildcard verb on %v", component, r.Resources)
@@ -190,18 +200,15 @@ func TestNoRuleIsAWildcard(t *testing.T) {
 	}
 }
 
-// The csi-addons sidecar is the one component whose grant is a namespaced Role:
-// CSIAddonsNode is namespaced (helm-charts'
-// csiaddons.openshift.io_csiaddonsnodes.yaml sets scope: Namespaced), so a
-// ClusterRole would be wider than the sidecar's own job.
+// The csi-addons sidecar's grant is bound in this namespace only: CSIAddonsNode
+// is namespaced (helm-charts' csiaddons.openshift.io_csiaddonsnodes.yaml sets
+// scope: Namespaced), so a cluster-wide binding would be wider than the
+// sidecar's own job.
 func TestCSIAddonsRoleIsNamespacedAndBoundToTheControllerAccount(t *testing.T) {
 	d := testDriver("simplyblock")
 	n := names(d)
 
-	role := csiAddonsRole(d)
-	if role.Namespace != d.Namespace {
-		t.Errorf("role namespace = %q, want %q", role.Namespace, d.Namespace)
-	}
+	role := workloadrbactest.ShippedRole(t, workloadrbac.CSIAddons)
 	if len(role.Rules) == 0 {
 		t.Error("csi-addons role has no rules, so its sidecar can do nothing")
 	}
@@ -215,8 +222,8 @@ func TestCSIAddonsRoleIsNamespacedAndBoundToTheControllerAccount(t *testing.T) {
 		t.Errorf("binding subject = %+v, want the controller account in %q",
 			binding.Subjects, d.Namespace)
 	}
-	if binding.RoleRef.Kind != "Role" || binding.RoleRef.Name != role.Name {
-		t.Errorf("roleRef = %+v, want Role %q", binding.RoleRef, role.Name)
+	if binding.RoleRef.Kind != clusterRoleKind || binding.RoleRef.Name != role.Name {
+		t.Errorf("roleRef = %+v, want ClusterRole %q", binding.RoleRef, role.Name)
 	}
 }
 
@@ -239,7 +246,7 @@ func TestCSIAddonsSidecarCanAuthenticateIncomingCalls(t *testing.T) {
 		t.Errorf("binding subject = %+v, want the controller account in %q",
 			binding.Subjects, d.Namespace)
 	}
-	if binding.RoleRef.Kind != "ClusterRole" || binding.RoleRef.Name != "system:auth-delegator" {
+	if binding.RoleRef.Kind != clusterRoleKind || binding.RoleRef.Name != "system:auth-delegator" {
 		t.Errorf("roleRef = %+v, want the built-in ClusterRole system:auth-delegator", binding.RoleRef)
 	}
 }
@@ -261,10 +268,11 @@ func TestCSIAddonsRoleRulesAreScopedToItsOwnJob(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.resource, func(t *testing.T) {
 			var found *rbacv1.PolicyRule
-			for i, r := range csiAddonsRoleRules {
+			rules := workloadrbactest.ShippedRole(t, workloadrbac.CSIAddons).Rules
+			for i, r := range rules {
 				if len(r.APIGroups) == 1 && r.APIGroups[0] == tc.group &&
 					len(r.Resources) == 1 && r.Resources[0] == tc.resource {
-					found = &csiAddonsRoleRules[i]
+					found = &rules[i]
 					break
 				}
 			}
@@ -282,13 +290,14 @@ func TestCSIAddonsRoleRulesAreScopedToItsOwnJob(t *testing.T) {
 // with blockOwnerDeletion set. On OpenShift the create is refused ("cannot set
 // blockOwnerDeletion if an ownerReference refers to a resource you can't set
 // finalizers on") unless the sidecar may update that StatefulSet's finalizers,
-// and the sidecar then never publishes its endpoint.
+// and the sidecar then never publishes its endpoint. A shipped role cannot name
+// the StatefulSet, whose name follows the driver's, so the RoleBinding keeps the
+// grant to this namespace's StatefulSets.
 func TestCSIAddonsRoleLetsTheSidecarOwnItsNodeByTheControllerStatefulSet(t *testing.T) {
 	d := testDriver("simplyblock")
-	n := names(d)
 
 	var found *rbacv1.PolicyRule
-	role := csiAddonsRole(d)
+	role := workloadrbactest.ShippedRole(t, workloadrbac.CSIAddons)
 	for i, r := range role.Rules {
 		if slices.Equal(r.APIGroups, []string{"apps"}) &&
 			slices.Equal(r.Resources, []string{"statefulsets/finalizers"}) {
@@ -301,9 +310,9 @@ func TestCSIAddonsRoleLetsTheSidecarOwnItsNodeByTheControllerStatefulSet(t *test
 	if !slices.Equal(found.Verbs, []string{"update"}) {
 		t.Errorf("verbs = %v, want [update]", found.Verbs)
 	}
-	if !slices.Equal(found.ResourceNames, []string{n.controllerStatefulSet}) {
-		t.Errorf("resourceNames = %v, want only the controller StatefulSet %q",
-			found.ResourceNames, n.controllerStatefulSet)
+	if binding := csiAddonsRoleBinding(d); binding.Namespace != d.Namespace {
+		t.Errorf("the csi-addons role is bound in %q, want only the driver's namespace %q",
+			binding.Namespace, d.Namespace)
 	}
 }
 
@@ -319,7 +328,7 @@ func TestProvisionerRoleCarriesGroupSnapshotRules(t *testing.T) {
 	}
 	for resource, verbs := range wanted {
 		found := false
-		for _, r := range clusterRoleRules["provisioner"] {
+		for _, r := range shippedRules(t, "provisioner") {
 			if !slices.Contains(r.APIGroups, "groupsnapshot.storage.k8s.io") {
 				continue
 			}
@@ -355,7 +364,7 @@ func TestPluginRolesCarryTheExportRules(t *testing.T) {
 	for component, resources := range wanted {
 		for resource, verbs := range resources {
 			found := false
-			for _, r := range clusterRoleRules[component] {
+			for _, r := range shippedRules(t, component) {
 				if !slices.Contains(r.APIGroups, "storage.simplyblock.io") ||
 					!slices.Contains(r.Resources, resource) {
 					continue
@@ -376,7 +385,7 @@ func TestPluginRolesCarryTheExportRules(t *testing.T) {
 // drives assembly, over the link, and a node that could write its own record
 // could bind an export to itself.
 func TestNodeRoleCannotWriteExports(t *testing.T) {
-	for _, r := range clusterRoleRules[nodeComponent] {
+	for _, r := range shippedRules(t, nodeComponent) {
 		if !slices.Contains(r.Resources, "nfsexports") {
 			continue
 		}
@@ -398,7 +407,7 @@ func TestNodeRoleCannotWriteExports(t *testing.T) {
 // host mount, and the backing lvol all still live. Nothing converges: the
 // provisioner retries a call that cannot succeed.
 func TestControllerRoleCanDeleteExports(t *testing.T) {
-	for _, r := range clusterRoleRules[controllerComponent] {
+	for _, r := range shippedRules(t, controllerComponent) {
 		if !slices.Contains(r.APIGroups, "storage.simplyblock.io") ||
 			!slices.Contains(r.Resources, "nfsexports") {
 			continue
@@ -421,7 +430,7 @@ func TestControllerRoleCanDeleteExports(t *testing.T) {
 //
 // Every ControllerExpandVolume failed, so no pNFS volume could grow at all.
 func TestControllerCanRecordANewSizeOnAnExport(t *testing.T) {
-	for _, r := range clusterRoleRules[controllerComponent] {
+	for _, r := range shippedRules(t, controllerComponent) {
 		if !slices.Contains(r.APIGroups, "storage.simplyblock.io") ||
 			!slices.Contains(r.Resources, "nfsexports") {
 			continue
@@ -438,7 +447,7 @@ func TestControllerCanRecordANewSizeOnAnExport(t *testing.T) {
 //
 // Regression: GitHub #269.
 func TestTheProvisionerHoldsNoRetiredKind(t *testing.T) {
-	for _, rule := range clusterRoleRules["provisioner"] {
+	for _, rule := range shippedRules(t, "provisioner") {
 		for _, resource := range rule.Resources {
 			if resource == "volumemigrations" {
 				t.Errorf("the provisioner role still grants %v on volumemigrations", rule.Verbs)

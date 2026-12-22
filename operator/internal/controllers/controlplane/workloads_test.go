@@ -24,6 +24,8 @@ import (
 
 	"github.com/simplyblock/atlas/ptr"
 	simplyblockv1alpha2 "github.com/simplyblock/simplyblock-operator/api/v1alpha2"
+	"github.com/simplyblock/simplyblock-operator/internal/workloadrbac"
+	"github.com/simplyblock/simplyblock-operator/internal/workloadrbac/workloadrbactest"
 )
 
 // Every component the phase table watches is a workload some step applies.
@@ -549,9 +551,7 @@ func TestTheBackupMergeRunnerNamesItsRealModule(t *testing.T) {
 // stop the control plane driving the storage nodes' processes, which is not a
 // failure any count reports.
 func TestTheControlPlanesAccountKeepsTheGrantsItCannotWorkWithout(t *testing.T) {
-	cp := localControlPlane()
-
-	role := findClusterRole(t, managementAPIObjects(cp), clusterRoleName)
+	role := workloadrbactest.ShippedRole(t, workloadrbac.ControlPlane)
 
 	want := map[string]bool{"pods/exec": false, "tokenreviews": false, "nodes": false}
 	for _, rule := range role.Rules {

@@ -25,12 +25,16 @@ import (
 	"context"
 	"fmt"
 
+	rbacv1 "k8s.io/api/rbac/v1"
 	"k8s.io/apimachinery/pkg/api/errors"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/apiutil"
 	"sigs.k8s.io/controller-runtime/pkg/controller/controllerutil"
+
+	"github.com/simplyblock/simplyblock-operator/internal/workloadrbac"
 )
 
 const (
@@ -56,6 +60,7 @@ const (
 type applier interface {
 	client.Reader
 	Apply(ctx context.Context, obj runtime.ApplyConfiguration, opts ...client.ApplyOption) error
+	Delete(ctx context.Context, obj client.Object, opts ...client.DeleteOption) error
 }
 
 // applyAll writes every object of a step in order, stopping at the first one
@@ -77,10 +82,15 @@ func applyAll(
 	return nil
 }
 
-// applyOne marks an object as this control plane's and writes it.
+// applyOne marks an object as this control plane's and writes it. A binding an
+// earlier operator pointed at its own role is deleted first, since its roleRef
+// cannot change (#183).
 func applyOne(
 	ctx context.Context, c applier, owner client.Object, scheme *runtime.Scheme, obj client.Object,
 ) error {
+	if err := workloadrbac.DeleteStaleBinding(ctx, c, obj); err != nil {
+		return err
+	}
 	if err := setOwnership(owner, obj, scheme); err != nil {
 		return fmt.Errorf("set ownership on %s %s: %w", kindOf(obj, scheme), obj.GetName(), err)
 	}
@@ -176,6 +186,34 @@ func deleteIfMarked(ctx context.Context, c client.Client, obj client.Object) err
 	}
 	if err := c.Delete(ctx, obj); err != nil && !errors.IsNotFound(err) {
 		return fmt.Errorf("delete %s: %w", obj.GetName(), err)
+	}
+	return nil
+}
+
+// legacyClusterRole is the ClusterRole an earlier operator wrote in place of
+// the shipped role named replacement (#183). The finalizer and
+// deleteLegacyRoles delete it where this operator's label is on it.
+func legacyClusterRole(replacement string) client.Object {
+	return &rbacv1.ClusterRole{ObjectMeta: metav1.ObjectMeta{Name: workloadrbac.LegacyClusterRoles[replacement]}}
+}
+
+// deleteLegacyRoles deletes the roles earlier operators wrote for the install,
+// once every binding names a shipped role. The namespaced ones are owned by the
+// ControlPlane and so are deleted by name.
+func deleteLegacyRoles(ctx context.Context, c client.Client, namespace string) error {
+	for _, obj := range append(foundationDBClusterScoped(), managementAPIClusterScoped()...) {
+		if _, ok := obj.(*rbacv1.ClusterRole); !ok {
+			continue
+		}
+		if err := deleteIfMarked(ctx, c, obj); err != nil {
+			return err
+		}
+	}
+	for _, name := range workloadrbac.LegacyRoles {
+		role := &rbacv1.Role{ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: namespace}}
+		if err := c.Delete(ctx, role); err != nil && !errors.IsNotFound(err) {
+			return fmt.Errorf("delete Role %s: %w", name, err)
+		}
 	}
 	return nil
 }

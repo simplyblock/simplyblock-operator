@@ -30,6 +30,9 @@ import (
 
 	"github.com/simplyblock/atlas/ptr"
 	simplyblockv1alpha2 "github.com/simplyblock/simplyblock-operator/api/v1alpha2"
+
+	"github.com/simplyblock/simplyblock-operator/internal/workloadrbac"
+	"github.com/simplyblock/simplyblock-operator/internal/workloadrbac/workloadrbactest"
 )
 
 func withSnapshotMetadata(d *simplyblockv1alpha2.SimplyblockDriver) *simplyblockv1alpha2.SimplyblockDriver {
@@ -39,12 +42,11 @@ func withSnapshotMetadata(d *simplyblockv1alpha2.SimplyblockDriver) *simplyblock
 
 // snapshotMetadataObjects picks the snapshot-metadata objects out of a set.
 type snapshotMetadataObjects struct {
-	sidecar    *corev1.Container
-	pod        *corev1.PodSpec
-	service    *corev1.Service
-	runnerRole *rbacv1.ClusterRole
-	clientRole *rbacv1.ClusterRole
-	binding    *rbacv1.ClusterRoleBinding
+	sidecar      *corev1.Container
+	pod          *corev1.PodSpec
+	service      *corev1.Service
+	clusterRoles []*rbacv1.ClusterRole
+	binding      *rbacv1.ClusterRoleBinding
 }
 
 func pickSnapshotMetadata(d *simplyblockv1alpha2.SimplyblockDriver, objects []client.Object) snapshotMetadataObjects {
@@ -60,12 +62,7 @@ func pickSnapshotMetadata(d *simplyblockv1alpha2.SimplyblockDriver, objects []cl
 				got.service = o
 			}
 		case *rbacv1.ClusterRole:
-			switch o.Name {
-			case n.clusterRole(snapshotMetadataComponent):
-				got.runnerRole = o
-			case n.clusterRole(snapshotMetadataClientComponent):
-				got.clientRole = o
-			}
+			got.clusterRoles = append(got.clusterRoles, o)
 		case *rbacv1.ClusterRoleBinding:
 			if o.Name == n.clusterRoleBinding(snapshotMetadataComponent) {
 				got.binding = o
@@ -79,20 +76,20 @@ func TestSnapshotMetadataIsDeployedOnlyWhenEnabled(t *testing.T) {
 	r := &SimplyblockDriverReconciler{Scheme: reconcilerScheme(t), Snapshots: servingCluster}
 
 	off := pickSnapshotMetadata(testDriver("simplyblock"), desiredSet(t, r, testDriver("simplyblock")))
-	if off.sidecar != nil || off.service != nil ||
-		off.runnerRole != nil || off.clientRole != nil || off.binding != nil {
-		t.Errorf("unset: sidecar=%t service=%t runner=%t client=%t binding=%t, want none",
-			off.sidecar != nil, off.service != nil,
-			off.runnerRole != nil, off.clientRole != nil, off.binding != nil)
+	if off.sidecar != nil || off.service != nil || off.binding != nil {
+		t.Errorf("unset: sidecar=%t service=%t binding=%t, want none",
+			off.sidecar != nil, off.service != nil, off.binding != nil)
 	}
 
 	d := withSnapshotMetadata(testDriver("simplyblock"))
 	on := pickSnapshotMetadata(d, desiredSet(t, r, d))
-	if on.sidecar == nil || on.service == nil ||
-		on.runnerRole == nil || on.clientRole == nil || on.binding == nil {
-		t.Errorf("enabled: sidecar=%t service=%t runner=%t client=%t binding=%t, want all",
-			on.sidecar != nil, on.service != nil,
-			on.runnerRole != nil, on.clientRole != nil, on.binding != nil)
+	if on.sidecar == nil || on.service == nil || on.binding == nil {
+		t.Errorf("enabled: sidecar=%t service=%t binding=%t, want all",
+			on.sidecar != nil, on.service != nil, on.binding != nil)
+	}
+	// The install ships both roles (#183); the driver writes neither.
+	if len(on.clusterRoles) != 0 {
+		t.Errorf("enabled: the driver writes %d ClusterRoles, want none", len(on.clusterRoles))
 	}
 }
 
@@ -208,9 +205,11 @@ func TestSnapshotMetadataRBAC(t *testing.T) {
 	r := &SimplyblockDriverReconciler{Scheme: reconcilerScheme(t), Snapshots: servingCluster}
 	d := withSnapshotMetadata(testDriver("simplyblock"))
 	got := pickSnapshotMetadata(d, desiredSet(t, r, d))
-	if got.runnerRole == nil || got.clientRole == nil || got.binding == nil {
+	if got.binding == nil {
 		t.Fatal("RBAC missing")
 	}
+	runnerRole := workloadrbactest.ShippedRole(t, workloadrbac.CSISnapshotMetadata)
+	clientRole := workloadrbactest.ShippedRole(t, workloadrbac.CSISnapshotMetadataClient)
 
 	for _, want := range [][3]string{
 		{"authentication.k8s.io", "tokenreviews", "create"},
@@ -220,7 +219,7 @@ func TestSnapshotMetadataRBAC(t *testing.T) {
 		{"snapshot.storage.k8s.io", "volumesnapshots", "get"},
 		{"snapshot.storage.k8s.io", "volumesnapshotcontents", "get"},
 	} {
-		if !hasRule(got.runnerRole.Rules, want[0], want[1], want[2]) {
+		if !hasRule(runnerRole.Rules, want[0], want[1], want[2]) {
 			t.Errorf("the sidecar's role lacks %s %s/%s", want[2], want[0], want[1])
 		}
 	}
@@ -229,16 +228,16 @@ func TestSnapshotMetadataRBAC(t *testing.T) {
 		{"snapshot.storage.k8s.io", "volumesnapshots", "get"},
 		{"snapshot.storage.k8s.io", "volumesnapshotcontents", "get"},
 	} {
-		if !hasRule(got.clientRole.Rules, want[0], want[1], want[2]) {
+		if !hasRule(clientRole.Rules, want[0], want[1], want[2]) {
 			t.Errorf("the client role lacks %s %s/%s", want[2], want[0], want[1])
 		}
 	}
-	if hasRule(got.clientRole.Rules, "authentication.k8s.io", "tokenreviews", "create") {
+	if hasRule(clientRole.Rules, "authentication.k8s.io", "tokenreviews", "create") {
 		t.Error("the client role grants token reviews, which only the sidecar needs")
 	}
 
 	b := got.binding
-	if b.RoleRef.Name != got.runnerRole.Name || len(b.Subjects) != 1 ||
+	if b.RoleRef.Kind != clusterRoleKind || b.RoleRef.Name != runnerRole.Name || len(b.Subjects) != 1 ||
 		b.Subjects[0].Name != names(d).controllerServiceAccount || b.Subjects[0].Namespace != d.Namespace {
 		t.Errorf("binding = %+v, want the runner role bound to the controller's account", b)
 	}
@@ -351,8 +350,6 @@ func TestTurningSnapshotMetadataOffRemovesIt(t *testing.T) {
 	objects := []client.Object{
 		&corev1.Service{ObjectMeta: metav1.ObjectMeta{Name: n.snapshotMetadataService, Namespace: d.Namespace}},
 		certificate,
-		&rbacv1.ClusterRole{ObjectMeta: metav1.ObjectMeta{Name: n.clusterRole(snapshotMetadataComponent)}},
-		&rbacv1.ClusterRole{ObjectMeta: metav1.ObjectMeta{Name: n.clusterRole(snapshotMetadataClientComponent)}},
 		&rbacv1.ClusterRoleBinding{ObjectMeta: metav1.ObjectMeta{Name: n.clusterRoleBinding(snapshotMetadataComponent)}},
 	}
 

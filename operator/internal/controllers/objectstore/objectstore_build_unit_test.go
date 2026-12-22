@@ -18,6 +18,8 @@ import (
 	"github.com/simplyblock/atlas/bucketdelivery"
 	simplyblockv1alpha2 "github.com/simplyblock/simplyblock-operator/api/v1alpha2"
 	"github.com/simplyblock/simplyblock-operator/internal/utils"
+	"github.com/simplyblock/simplyblock-operator/internal/workloadrbac"
+	"github.com/simplyblock/simplyblock-operator/internal/workloadrbac/workloadrbactest"
 )
 
 const (
@@ -375,17 +377,17 @@ func TestBuildDeploymentPointsTheGatewayAtTheMountedCertificate(t *testing.T) {
 	}
 }
 
-// The gateway's Role grants exactly what CreateBucket and DeleteBucket use,
-// on S3Buckets only, and its RoleBinding binds it to the gateway's
-// ServiceAccount and nothing else.
+// The gateway's shipped role grants exactly what CreateBucket and DeleteBucket
+// use, on S3Buckets only, and its RoleBinding binds it to the gateway's
+// ServiceAccount in the store's namespace and nothing else.
 func TestBuildGatewayRBACGrantsOnlyTheBucketLifecycle(t *testing.T) {
 	store := testObjectStoreSpec()
 	sa := buildServiceAccount(store)
-	role := buildRole(store)
+	role := workloadrbactest.ShippedRole(t, workloadrbac.ObjectStoreGateway)
 	binding := buildRoleBinding(store)
 
-	if sa.Namespace != store.Namespace || role.Namespace != store.Namespace || binding.Namespace != store.Namespace {
-		t.Errorf("namespaces = %q/%q/%q, want all %q", sa.Namespace, role.Namespace, binding.Namespace, store.Namespace)
+	if sa.Namespace != store.Namespace || binding.Namespace != store.Namespace {
+		t.Errorf("namespaces = %q/%q, want both %q", sa.Namespace, binding.Namespace, store.Namespace)
 	}
 
 	if len(role.Rules) != 1 {
@@ -398,8 +400,8 @@ func TestBuildGatewayRBACGrantsOnlyTheBucketLifecycle(t *testing.T) {
 		t.Errorf("rule = %+v, want get/create/delete on %s s3buckets", rule, simplyblockv1alpha2.GroupVersion.Group)
 	}
 
-	if binding.RoleRef.Kind != "Role" || binding.RoleRef.Name != role.Name {
-		t.Errorf("roleRef = %+v, want Role/%s", binding.RoleRef, role.Name)
+	if binding.RoleRef.Kind != "ClusterRole" || binding.RoleRef.Name != workloadrbac.ObjectStoreGateway {
+		t.Errorf("roleRef = %+v, want ClusterRole/%s", binding.RoleRef, workloadrbac.ObjectStoreGateway)
 	}
 	if len(binding.Subjects) != 1 || binding.Subjects[0].Kind != "ServiceAccount" ||
 		binding.Subjects[0].Name != sa.Name || binding.Subjects[0].Namespace != sa.Namespace {

@@ -17,7 +17,6 @@ import (
 
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
-	rbacv1 "k8s.io/api/rbac/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	clientgoscheme "k8s.io/client-go/kubernetes/scheme"
@@ -202,16 +201,6 @@ func findEnvVar(t *testing.T, d *appsv1.Deployment, name string) corev1.EnvVar {
 	}
 	t.Fatalf("no %q env var on %s", name, d.Name)
 	return corev1.EnvVar{}
-}
-
-func findClusterRole(t *testing.T, objects []client.Object, name string) *rbacv1.ClusterRole {
-	t.Helper()
-	obj := findObject(objects, name)
-	role, ok := obj.(*rbacv1.ClusterRole)
-	if !ok {
-		t.Fatalf("no ClusterRole named %q among the built objects", name)
-	}
-	return role
 }
 
 // unstructuredStub and unstructuredListStub let the scheme name the FoundationDB

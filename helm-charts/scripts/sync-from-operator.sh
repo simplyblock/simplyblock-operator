@@ -90,11 +90,17 @@ for src in "$RBAC_SRC"/*_role.yaml "$RBAC_SRC"/*_role_binding.yaml; do
   name=$(basename "$src")
   echo "$name" | grep -qE "$EXCLUDE" && continue
 
+  # The operator binds the workload roles by the name Kustomize's namePrefix
+  # gives them, so the chart's copy carries the same prefix.
+  prefix_names=()
+  [ "$name" = "workload_role.yaml" ] && prefix_names=(-e 's|^  name: |  name: simplyblock-operator-|')
+
   # Normalize: replace kustomize label with Helm, fix known typos
   sed \
     -e 's|app.kubernetes.io/managed-by: kustomize|app.kubernetes.io/managed-by: Helm|g' \
     -e 's|name: ssimplyblocktoragenode-editor-role|name: storagenode-editor-role|g' \
     -e 's|name: metrics-reader$|name: simplyblock-operator-metrics-reader|' \
+    ${prefix_names[@]+"${prefix_names[@]}"} \
     "$src" | with_license "$ROLES_DST/$name"
   echo "  copied: $name"
 done

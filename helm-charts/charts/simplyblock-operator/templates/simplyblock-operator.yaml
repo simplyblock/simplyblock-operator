@@ -303,7 +303,8 @@ subjects:
 
 ---
 # The operator's hand-written grants, beside the generated manager role. It carries no
-# pods, pods/exec, or apps workload rules (#204): the operator neither creates
+# pods, pods/exec, or apps workload rules (#204), and no RBAC rules (#183): the
+# operator neither creates
 # pods nor execs into them, the generated role holds the pod verbs it does use,
 # and its workload writes are the generated Role in the release namespace.
 apiVersion: rbac.authorization.k8s.io/v1
@@ -386,32 +387,6 @@ rules:
   - get
   - list
   - watch
-- apiGroups:
-  - "rbac.authorization.k8s.io"
-  resources:
-  - roles
-  - clusterroles
-  verbs:
-  - create
-  - delete
-  - get
-  - list
-  - watch
-  - update
-  - patch
-- apiGroups:
-  - "rbac.authorization.k8s.io"
-  resources:
-  - rolebindings
-  - clusterrolebindings
-  verbs:
-  - create
-  - delete
-  - get
-  - list
-  - watch
-  - update
-  - patch
 - apiGroups:
   - policy
   resources:

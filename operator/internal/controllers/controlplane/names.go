@@ -77,28 +77,12 @@ const (
 	// SB_K8S_ADMIN_SERVICE_ACCOUNTS list, so it is not derived.
 	serviceAccountName = "simplyblock-sa"
 
-	// clusterRoleName and clusterRoleBindingName grant that account what the
-	// control plane's Kubernetes-side work needs.
-	clusterRoleName        = "simplyblock-role"
-	clusterRoleBindingName = "simplyblock-binding"
-
-	// podTeardownRoleName and podTeardownBindingName grant the same account the
-	// one thing it does that is confined to its own namespace, deleting a storage
-	// node's SPDK pod and Service, so it is a Role rather than another rule on
-	// the cluster-wide one.
-	podTeardownRoleName    = "simplyblock-pod-teardown"
-	podTeardownBindingName = "simplyblock-pod-teardown-binding"
-
-	// serviceReaderRoleName and serviceReaderBindingName let the namespace's
-	// default account resolve services and endpoints, which is how the control
-	// plane's own tooling finds its peers.
-	serviceReaderRoleName    = "simplyblock-service-reader"
+	// The bindings that grant that account, the namespace's default account,
+	// and the install's Prometheus the roles the install ships for them
+	// (internal/workloadrbac).
+	clusterRoleBindingName   = "simplyblock-binding"
+	podTeardownBindingName   = "simplyblock-pod-teardown-binding"
 	serviceReaderBindingName = "simplyblock-service-reader-binding"
-
-	// metricsReaderRoleName and metricsReaderBindingName let the install's
-	// Prometheus get the /metrics path, which the operator's metrics endpoint
-	// authorizes each scrape against.
-	metricsReaderRoleName    = "simplyblock-prometheus-metrics-reader"
 	metricsReaderBindingName = "simplyblock-prometheus-metrics-reader-binding"
 
 	// configMapName holds the log level every workload reads through a
@@ -111,19 +95,16 @@ const (
 	// the mounts can.
 	clusterFileConfigMapName = "simplyblock-fdb-cluster-config"
 
-	// fdbOperatorServiceAccount and the roles beside it are the FoundationDB
+	// fdbOperatorServiceAccount and the bindings beside it are the FoundationDB
 	// operator's own, applied with it.
 	fdbOperatorServiceAccount = "simplyblock-fdb-controller-manager"
-	fdbOperatorRoleName       = "simplyblock-fdb-manager-role"
 	fdbOperatorRoleBinding    = "simplyblock-fdb-manager-rolebinding"
-	fdbOperatorClusterRole    = "simplyblock-fdb-manager-clusterrole"
 	fdbOperatorClusterBinding = "simplyblock-fdb-manager-clusterrolebinding"
 
 	// fdbPodServiceAccount is what the FoundationDB pods themselves run as. The
 	// unified monitor in each pod writes locality annotations on its own pod to
 	// signal the operator, which the namespace's default account cannot do.
 	fdbPodServiceAccount = "simplyblock-fdb-cluster-pods"
-	fdbPodRoleName       = "simplyblock-fdb-cluster-pods"
 	fdbPodRoleBinding    = "simplyblock-fdb-cluster-pods"
 )
 

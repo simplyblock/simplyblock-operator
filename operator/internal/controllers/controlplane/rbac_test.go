@@ -16,6 +16,9 @@ import (
 
 	rbacv1 "k8s.io/api/rbac/v1"
 	"sigs.k8s.io/controller-runtime/pkg/client"
+
+	"github.com/simplyblock/simplyblock-operator/internal/workloadrbac"
+	"github.com/simplyblock/simplyblock-operator/internal/workloadrbac/workloadrbactest"
 )
 
 // machineConfigGroup is the API group of OpenShift's MachineConfigPools.
@@ -23,16 +26,19 @@ const machineConfigGroup = "machineconfiguration.openshift.io"
 
 // permits reports whether the objects applied for this namespace let
 // serviceAccountName perform verb on a core resource in it.
-func permits(objects []client.Object, namespace, verb, resource string) bool {
-	return permitsIn(objects, namespace, "", verb, resource)
+func permits(t *testing.T, objects []client.Object, namespace, verb, resource string) bool {
+	return permitsIn(t, objects, namespace, "", verb, resource)
 }
 
 // permitsIn reports whether the objects applied for this namespace let
 // serviceAccountName perform verb on resource of the API group in it, through
 // either a namespaced Role or a ClusterRole, as long as a binding names the
-// account.
-func permitsIn(objects []client.Object, namespace, group, verb, resource string) bool {
+// account. A binding may name a role the install ships (#183).
+func permitsIn(t *testing.T, objects []client.Object, namespace, group, verb, resource string) bool {
 	clusterRoles := map[string]*rbacv1.ClusterRole{}
+	for _, name := range workloadrbac.Shipped() {
+		clusterRoles[name] = workloadrbactest.ShippedRole(t, name)
+	}
 	roles := map[string]*rbacv1.Role{}
 	for _, obj := range objects {
 		switch o := obj.(type) {
@@ -99,7 +105,7 @@ func permitsIn(objects []client.Object, namespace, group, verb, resource string)
 func TestTheControlPlaneMayDeleteAnOrphanedSPDKPod(t *testing.T) {
 	cp := localControlPlane()
 
-	if !permits(managementAPIObjects(cp), cp.Namespace, "delete", "pods") {
+	if !permits(t, managementAPIObjects(cp), cp.Namespace, "delete", "pods") {
 		t.Errorf("the control plane's account cannot delete a pod in %s, "+
 			"so the SPDK teardown after a failed node add is forbidden", cp.Namespace)
 	}
@@ -113,7 +119,7 @@ func TestTheControlPlaneMayDeleteAnOrphanedSPDKPod(t *testing.T) {
 func TestTheControlPlaneMayDeleteTheServiceOfAnAbortedPodNetworkAdd(t *testing.T) {
 	cp := localControlPlane()
 
-	if !permits(managementAPIObjects(cp), cp.Namespace, "delete", "services") {
+	if !permits(t, managementAPIObjects(cp), cp.Namespace, "delete", "services") {
 		t.Errorf("the control plane's account cannot delete a Service in %s, "+
 			"so the teardown of a pod-network node's Service is forbidden", cp.Namespace)
 	}
@@ -129,7 +135,7 @@ func TestTheControlPlaneMayDeleteTheServiceOfAnAbortedPodNetworkAdd(t *testing.T
 func TestTheControlPlaneMayNarrowTheStorageMachineConfigPool(t *testing.T) {
 	cp := localControlPlane()
 
-	if !permitsIn(managementAPIObjects(cp), cp.Namespace, machineConfigGroup, "patch", "machineconfigpools") {
+	if !permitsIn(t, managementAPIObjects(cp), cp.Namespace, machineConfigGroup, "patch", "machineconfigpools") {
 		t.Errorf("the control plane's account cannot patch a MachineConfigPool, " +
 			"so the pool keeps its bring-up maxUnavailable after activation")
 	}
@@ -141,7 +147,7 @@ func TestTheControlPlaneMayNarrowTheStorageMachineConfigPool(t *testing.T) {
 func TestTheControlPlaneMayReadTheStorageMachineConfigPool(t *testing.T) {
 	cp := localControlPlane()
 
-	if !permitsIn(managementAPIObjects(cp), cp.Namespace, machineConfigGroup, "get", "machineconfigpools") {
+	if !permitsIn(t, managementAPIObjects(cp), cp.Namespace, machineConfigGroup, "get", "machineconfigpools") {
 		t.Errorf("the control plane's account cannot read a MachineConfigPool, " +
 			"so it cannot keep to the limit recorded on it")
 	}
@@ -155,13 +161,13 @@ func TestTheMachineConfigGrantIsThePoolAndTwoVerbs(t *testing.T) {
 	cp := localControlPlane()
 	objects := managementAPIObjects(cp)
 
-	if !permitsIn(objects, cp.Namespace, machineConfigGroup, "patch", "machineconfigpools") {
+	if !permitsIn(t, objects, cp.Namespace, machineConfigGroup, "patch", "machineconfigpools") {
 		t.Fatal("there is no machine-config grant to bound")
 	}
 	for _, resource := range []string{"machineconfigpools", "machineconfigs", "kubeletconfigs", "*"} {
 		for _, verb := range []string{"get", "list", "watch", "create", "update", "patch", "delete", "*"} {
 			wanted := resource == "machineconfigpools" && (verb == "get" || verb == "patch")
-			if got := permitsIn(objects, cp.Namespace, machineConfigGroup, verb, resource); got != wanted {
+			if got := permitsIn(t, objects, cp.Namespace, machineConfigGroup, verb, resource); got != wanted {
 				t.Errorf("%s on %s: permitted=%t, want %t", verb, resource, got, wanted)
 			}
 		}
@@ -172,7 +178,7 @@ func TestTheMachineConfigGrantIsThePoolAndTwoVerbs(t *testing.T) {
 // two objects a storage node leaves behind. Create beside it would let the
 // account replace what it removes.
 func TestTheTeardownRoleGrantsOnlyDelete(t *testing.T) {
-	role := podTeardownRole("simplyblock")
+	role := workloadrbactest.ShippedRole(t, workloadrbac.ControlPlanePodTeardown)
 	for _, rule := range role.Rules {
 		for _, verb := range rule.Verbs {
 			if verb != "delete" {

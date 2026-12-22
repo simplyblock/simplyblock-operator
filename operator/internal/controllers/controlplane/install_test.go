@@ -34,6 +34,7 @@ import (
 	"github.com/simplyblock/atlas/ptr"
 	"github.com/simplyblock/atlas/statemachine"
 	simplyblockv1alpha2 "github.com/simplyblock/simplyblock-operator/api/v1alpha2"
+	"github.com/simplyblock/simplyblock-operator/internal/workloadrbac"
 )
 
 // The graph is a line from the first apply to the readiness wait, and every step
@@ -203,18 +204,18 @@ func TestOwnershipFollowsTheObjectsScope(t *testing.T) {
 // object is shared ground, and deleting one carrying another controller's mark,
 // or none, takes away somebody else's RBAC.
 func TestTheFinalizerLeavesUnmarkedClusterScopedObjectsAlone(t *testing.T) {
-	somebodyElses := fdbManagerClusterRoleObject()
-	somebodyElses.Labels = map[string]string{managedByLabel: "somebody-else"}
+	somebodyElses := legacyClusterRole(workloadrbac.FDBManagerNodes)
+	somebodyElses.SetLabels(map[string]string{managedByLabel: "somebody-else"})
 
 	c := newClient(t, somebodyElses)
 
-	if err := deleteIfMarked(context.Background(), c, fdbManagerClusterRoleObject()); err != nil {
+	if err := deleteIfMarked(context.Background(), c, legacyClusterRole(workloadrbac.FDBManagerNodes)); err != nil {
 		t.Fatalf("deleteIfMarked: %v", err)
 	}
 
 	var survived rbacv1.ClusterRole
 	if err := c.Get(context.Background(),
-		client.ObjectKey{Name: somebodyElses.Name}, &survived); err != nil {
+		client.ObjectKey{Name: somebodyElses.GetName()}, &survived); err != nil {
 		t.Errorf("the ClusterRole was deleted, and this controller never marked it: %v", err)
 	}
 }

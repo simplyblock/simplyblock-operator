@@ -40,6 +40,7 @@ import (
 	"github.com/simplyblock/atlas/ptr"
 	simplyblockv1alpha2 "github.com/simplyblock/simplyblock-operator/api/v1alpha2"
 	"github.com/simplyblock/simplyblock-operator/internal/utils"
+	"github.com/simplyblock/simplyblock-operator/internal/workloadrbac"
 )
 
 // fdbExporterImage turns FoundationDB's machine-readable status into Prometheus
@@ -59,11 +60,8 @@ func managementAPIObjects(cp *simplyblockv1alpha2.ControlPlane) []client.Object 
 	objects := []client.Object{
 		serviceAccount(ns, serviceAccountName, eksRoleARNAnnotation(cp)),
 		sharedConfigMap(ns),
-		controlPlaneClusterRole(),
 		controlPlaneClusterRoleBinding(ns),
-		podTeardownRole(ns),
 		podTeardownRoleBinding(ns),
-		serviceReaderClusterRole(),
 		serviceReaderClusterRoleBinding(ns),
 		webAPIDeployment(cp),
 		webAPIService(cp),
@@ -130,14 +128,15 @@ func eksRoleARNAnnotation(cp *simplyblockv1alpha2.ControlPlane) map[string]strin
 }
 
 // managementAPIClusterScoped is the half of that set the garbage collector will
-// not remove with the ControlPlane, and which the finalizer therefore deletes.
+// not remove with the ControlPlane, and which the finalizer therefore deletes,
+// with the ClusterRoles earlier operators wrote for it.
 func managementAPIClusterScoped() []client.Object {
 	return []client.Object{
-		controlPlaneClusterRole(),
+		legacyClusterRole(workloadrbac.ControlPlane),
 		controlPlaneClusterRoleBinding(""),
-		serviceReaderClusterRole(),
+		legacyClusterRole(workloadrbac.ServiceReader),
 		serviceReaderClusterRoleBinding(""),
-		metricsReaderClusterRole(),
+		legacyClusterRole(workloadrbac.PrometheusMetricsReader),
 		metricsReaderClusterRoleBinding(""),
 	}
 }
@@ -156,139 +155,14 @@ func sharedConfigMap(namespace string) *corev1.ConfigMap {
 	}
 }
 
-// controlPlaneClusterRole is what the control plane does to Kubernetes.
-//
-// It is wide, and the width is the control plane's own architecture rather than
-// this install's choice: it reads and patches the storage-node workloads it
-// manages, execs into their pods to drive SPDK, labels nodes, and reviews the
-// tokens presented to its API. Narrowing it is worthwhile and is a change to the
-// control plane rather than to the object that grants it.
-func controlPlaneClusterRole() *rbacv1.ClusterRole {
-	return &rbacv1.ClusterRole{
-		ObjectMeta: metav1.ObjectMeta{Name: clusterRoleName},
-		Rules: []rbacv1.PolicyRule{
-			{
-				APIGroups: []string{""},
-				Resources: []string{"configmaps"},
-				Verbs:     []string{"get", "list", "watch", "patch", "update"},
-			},
-			{
-				APIGroups: []string{"", "apps"},
-				Resources: []string{"pods", "deployments", "statefulsets", "daemonsets"},
-				Verbs:     []string{"get", "list", "watch", "patch", "update"},
-			},
-			{
-				APIGroups: []string{""},
-				Resources: []string{"pods/log"},
-				Verbs:     []string{"get", "list"},
-			},
-			{
-				// Exec is how the control plane drives the storage nodes'
-				// processes, and it is the strongest grant in this role: exec
-				// into a privileged pod is that pod's privilege.
-				APIGroups: []string{""},
-				Resources: []string{"pods/exec"},
-				Verbs:     []string{"create", "get", "list", "watch", "patch", "update"},
-			},
-			{
-				APIGroups: []string{""},
-				Resources: []string{"nodes"},
-				Verbs:     []string{"get", "list", "watch", "patch", "update"},
-			},
-			{
-				APIGroups: []string{"storage.simplyblock.io"},
-				Resources: []string{
-					"pools", "lvols", "storageclusters", "storagenodesets", "devices",
-					"tasks", "storagebackups",
-				},
-				Verbs: []string{"get", "list", "patch", "update", "watch"},
-			},
-			{
-				APIGroups: []string{"storage.simplyblock.io"},
-				Resources: []string{
-					"pools/status", "lvols/status", "storageclusters/status",
-					"storagenodesets/status", "devices/status", "tasks/status",
-					"storagebackups/status",
-				},
-				Verbs: []string{"get", "patch", "update"},
-			},
-			{
-				// rbac-justified: activating a cluster narrows the storage
-				// MachineConfigPool's maxUnavailable from its bring-up width to
-				// what the storage can lose at once (set_storage_mcp_max_unavailable
-				// in the control plane's cluster_activate). The call is a
-				// patch. Refused, it logs a 403 and the pool keeps the bring-up
-				// width, so a MachineConfig rollout takes that many workers at
-				// once whatever the cluster can afford. get is for the read
-				// that precedes the patch once the pool carries the limit its
-				// workers were under before simplyblock.
-				//
-				// Containment: this is patch on every pool and every field of
-				// one, the master and worker pools and spec.paused and the
-				// selectors included. It cannot be named down to the storage
-				// pool, which is called after a cluster id that does not exist
-				// when the role is written, and a rule takes no name prefix.
-				// What bounds it is the rest of this role: the account already
-				// execs into privileged pods and patches nodes. It gets no
-				// create or delete, and nothing on MachineConfigs or
-				// KubeletConfigs, which stay with the node-bootstrap Job's
-				// account. The group does not exist off OpenShift, where the
-				// rule grants nothing.
-				APIGroups: []string{"machineconfiguration.openshift.io"},
-				Resources: []string{"machineconfigpools"},
-				Verbs:     []string{"get", "patch"},
-			},
-			{
-				// A TokenReview is how the control plane authenticates a caller
-				// presenting a service-account token instead of the static
-				// cluster secret.
-				APIGroups: []string{"authentication.k8s.io"},
-				Resources: []string{"tokenreviews"},
-				Verbs:     []string{"create"},
-			},
-		},
-	}
-}
-
-// podTeardownRole is the delete half of what the control plane does to a
-// storage node's pod and Service, and it is separate because it is the half
-// that never leaves the install namespace.
-//
-// rbac-justified: a node add that fails after spdk_process_start has already
-// created snode-spdk-pod-<port>-<cluster> deletes it straight through the API
-// server (_abort_started_spdk in the control plane's storage_node_ops). The node
-// agent that would otherwise do it runs on the host the add is abandoning and is
-// unreachable in exactly that case, so the fallback through the agent is not a
-// substitute. Left behind, the pod holds the host's hugepages, so every later
-// add on that host stays Pending on an "Insufficient hugepages-2Mi" event.
-//
-// A node on the pod network has a Service in front of that pod,
-// snode-spdk-svc-<port>-<cluster>, which the agent creates before the pod so
-// the pod can report the Service's address. The same abort, and a node removal,
-// delete it the same way (_delete_spdk_service_via_k8s), for the same reason.
-// Without the verb the teardown logs a 403 and the Service outlives the add.
-//
-// Containment: delete on pods and services in one namespace, with no create
-// beside it. The account cannot replace what it removes, and the workloads it
-// can remove are recreated by their own controllers. It is capped by the
-// manager's own cluster-wide delete on pods and services, which the storage
-// node and control plane reconcilers already hold.
-func podTeardownRole(namespace string) *rbacv1.Role {
-	return &rbacv1.Role{
-		ObjectMeta: metav1.ObjectMeta{Name: podTeardownRoleName, Namespace: namespace},
-		Rules: []rbacv1.PolicyRule{{
-			APIGroups: []string{""},
-			Resources: []string{"pods", "services"},
-			Verbs:     []string{"delete"},
-		}},
-	}
-}
-
+// podTeardownRoleBinding grants the control plane's account delete on a storage
+// node's SPDK pod and Service in its own namespace only, for an add that fails
+// after the pod was started (workload_role.yaml, control-plane-pod-teardown).
 func podTeardownRoleBinding(namespace string) *rbacv1.RoleBinding {
 	return &rbacv1.RoleBinding{
 		ObjectMeta: metav1.ObjectMeta{Name: podTeardownBindingName, Namespace: namespace},
 		RoleRef: rbacv1.RoleRef{
-			APIGroup: rbacv1.GroupName, Kind: "Role", Name: podTeardownRoleName,
+			APIGroup: rbacv1.GroupName, Kind: "ClusterRole", Name: workloadrbac.ControlPlanePodTeardown,
 		},
 		Subjects: []rbacv1.Subject{{
 			Kind: "ServiceAccount", Name: serviceAccountName, Namespace: namespace,
@@ -296,11 +170,13 @@ func podTeardownRoleBinding(namespace string) *rbacv1.RoleBinding {
 	}
 }
 
+// controlPlaneClusterRoleBinding grants the control plane's account what it does
+// to Kubernetes (workload_role.yaml, control-plane).
 func controlPlaneClusterRoleBinding(namespace string) *rbacv1.ClusterRoleBinding {
 	return &rbacv1.ClusterRoleBinding{
 		ObjectMeta: metav1.ObjectMeta{Name: clusterRoleBindingName},
 		RoleRef: rbacv1.RoleRef{
-			APIGroup: rbacv1.GroupName, Kind: "ClusterRole", Name: clusterRoleName,
+			APIGroup: rbacv1.GroupName, Kind: "ClusterRole", Name: workloadrbac.ControlPlane,
 		},
 		Subjects: []rbacv1.Subject{{
 			Kind: "ServiceAccount", Name: serviceAccountName, Namespace: namespace,
@@ -308,26 +184,14 @@ func controlPlaneClusterRoleBinding(namespace string) *rbacv1.ClusterRoleBinding
 	}
 }
 
-// serviceReaderClusterRole lets the namespace's default account resolve
-// services, endpoints, and nodes. It is bound to `default` rather than to the
-// control plane's own account because what needs it is the tooling run inside
-// pods that did not name an account.
-func serviceReaderClusterRole() *rbacv1.ClusterRole {
-	return &rbacv1.ClusterRole{
-		ObjectMeta: metav1.ObjectMeta{Name: serviceReaderRoleName},
-		Rules: []rbacv1.PolicyRule{{
-			APIGroups: []string{""},
-			Resources: []string{"services", "pods", "endpoints", "nodes"},
-			Verbs:     []string{"get", "list", "watch"},
-		}},
-	}
-}
-
+// serviceReaderClusterRoleBinding lets the namespace's default account resolve
+// services, endpoints, and nodes, which the tooling run inside pods that did not
+// name an account needs.
 func serviceReaderClusterRoleBinding(namespace string) *rbacv1.ClusterRoleBinding {
 	return &rbacv1.ClusterRoleBinding{
 		ObjectMeta: metav1.ObjectMeta{Name: serviceReaderBindingName},
 		RoleRef: rbacv1.RoleRef{
-			APIGroup: rbacv1.GroupName, Kind: "ClusterRole", Name: serviceReaderRoleName,
+			APIGroup: rbacv1.GroupName, Kind: "ClusterRole", Name: workloadrbac.ServiceReader,
 		},
 		Subjects: []rbacv1.Subject{{
 			Kind: "ServiceAccount", Name: "default", Namespace: namespace,

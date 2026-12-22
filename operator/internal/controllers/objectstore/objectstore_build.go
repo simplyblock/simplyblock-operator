@@ -27,6 +27,7 @@ import (
 	"github.com/simplyblock/atlas/bucketdelivery"
 	"github.com/simplyblock/atlas/ptr"
 	simplyblockv1alpha2 "github.com/simplyblock/simplyblock-operator/api/v1alpha2"
+	"github.com/simplyblock/simplyblock-operator/internal/workloadrbac"
 )
 
 const (
@@ -329,26 +330,13 @@ func buildServiceAccount(store *simplyblockv1alpha2.ObjectStore) *corev1.Service
 	}
 }
 
-// buildRole grants what the gateway's CreateBucket and DeleteBucket do with
-// S3Buckets in its own namespace: create one, read its status until it is
-// Ready or gone, and delete it. Nothing else.
-func buildRole(store *simplyblockv1alpha2.ObjectStore) *rbacv1.Role {
-	return &rbacv1.Role{
-		ObjectMeta: metav1.ObjectMeta{Name: gatewayServiceAccountName(store.Name), Namespace: store.Namespace},
-		Rules: []rbacv1.PolicyRule{{
-			APIGroups: []string{simplyblockv1alpha2.GroupVersion.Group},
-			Resources: []string{"s3buckets"},
-			Verbs:     []string{"get", "create", "delete"},
-		}},
-	}
-}
-
-// buildRoleBinding binds buildRole to the gateway's ServiceAccount.
+// buildRoleBinding grants the gateway's ServiceAccount the shipped gateway
+// role in its own namespace: creating, reading, and deleting S3Buckets there.
 func buildRoleBinding(store *simplyblockv1alpha2.ObjectStore) *rbacv1.RoleBinding {
 	name := gatewayServiceAccountName(store.Name)
 	return &rbacv1.RoleBinding{
 		ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: store.Namespace},
-		RoleRef:    rbacv1.RoleRef{APIGroup: rbacv1.GroupName, Kind: "Role", Name: name},
+		RoleRef:    rbacv1.RoleRef{APIGroup: rbacv1.GroupName, Kind: "ClusterRole", Name: workloadrbac.ObjectStoreGateway},
 		Subjects:   []rbacv1.Subject{{Kind: rbacv1.ServiceAccountKind, Name: name, Namespace: store.Namespace}},
 	}
 }

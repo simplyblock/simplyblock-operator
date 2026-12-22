@@ -23,6 +23,7 @@ import (
 
 	simplyblockv1alpha2 "github.com/simplyblock/simplyblock-operator/api/v1alpha2"
 	"github.com/simplyblock/simplyblock-operator/internal/utils"
+	"github.com/simplyblock/simplyblock-operator/internal/workloadrbac"
 )
 
 // The prometheus-operator kinds the install applies.
@@ -87,7 +88,6 @@ func prometheusObjects(cp *simplyblockv1alpha2.ControlPlane) []client.Object {
 	objects := []client.Object{
 		serviceAccount(ns, prometheusServiceAccount, nil),
 		prometheusToken(ns),
-		prometheusRole(ns),
 		prometheusRoleBinding(ns),
 		rebalancerProbeMonitor(ns),
 		mdsMonitor(ns),
@@ -103,7 +103,6 @@ func prometheusObjects(cp *simplyblockv1alpha2.ControlPlane) []client.Object {
 	}
 	objects = append(objects, alertmanagerObjects(cp)...)
 	objects = append(objects,
-		metricsReaderClusterRole(),
 		metricsReaderClusterRoleBinding(ns),
 		operatorMetricsMonitor(ns),
 	)
@@ -141,24 +140,13 @@ func prometheusClientCertificateObject(namespace string) *unstructured.Unstructu
 	}}
 }
 
-// prometheusRole lets the server discover the monitors' targets in its own
-// namespace and nothing else.
-func prometheusRole(namespace string) *rbacv1.Role {
-	read := []string{"get", "list", "watch"}
-	return &rbacv1.Role{
-		ObjectMeta: metav1.ObjectMeta{Name: prometheusServiceAccount, Namespace: namespace},
-		Rules: []rbacv1.PolicyRule{
-			{APIGroups: []string{""}, Resources: []string{"pods", "services", "endpoints"}, Verbs: read},
-			{APIGroups: []string{"discovery.k8s.io"}, Resources: []string{"endpointslices"}, Verbs: read},
-		},
-	}
-}
-
+// prometheusRoleBinding lets the server discover the monitors' targets in its
+// own namespace and nothing else.
 func prometheusRoleBinding(namespace string) *rbacv1.RoleBinding {
 	return &rbacv1.RoleBinding{
 		ObjectMeta: metav1.ObjectMeta{Name: prometheusServiceAccount, Namespace: namespace},
 		RoleRef: rbacv1.RoleRef{
-			APIGroup: rbacv1.GroupName, Kind: "Role", Name: prometheusServiceAccount,
+			APIGroup: rbacv1.GroupName, Kind: "ClusterRole", Name: workloadrbac.Prometheus,
 		},
 		Subjects: []rbacv1.Subject{{
 			Kind: "ServiceAccount", Name: prometheusServiceAccount, Namespace: namespace,
@@ -239,23 +227,13 @@ func operatorMetricsMonitor(namespace string) *unstructured.Unstructured {
 	})
 }
 
-// metricsReaderClusterRole grants get on the /metrics path and nothing else.
-// A path is not a namespaced resource, so only a ClusterRole can grant it.
-func metricsReaderClusterRole() *rbacv1.ClusterRole {
-	return &rbacv1.ClusterRole{
-		ObjectMeta: metav1.ObjectMeta{Name: metricsReaderRoleName},
-		Rules: []rbacv1.PolicyRule{{
-			NonResourceURLs: []string{"/metrics"},
-			Verbs:           []string{"get"},
-		}},
-	}
-}
-
+// metricsReaderClusterRoleBinding grants get on the /metrics path and nothing
+// else. A path is not a namespaced resource, so only a ClusterRole grants it.
 func metricsReaderClusterRoleBinding(namespace string) *rbacv1.ClusterRoleBinding {
 	return &rbacv1.ClusterRoleBinding{
 		ObjectMeta: metav1.ObjectMeta{Name: metricsReaderBindingName},
 		RoleRef: rbacv1.RoleRef{
-			APIGroup: rbacv1.GroupName, Kind: "ClusterRole", Name: metricsReaderRoleName,
+			APIGroup: rbacv1.GroupName, Kind: "ClusterRole", Name: workloadrbac.PrometheusMetricsReader,
 		},
 		Subjects: []rbacv1.Subject{{
 			Kind: "ServiceAccount", Name: prometheusServiceAccount, Namespace: namespace,

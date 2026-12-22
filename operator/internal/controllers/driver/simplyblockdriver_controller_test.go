@@ -85,11 +85,13 @@ func TestDesiredCoversTheWholeObjectSet(t *testing.T) {
 	}
 
 	want := map[string]int{
-		// Six cluster roles: one per plugin, and one per API-server-facing sidecar.
-		"sa": 2, "cm": 2, "role": 6, "binding": 7,
-		// The csi-addons sidecar's Role and the controller's leader-election
-		// Role, each with its binding.
-		"namespacedRole": 2, "namespacedBinding": 2,
+		// No roles: the bindings name the roles the install ships (#183). Seven
+		// cluster bindings: one per plugin, one per API-server-facing sidecar,
+		// and csi-addons' auth delegator.
+		"sa": 2, "cm": 2, "role": 0, "binding": 7,
+		// The csi-addons sidecar's and the controller's leader-election
+		// bindings, each in this namespace.
+		"namespacedRole": 0, "namespacedBinding": 2,
 		"ds": 1, "sts": 1, "pdb": 1, "csidriver": 1,
 		// the VolumeSnapshotClass, which is unstructured
 		"other": 1,
@@ -156,11 +158,9 @@ func TestCSIAddonsIsDeployedOnlyWhenEnabled(t *testing.T) {
 			objects := desiredSet(t, r, tc.d)
 			n := names(tc.d)
 
-			var role, binding, delegator, sidecar bool
+			var binding, delegator, sidecar bool
 			for _, obj := range objects {
 				switch o := obj.(type) {
-				case *rbacv1.Role:
-					role = role || o.Name == n.csiAddonsRole
 				case *rbacv1.RoleBinding:
 					binding = binding || o.Name == n.roleBinding(csiAddonsComponent)
 				case *rbacv1.ClusterRoleBinding:
@@ -169,9 +169,9 @@ func TestCSIAddonsIsDeployedOnlyWhenEnabled(t *testing.T) {
 					sidecar = containerNamed(o.Spec.Template.Spec.Containers, "csi-addons") != nil
 				}
 			}
-			if role != tc.want || binding != tc.want || delegator != tc.want || sidecar != tc.want {
-				t.Errorf("csi-addons role=%t binding=%t auth-delegator=%t sidecar=%t, want all %t",
-					role, binding, delegator, sidecar, tc.want)
+			if binding != tc.want || delegator != tc.want || sidecar != tc.want {
+				t.Errorf("csi-addons binding=%t auth-delegator=%t sidecar=%t, want all %t",
+					binding, delegator, sidecar, tc.want)
 			}
 		})
 	}
@@ -432,8 +432,8 @@ func TestAnEmptyHolderIsNotADuplicate(t *testing.T) {
 	}
 }
 
-// Turning csi-addons off stops applying its Role and bindings, and removes the
-// ones applied while it was on: left behind, they grant the controller's account
+// Turning csi-addons off stops applying its bindings, and removes the ones
+// applied while it was on: left behind, they grant the controller's account
 // permissions for a sidecar that no longer runs.
 func TestTurningCSIAddonsOffRemovesItsRBAC(t *testing.T) {
 	scheme := reconcilerScheme(t)
@@ -443,7 +443,6 @@ func TestTurningCSIAddonsOffRemovesItsRBAC(t *testing.T) {
 	n := names(d)
 	objects := func() []client.Object {
 		return []client.Object{
-			&rbacv1.Role{ObjectMeta: metav1.ObjectMeta{Name: n.csiAddonsRole, Namespace: d.Namespace}},
 			&rbacv1.RoleBinding{ObjectMeta: metav1.ObjectMeta{Name: n.roleBinding(csiAddonsComponent), Namespace: d.Namespace}},
 			&rbacv1.ClusterRoleBinding{ObjectMeta: metav1.ObjectMeta{Name: n.clusterRoleBinding("csi-addons-auth-delegator")}},
 		}
