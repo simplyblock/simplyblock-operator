@@ -109,6 +109,13 @@ const (
 	// they report.
 	ReasonRemovable Reason = "Removable"
 
+	// ReasonUSB is a device on a USB bus, whatever the kernel says about its
+	// removability. A disk in a USB enclosure reports removable as 0 and is
+	// otherwise a disk like any other, but the cable is the one part of it
+	// that nothing holds in place, and a bridge chip that resets drops the
+	// device from the bus with every write in flight.
+	ReasonUSB Reason = "USB"
+
 	// ReasonReadOnly is a device the kernel presents read-only, which a cluster
 	// cannot write to.
 	ReasonReadOnly Reason = "ReadOnly"
@@ -316,6 +323,9 @@ func judge(ctx context.Context, prober *Prober, disk Disk, usage Usage, byName m
 	if disk.Removable {
 		c.reject(ReasonRemovable,
 			"the kernel reports the device as removable, so it can leave the machine")
+	}
+	if disk.Transport == TransportUSB {
+		c.reject(ReasonUSB, "the device is on a USB bus, so a cable or a bridge reset takes it away")
 	}
 	if disk.ReadOnly {
 		c.reject(ReasonReadOnly, "the kernel presents the device read-only")
