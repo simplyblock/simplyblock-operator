@@ -394,7 +394,9 @@ is why discovery writes the second
 ([`design-clusterdeploymentconfig.md`](design-clusterdeploymentconfig.md) §8.1),
 and why the node configuration carries the name whole rather than shortening it
 to the kernel name the backend used to be given. A hand-written list may still
-use either spelling, and the node resolves whichever it is handed.
+use either spelling, and the node resolves whichever it is handed. A name built
+from what the device reports answers only on the host the device is attached to,
+which a migration onto another worker has to account for (§9).
 
 **The PCI filters belong to an NVMe cluster and to no other.**
 `config.pcieAllowList`, `config.pcieDenyList`, and `config.pcieModel` match on
@@ -2177,10 +2179,47 @@ rather than by a hand-written check (§6.3).
 
 **The topology re-point is the Kubernetes half and it happens after the promote.**
 The node's `spec.workerNode` moves to the target, its worker label follows, the
-node's `spec.config` gains any `newSsdPcie` addresses merged into its allow list
-so they survive a rebuild, and the source worker's storage-plane labels are removed
-if no other node remains on it. Doing this before the promote would leave the
-Kubernetes view describing a relocation the control plane had not performed.
+node's `spec.config.deviceNames` becomes the list the target was handed (below),
+so the devices `newSsdPcie` names survive a rebuild, and the source worker's
+storage-plane labels are removed if no other node remains on it. It follows the
+promote so that the Kubernetes view never describes a relocation the control plane
+has not performed.
+
+**A disk named by its identity stays with the worker the node leaves.** The clone
+carries the node's device list onto the target, and on a logical block cluster
+that list names disks by the persistent links discovery writes (§3.1), which come
+in two kinds. A `/dev/disk/by-path` link names a slot, and a kernel path a
+position in the enumeration order. A target of the same build has both, so those
+names are carried as they are, as a PCI address is on an NVMe cluster. Every other
+`/dev/disk` link (`by-id`, `by-partuuid`, `by-uuid`) is built from something the
+disk carries, its WWN, its serial, or the identifier in its partition table, and
+answers only on the host the disk is attached to. Carried onto the target, such a
+name selects nothing: the configure in the target's init container refuses a
+selection naming an absent device, the agent pod never becomes `Ready`, and the
+migration waits at `Preparing` until its deadline. So such a disk is carried only
+when `newSsdPcie` names it again, which is how a migration says the disk moved
+with the node, and the devices `newSsdPcie` names take the place of the rest, in
+the target's per-node configuration and, after the promote, in the node's list. A
+migration of a node listing such a disk that names no device in `newSsdPcie` is
+refused, by the StorageNodeOps webhook on create and again at the top of
+`Preparing`, before the target is written or labeled. The refusal names the disks
+and the worker they are on. The operator does not look the target's disks up
+itself: a node-probe report of the target, where one exists, was taken at
+discovery and says nothing certain about the disks the worker has now.
+
+**Known limitation: the control plane checks the node's journal disk on the
+target.** A relocation restart of a node on logical block devices first resolves
+the node's journal device, as the control plane recorded it at the add, against
+the target's block devices, and refuses the restart when it is not there
+(`missing_journal_device` in sbcli's `simplyblock_core/storage_node_ops.py`). It
+does that before it reads `new_ssd_pcie`. A node whose journal is a single disk or
+a partition of one, which is every such node but one with a journal RAID, can
+therefore be relocated only where that disk answers to the name it was recorded
+by: a disk recorded by its slot, on a target of the same build, or a disk moved
+with the node. Naming the target's own disks in `newSsdPcie` hands them to the
+target's configure and to the restart, and the restart is refused until the
+control plane chooses the journal of a relocated logical block node among the
+target's disks.
 
 **Known limitation: the target has to name its NICs as the source does.** On
 the host network the restart looks each of the node's data interfaces up on the

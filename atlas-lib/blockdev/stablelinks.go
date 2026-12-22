@@ -27,6 +27,7 @@ import (
 	"cmp"
 	"fmt"
 	"os"
+	"path"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -159,6 +160,23 @@ func (s StableLinkSet) Preferred(device string) string {
 // the filter picks whichever name they read off the host.
 func (s StableLinkSet) Links(device string) []string {
 	return slices.Clone(s[device])
+}
+
+// IdentityLink reports whether name is a /dev/disk link built from something
+// the device carries (its WWN, its serial, the identifier in its partition
+// table), which is every link directory but by-path.
+//
+// Such a link answers on the host the device is attached to and on no other,
+// so a selection written in it does not hold on another machine. A by-path link
+// names the slot and a kernel path the enumeration position, which another
+// machine of the same build has as well. Neither is an identity link, and
+// neither is an address, which is not a path at all.
+//
+// The name is read as a path in the API's spelling, slash-separated whatever
+// the platform reading it, and nothing on the host is consulted.
+func IdentityLink(name string) bool {
+	dir := path.Dir(path.Clean(name))
+	return path.Dir(dir) == "/dev/disk" && path.Base(dir) != linkDirByPath
 }
 
 // linkTarget resolves one link to the device path it names, in the /dev the
