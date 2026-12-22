@@ -6594,6 +6594,10 @@ function discoveredCluster(name, mc, profile, st) {
     nodes,
     vms: st && st.virtualMachines || [],
     dhcpServers: st && st.dhcpServers || [],
+    // the storage clusters the cluster runs, and on a guest the one its CSI
+    // credentials name
+    storageClusters: st && st.storageClusters || [],
+    storageHostID: st && st.storageHost && st.storageHost.clusterID || "",
     profile: profile || null
   };
 }
@@ -6643,6 +6647,41 @@ const siteRowError = (disc, r) => {
   if (r.zone && c.zones.length && !c.zones.includes(r.zone)) return `${r.cluster} has no nodes in zone ${r.zone} (zones: ${c.zones.join(", ")}).`;
   return null;
 };
+
+// ---- storage host -------------------------------------------------------------------
+const SIMPLYBLOCK_DRIVER = "csi.simplyblock.io";
+// Where a cluster's volumes live. A cluster that runs a storage cluster is its
+// own host. A guest runs only the CSI driver: its host is the cluster that
+// reports the storage cluster the guest's CSI credentials name, or failing
+// those the one its simplyblock StorageClasses name. host is "" when that
+// cannot be told, and reason says why.
+function storageHostOf(disc, cluster) {
+  const none = reason => ({
+    host: "",
+    clusterID: "",
+    own: false,
+    reason
+  });
+  const c = discOf(disc, cluster);
+  if (!c) return none(`${cluster} is not a managed cluster of this hub.`);
+  if (c.storageClusters.length) return {
+    host: c.name,
+    clusterID: c.storageClusters[0].uuid || "",
+    own: true,
+    reason: ""
+  };
+  const fromClasses = uniqSorted(c.storageClasses.filter(s => s.driver === SIMPLYBLOCK_DRIVER).map(s => s.clusterID));
+  const id = c.storageHostID || (fromClasses.length === 1 ? fromClasses[0] : "");
+  if (!id) return none(fromClasses.length > 1 ? `${cluster} has simplyblock StorageClasses on more than one storage cluster (${fromClasses.join(", ")}).` : `${cluster} reports no simplyblock storage: no CSI credentials and no simplyblock StorageClass.`);
+  const hosts = disc.clusters.filter(h => h.storageClusters.some(sc => sc.uuid === id)).map(h => h.name);
+  if (hosts.length !== 1) return none(hosts.length ? `Storage cluster ${id} is reported by more than one cluster (${hosts.join(", ")}).` : `No managed cluster reports storage cluster ${id}, which ${cluster} uses.`);
+  return {
+    host: hosts[0],
+    clusterID: id,
+    own: false,
+    reason: ""
+  };
+}
 
 // ---- Velero ------------------------------------------------------------------------
 // The namespace the sites' agents found Velero in: the plan's value when they
@@ -7506,7 +7545,9 @@ Object.assign(window, {
   QUANTITY_RE,
   agentStatusOf,
   loadDiscovery,
+  discoveredCluster,
   discOf,
+  storageHostOf,
   clusterOptions,
   zoneOptions,
   regionOptions,
@@ -28979,10 +29020,10 @@ Object.assign(window, {
 })();
 // ---- deploy.jsx ----
 (function(){
+function _extends() { return _extends = Object.assign ? Object.assign.bind() : function (n) { for (var e = 1; e < arguments.length; e++) { var t = arguments[e]; for (var r in t) ({}).hasOwnProperty.call(t, r) && (n[r] = t[r]); } return n; }, _extends.apply(null, arguments); }
 // SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
 // SPDX-License-Identifier: Apache-2.0
 
-function _extends() { return _extends = Object.assign ? Object.assign.bind() : function (n) { for (var e = 1; e < arguments.length; e++) { var t = arguments[e]; for (var r in t) ({}).hasOwnProperty.call(t, r) && (n[r] = t[r]); } return n; }, _extends.apply(null, arguments); }
 // ---------------------------------------------------------------------------
 // DISCOVERY AND CLUSTER DEPLOYMENT — discovery panel and the wizard.
 // Control plane (Helm) and operator install happen outside this console.
@@ -33563,10 +33604,10 @@ Object.assign(window, {
 })();
 // ---- drhub.jsx ----
 (function(){
+function _extends() { return _extends = Object.assign ? Object.assign.bind() : function (n) { for (var e = 1; e < arguments.length; e++) { var t = arguments[e]; for (var r in t) ({}).hasOwnProperty.call(t, r) && (n[r] = t[r]); } return n; }, _extends.apply(null, arguments); }
 // SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
 // SPDX-License-Identifier: Apache-2.0
 
-function _extends() { return _extends = Object.assign ? Object.assign.bind() : function (n) { for (var e = 1; e < arguments.length; e++) { var t = arguments[e]; for (var r in t) ({}).hasOwnProperty.call(t, r) && (n[r] = t[r]); } return n; }, _extends.apply(null, arguments); }
 // ---------------------------------------------------------------------------
 // DR HUB VIEWS — the console side of dr-simplyblock.
 //
