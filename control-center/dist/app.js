@@ -37393,6 +37393,177 @@ function JoinProgress({
   }, p.done ? "Done" : "Close")));
 }
 
+// ---- re-joining clusters after a takeover -----------------------------------
+// After this stack took over (dr-hub activate), the clusters the plans name
+// that are not registered with it are pointed at it by hand: the console
+// cannot reach them. One token serves them all.
+const rejoinDialog = () => ({
+  title: "Re-join clusters",
+  confirm: "Create re-join commands",
+  wide: true,
+  desc: "Points the plans' clusters at this DR stack after it took over. Run the commands against each cluster listed.",
+  prepare: () => Promise.all([drhub.discovery(), drhub.plans()]).then(([disc, plans]) => ({
+    disc,
+    plans
+  })),
+  fields: (v, prep) => {
+    const todo = prep ? rejoinCandidates(prep.disc, prep.plans) : [];
+    return [{
+      k: "sClusters",
+      type: "section",
+      label: "Clusters",
+      summary: todo.length ? `${todo.length} to re-join` : "all joined",
+      open: true
+    }, {
+      k: "nTodo",
+      type: "note",
+      icon: todo.length ? "alert" : "check",
+      label: todo.length ? `Not available on this stack: ${todo.map(x => x.cluster).join(", ")}.` : "Every cluster the plans name is available on this stack."
+    }, {
+      k: "apiserver",
+      label: "DR stack address",
+      type: "text",
+      required: true,
+      def: (() => {
+        try {
+          return localStorage.getItem(JOIN_SERVER_KEY) || "";
+        } catch (e) {
+          return "";
+        }
+      })(),
+      validate: x => x ? joinServerError(x) : null,
+      desc: "This stack's API server URL, as the clusters reach it."
+    }];
+  },
+  run: async v => {
+    try {
+      localStorage.setItem(JOIN_SERVER_KEY, v.apiserver);
+    } catch (e) {/* private mode: not remembered */}
+    const [token, caData] = await Promise.all([drhub.joinToken(86400).catch(e => {
+      if (e && e.status === 403) return "";
+      throw e;
+    }), drhub.stackCA()]);
+    return {
+      apiserver: v.apiserver,
+      token,
+      caData
+    };
+  }
+});
+function RejoinPage({
+  nav
+}) {
+  const spec = Object.assign(rejoinDialog(), {
+    result: (s, close) => /*#__PURE__*/React.createElement(RejoinProgress, _extends({}, s, {
+      onClose: close
+    }))
+  });
+  return /*#__PURE__*/React.createElement(Dialog, {
+    key: "rejoin",
+    page: true,
+    spec: spec,
+    obj: {
+      kind: "cluster",
+      id: "rejoin"
+    },
+    onClose: () => nav.dr()
+  });
+}
+function RejoinProgress({
+  apiserver,
+  token,
+  caData,
+  onClose
+}) {
+  const data = useResource("drhub.rejoin", () => Promise.all([drhub.discovery(), drhub.plans()]), 5000);
+  // the clusters listed when the commands were made stay listed until done
+  const [listed, setListed] = useState(null);
+  const [disc, plans] = data.data || [null, []];
+  useEffect(() => {
+    if (disc && listed === null) setListed(rejoinCandidates(disc, plans).map(x => x.cluster));
+  }, [disc]);
+  const mint = "TOKEN=$(kubectl -n dr-simplyblock exec deploy/dr-hub -- dr-bootstrap token)";
+  const cmd = rejoinCommands({
+    apiserver,
+    token: token || "$TOKEN",
+    caData
+  });
+  return /*#__PURE__*/React.createElement("div", null, /*#__PURE__*/React.createElement("div", {
+    className: "sech"
+  }, /*#__PURE__*/React.createElement("h2", null, "Run against each cluster"), /*#__PURE__*/React.createElement("span", {
+    className: "ln"
+  })), !token && /*#__PURE__*/React.createElement("p", {
+    className: "mdesc"
+  }, "The console may not create join tokens; create one on this stack first:"), !token && /*#__PURE__*/React.createElement("div", {
+    className: "card"
+  }, /*#__PURE__*/React.createElement("div", {
+    className: "bd"
+  }, /*#__PURE__*/React.createElement("pre", {
+    className: "code",
+    style: {
+      margin: 0,
+      whiteSpace: "pre-wrap"
+    }
+  }, mint), /*#__PURE__*/React.createElement(CopyBtn, {
+    get: () => mint
+  }))), /*#__PURE__*/React.createElement("div", {
+    className: "card"
+  }, /*#__PURE__*/React.createElement("div", {
+    className: "bd"
+  }, /*#__PURE__*/React.createElement("pre", {
+    className: "code",
+    style: {
+      margin: 0,
+      whiteSpace: "pre-wrap",
+      wordBreak: "break-all"
+    }
+  }, cmd), /*#__PURE__*/React.createElement(CopyBtn, {
+    get: () => cmd
+  }))), token && /*#__PURE__*/React.createElement("p", {
+    className: "mdesc"
+  }, "The token is valid for 24 hours. Keep the commands private until they have run."), /*#__PURE__*/React.createElement("div", {
+    className: "sech"
+  }, /*#__PURE__*/React.createElement("h2", null, "Clusters"), /*#__PURE__*/React.createElement("span", {
+    className: "ln"
+  })), /*#__PURE__*/React.createElement("div", {
+    className: "card"
+  }, /*#__PURE__*/React.createElement("div", {
+    className: "bd"
+  }, (listed || []).length === 0 && /*#__PURE__*/React.createElement("div", {
+    className: "nolim"
+  }, "Every cluster the plans name is available on this stack."), (listed || []).map(c => {
+    const p = disc ? joinProgress(disc, c) : {
+      registered: false
+    };
+    return /*#__PURE__*/React.createElement("div", {
+      key: c,
+      style: {
+        display: "flex",
+        gap: 8,
+        alignItems: "center",
+        margin: "4px 0"
+      }
+    }, /*#__PURE__*/React.createElement(Icon, {
+      n: p.registered ? "check" : "clock",
+      s: 13,
+      c: p.registered ? "var(--ok)" : "var(--dim)"
+    }), /*#__PURE__*/React.createElement("span", {
+      className: "mono"
+    }, c), /*#__PURE__*/React.createElement("span", {
+      style: {
+        color: p.registered ? "var(--ok)" : "var(--dim)"
+      }
+    }, p.registered ? "available" : "waiting"));
+  }))), /*#__PURE__*/React.createElement("div", {
+    style: {
+      marginTop: 12
+    }
+  }, /*#__PURE__*/React.createElement("button", {
+    className: "btn",
+    onClick: onClose
+  }, "Close")));
+}
+
 // What Quick protect created, read back until the application can move: the
 // plan Ready, its paths Valid, the site mapping resolved, the application
 // bound and protected, a first replication, a Ready path.
@@ -41242,6 +41413,7 @@ function DrHubHome({
   const apps = useResource("drhub.apps", () => drhub.apps(), 6000);
   const runs = useResource("drhub.runs", () => Promise.all([drhub.actions(), drhub.tests()]), 6000);
   const cfg = useResource("drhub.cfg", () => drhub.config().catch(() => null), 15000);
+  const disc = useResource("drhub.discovery", () => drhub.discovery(), 30000);
   const acc = useAccess();
   const ps = plans.data || [],
     dp = paths.data || [],
@@ -41354,7 +41526,21 @@ function DrHubHome({
   }, /*#__PURE__*/React.createElement(Icon, {
     n: "alert",
     s: 15
-  }), /*#__PURE__*/React.createElement("span", null, /*#__PURE__*/React.createElement("b", null, c.counts.agents - c.counts.agentsAvailable, " site", c.counts.agents - c.counts.agentsAvailable === 1 ? "" : "s", " without dr-agent."), " ", c.agents.filter(a => !a.available).map(a => a.cluster).join(", "), " \u2014 hooks, probes, tests and zone moves cannot run there.")), c && c.recoveryMode && /*#__PURE__*/React.createElement("div", {
+  }), /*#__PURE__*/React.createElement("span", null, /*#__PURE__*/React.createElement("b", null, c.counts.agents - c.counts.agentsAvailable, " site", c.counts.agents - c.counts.agentsAvailable === 1 ? "" : "s", " without dr-agent."), " ", c.agents.filter(a => !a.available).map(a => a.cluster).join(", "), " \u2014 hooks, probes, tests and zone moves cannot run there.")), (() => {
+    const todo = disc.data ? rejoinCandidates(disc.data, ps) : [];
+    return todo.length > 0 && /*#__PURE__*/React.createElement("div", {
+      className: "banner"
+    }, /*#__PURE__*/React.createElement(Icon, {
+      n: "alert",
+      s: 15
+    }), /*#__PURE__*/React.createElement("span", null, /*#__PURE__*/React.createElement("b", null, todo.length, " cluster", todo.length === 1 ? "" : "s", " of the plans not available on this stack:"), " ", todo.map(x => x.cluster).join(", "), ". After a takeover, they re-join it by hand."), /*#__PURE__*/React.createElement("button", {
+      className: "btn",
+      style: {
+        marginLeft: "auto"
+      },
+      onClick: () => nav.rejoin()
+    }, "Re-join clusters"));
+  })(), c && c.recoveryMode && /*#__PURE__*/React.createElement("div", {
     className: "banner",
     style: {
       color: "var(--warn)",
@@ -41622,6 +41808,8 @@ Object.assign(window, {
   QuickProtectPage,
   ConnectClusterPage,
   connectClusterDialog,
+  RejoinPage,
+  rejoinDialog,
   qpPlan,
   qpStorage,
   qpRunsVMs,
@@ -44418,6 +44606,10 @@ const LAYER_META = {
     label: "Connect a cluster",
     icon: "cluster"
   },
+  rejoin: {
+    label: "Re-join clusters",
+    icon: "cluster"
+  },
   // DR hub (dr.simplyblock.io) — the detail layer name is the view-model kind
   plans: {
     label: "Protection plans",
@@ -46711,6 +46903,11 @@ function App() {
     }, {
       t: "connectcluster"
     }]),
+    rejoin: () => go([{
+      t: "dr"
+    }, {
+      t: "rejoin"
+    }]),
     cp: () => go([{
       t: "cp"
     }]),
@@ -47060,6 +47257,9 @@ function App() {
     key: viewKey,
     nav: nav
   }) : cur.t === "connectcluster" ? /*#__PURE__*/React.createElement(ConnectClusterPage, {
+    key: viewKey,
+    nav: nav
+  }) : cur.t === "rejoin" ? /*#__PURE__*/React.createElement(RejoinPage, {
     key: viewKey,
     nav: nav
   }) : cur.t === "cp" ? /*#__PURE__*/React.createElement(ControlPlaneView, {

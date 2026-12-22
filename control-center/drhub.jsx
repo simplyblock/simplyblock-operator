@@ -1348,6 +1348,62 @@ function JoinProgress({cluster, apiserver, token, caData, onClose}) {
   );
 }
 
+// ---- re-joining clusters after a takeover -----------------------------------
+// After this stack took over (dr-hub activate), the clusters the plans name
+// that are not registered with it are pointed at it by hand: the console
+// cannot reach them. One token serves them all.
+const rejoinDialog = () => ({
+  title: "Re-join clusters", confirm: "Create re-join commands", wide: true,
+  desc: "Points the plans' clusters at this DR stack after it took over. Run the commands against each cluster listed.",
+  prepare: () => Promise.all([drhub.discovery(), drhub.plans()]).then(([disc, plans]) => ({disc, plans})),
+  fields: (v, prep) => {
+    const todo = prep ? rejoinCandidates(prep.disc, prep.plans) : [];
+    return [
+      {k: "sClusters", type: "section", label: "Clusters", summary: todo.length ? `${todo.length} to re-join` : "all joined", open: true},
+      {k: "nTodo", type: "note", icon: todo.length ? "alert" : "check",
+        label: todo.length ? `Not available on this stack: ${todo.map(x => x.cluster).join(", ")}.` : "Every cluster the plans name is available on this stack."},
+      {k: "apiserver", label: "DR stack address", type: "text", required: true, def: (() => { try { return localStorage.getItem(JOIN_SERVER_KEY) || ""; } catch (e) { return ""; } })(),
+        validate: x => x ? joinServerError(x) : null, desc: "This stack's API server URL, as the clusters reach it."}
+    ];
+  },
+  run: async v => {
+    try { localStorage.setItem(JOIN_SERVER_KEY, v.apiserver); } catch (e) { /* private mode: not remembered */ }
+    const [token, caData] = await Promise.all([drhub.joinToken(86400).catch(e => { if (e && e.status === 403) return ""; throw e; }), drhub.stackCA()]);
+    return {apiserver: v.apiserver, token, caData};
+  }
+});
+function RejoinPage({nav}) {
+  const spec = Object.assign(rejoinDialog(), {result: (s, close) => <RejoinProgress {...s} onClose={close} />});
+  return <Dialog key="rejoin" page spec={spec} obj={{kind: "cluster", id: "rejoin"}} onClose={() => nav.dr()} />;
+}
+function RejoinProgress({apiserver, token, caData, onClose}) {
+  const data = useResource("drhub.rejoin", () => Promise.all([drhub.discovery(), drhub.plans()]), 5000);
+  // the clusters listed when the commands were made stay listed until done
+  const [listed, setListed] = useState(null);
+  const [disc, plans] = data.data || [null, []];
+  useEffect(() => { if (disc && listed === null) setListed(rejoinCandidates(disc, plans).map(x => x.cluster)); }, [disc]);
+  const mint = "TOKEN=$(kubectl -n dr-simplyblock exec deploy/dr-hub -- dr-bootstrap token)";
+  const cmd = rejoinCommands({apiserver, token: token || "$TOKEN", caData});
+  return (
+    <div>
+      <div className="sech"><h2>Run against each cluster</h2><span className="ln"></span></div>
+      {!token && <p className="mdesc">The console may not create join tokens; create one on this stack first:</p>}
+      {!token && <div className="card"><div className="bd"><pre className="code" style={{margin: 0, whiteSpace: "pre-wrap"}}>{mint}</pre><CopyBtn get={() => mint} /></div></div>}
+      <div className="card"><div className="bd"><pre className="code" style={{margin: 0, whiteSpace: "pre-wrap", wordBreak: "break-all"}}>{cmd}</pre><CopyBtn get={() => cmd} /></div></div>
+      {token && <p className="mdesc">The token is valid for 24 hours. Keep the commands private until they have run.</p>}
+      <div className="sech"><h2>Clusters</h2><span className="ln"></span></div>
+      <div className="card"><div className="bd">
+        {(listed || []).length === 0 && <div className="nolim">Every cluster the plans name is available on this stack.</div>}
+        {(listed || []).map(c => { const p = disc ? joinProgress(disc, c) : {registered: false};
+          return <div key={c} style={{display: "flex", gap: 8, alignItems: "center", margin: "4px 0"}}>
+            <Icon n={p.registered ? "check" : "clock"} s={13} c={p.registered ? "var(--ok)" : "var(--dim)"} />
+            <span className="mono">{c}</span><span style={{color: p.registered ? "var(--ok)" : "var(--dim)"}}>{p.registered ? "available" : "waiting"}</span></div>; })}
+      </div></div>
+      <div style={{marginTop: 12}}><button className="btn" onClick={onClose}>Close</button></div>
+    </div>
+  );
+}
+
 // What Quick protect created, read back until the application can move: the
 // plan Ready, its paths Valid, the site mapping resolved, the application
 // bound and protected, a first replication, a Ready path.
@@ -2666,6 +2722,7 @@ function DrHubHome({nav}) {
   const apps = useResource("drhub.apps", () => drhub.apps(), 6000);
   const runs = useResource("drhub.runs", () => Promise.all([drhub.actions(), drhub.tests()]), 6000);
   const cfg = useResource("drhub.cfg", () => drhub.config().catch(() => null), 15000);
+  const disc = useResource("drhub.discovery", () => drhub.discovery(), 30000);
   const acc = useAccess();
   const ps = plans.data || [], dp = paths.data || [], as = apps.data || [];
   const [actions, tests] = runs.data || [[], []];
@@ -2696,6 +2753,9 @@ function DrHubHome({nav}) {
         </div></div>
       {err && <div className="banner"><Icon n="alert" s={15} /><span><b>Cannot read the DR hub.</b> {err.message}{err.status === 404 ? " — the dr.simplyblock.io CRDs are not installed on this cluster." : err.status === 403 ? " — the console's identity lacks list on dr.simplyblock.io; bind dr-viewer or a wider role." : ""}</span></div>}
       {c && c.counts.agents > 0 && c.counts.agentsAvailable < c.counts.agents && <div className="banner"><Icon n="alert" s={15} /><span><b>{c.counts.agents - c.counts.agentsAvailable} site{c.counts.agents - c.counts.agentsAvailable === 1 ? "" : "s"} without dr-agent.</b> {c.agents.filter(a => !a.available).map(a => a.cluster).join(", ")} — hooks, probes, tests and zone moves cannot run there.</span></div>}
+      {(() => { const todo = disc.data ? rejoinCandidates(disc.data, ps) : []; return todo.length > 0 && <div className="banner"><Icon n="alert" s={15} />
+        <span><b>{todo.length} cluster{todo.length === 1 ? "" : "s"} of the plans not available on this stack:</b> {todo.map(x => x.cluster).join(", ")}. After a takeover, they re-join it by hand.</span>
+        <button className="btn" style={{marginLeft: "auto"}} onClick={() => nav.rejoin()}>Re-join clusters</button></div>; })()}
       {c && c.recoveryMode && <div className="banner" style={{color: "var(--warn)", borderColor: "color-mix(in srgb,var(--warn) 35%,transparent)", background: "color-mix(in srgb,var(--warn) 8%,var(--panel))"}}><Icon n="alert" s={15} /><span><b>Recovery mode.</b> The hub's controllers are held while the DR state is restored.</span></div>}
       {!!failed.length && <div className="banner"><Icon n="alert" s={15} /><span><b>{failed.length} action{failed.length === 1 ? "" : "s"} failed in the last 7 days:</b> {failed.slice(0, 4).map(a => <Ref key={a.id} label={a.name} onClick={() => nav.detail(a)} />)}</span></div>}
       <div className="stats">
@@ -2761,7 +2821,7 @@ function DrHubHome({nav}) {
 
 // shared with discover.jsx (AI-assisted discovery)
 Object.assign(window, {DrTable: Table, DrMono: Mono, DrCheckTable: CheckTable, DrConditions: Conditions, VerdictBadge});
-Object.assign(window, {QuickProtectPage, ConnectClusterPage, connectClusterDialog, qpPlan, qpStorage, qpRunsVMs, qpPathActions, DrHubHome, DRConfigView, PPlanTile, DRPathTile, PAppTile, RPlanTile, RActionTile, TBubbleTile, TSchedTile, RestoreTile, SiteProfileTile, DHCPServerTile, SiteDeployTile, SiteDeployDetail, deploySiteDialog,
+Object.assign(window, {QuickProtectPage, ConnectClusterPage, connectClusterDialog, RejoinPage, rejoinDialog, qpPlan, qpStorage, qpRunsVMs, qpPathActions, DrHubHome, DRConfigView, PPlanTile, DRPathTile, PAppTile, RPlanTile, RActionTile, TBubbleTile, TSchedTile, RestoreTile, SiteProfileTile, DHCPServerTile, SiteDeployTile, SiteDeployDetail, deploySiteDialog,
   PPlanDetail, DRPathDetail, PAppDetail, RPlanDetail, RActionDetail, TBubbleDetail, TSchedDetail, RestoreDetail, SiteProfileDetail, DHCPServerDetail, MappingPanel,
   runActionDialog, runTestDialog, restoreDialog, newPPlanDialog: newPlanDialog, newPathDialog, proposePathsDialog, protectAppDialogDR, quickSetupDialog, quickAppDialog, ProtectProgress, newRPlanDialog, editRPlanDialog, editTiersDialog, editPlanS3Dialog, newScheduleDialog, newDHCPServerDialog, ACTION_KIND_META, KIND_LABEL_DR,
   editPlanS3Dialog, editTiersDialog, editBindingsDialog, sitesSpec, sitesError, overrideError, missingServers});
