@@ -368,7 +368,7 @@ The bus is read from the directories the device's sysfs path passes through. The
   [`NVMeFabric`], [An NVMe multipath subsystem with a controller on `tcp`, `rdma`, or `fc`, or with no readable controller.], [Always refused (`FabricNamespace`). A remote volume, not a local disk.],
   [`Virtio`], [`virtio<n>`.], [Logical block device mode.],
   [`MMC`], [`mmc_host` or `mmc<n>`: SD or eMMC card.], [Logical block device mode.],
-  [`USB`], [`usb<n>`.], [Logical block device mode. Usually also `Removable`.],
+  [`USB`], [`usb<n>`.], [Always refused (`USB`), and a USB stick also as `Removable`.],
   [`SATA`], [`ata<n>`.], [Logical block device mode.],
   [`SAS`], [`end_device-`, `sas_`, or `expander-`.], [Logical block device mode.],
   [`iSCSI`], [`session<n>`.], [Logical block device mode, and only when named in `blockAllowList`.],
