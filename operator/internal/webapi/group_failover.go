@@ -50,12 +50,42 @@ type latestGenerationResponse struct {
 // per member. The control plane refuses (400) when no generation is complete for
 // every member or when members straddle generations, which is what makes the
 // recovered set crash-consistent; found is false only when there is no
-// generation yet (nothing has replicated).
+// generation yet (nothing has replicated). It also refuses a policy that spans
+// more than one group, which is why a drill uses LatestGroupReplicatedGeneration.
 func (c *Client) LatestReplicatedGeneration(
 	ctx context.Context,
 	clusterUUID, policyID string,
 ) (groupSeq int, members []ReplicatedGroupSnapshot, found bool, err error) {
 	endpoint := fmt.Sprintf("/api/v2/clusters/%s/replication/policies/%s/latest-generation", clusterUUID, policyID)
+	return c.latestGeneration(ctx, endpoint)
+}
+
+// LatestGroupReplicatedGeneration resolves one group's latest group-consistent
+// generation on the target. Every protected application on a site shares the
+// site's policy, so with two protected applications the policy spans two groups
+// and the policy read refuses them as a mixed-group fail-over; the group read
+// resolves only this group's members. A control plane without the group
+// endpoint answers 404 for it (the group itself was just read by name), and the
+// policy read is used instead, which is right while the policy has one group.
+func (c *Client) LatestGroupReplicatedGeneration(
+	ctx context.Context,
+	clusterUUID, groupUUID, policyID string,
+) (groupSeq int, members []ReplicatedGroupSnapshot, found bool, err error) {
+	endpoint := fmt.Sprintf("/api/v2/clusters/%s/consistency-groups/%s/replication/latest-generation",
+		clusterUUID, groupUUID)
+	groupSeq, members, found, err = c.latestGeneration(ctx, endpoint)
+	if err != nil || found {
+		return groupSeq, members, found, err
+	}
+	return c.LatestReplicatedGeneration(ctx, clusterUUID, policyID)
+}
+
+// latestGeneration reads one latest-generation endpoint. A 404 is "no
+// generation", reported as found=false with no error.
+func (c *Client) latestGeneration(
+	ctx context.Context,
+	endpoint string,
+) (groupSeq int, members []ReplicatedGroupSnapshot, found bool, err error) {
 	body, statusCode, doErr := c.Do(ctx, http.MethodGet, endpoint, nil)
 	if statusCode == http.StatusNotFound {
 		return 0, nil, false, nil
