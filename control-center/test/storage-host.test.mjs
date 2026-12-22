@@ -35,6 +35,8 @@ const statuses = {
     {name: "local-path", driver: "rancher.io/local-path"}]}},
   "guest-3": {cluster: "guest-3", storageHost: {clusterID: "u-gone"}},
   "guest-4": {cluster: "guest-4"},
+  // a cluster that runs KubeVirt VMs
+  "kv-1": {cluster: "kv-1", virtualMachines: [{namespace: "erp", name: "erp-db", running: true, networks: []}]},
 };
 
 const hostOf = cluster => page.evaluate(([statuses, cluster]) => {
@@ -139,6 +141,17 @@ test("Quick protect's storage line places both clusters", async () => {
 test("Quick protect is blocked by a cluster whose storage host cannot be found", async () => {
   const r = await quick("qpStorage", "guest-3", "jeddah-host");
   assert.match(r.blocking, /u-gone/);
+});
+
+test("Quick protect's paths between clusters without VMs can test without an isolated network", async () => {
+  assert.deepEqual(await quick("qpPathActions", ["guest-1", "guest-2"], ""), ["Failover", "Relocate", "Test"]);
+});
+
+test("Quick protect's paths test only with a test network when either cluster runs VMs", async () => {
+  // the way back from a target that has no VMs yet still moves the source's VMs
+  assert.deepEqual(await quick("qpPathActions", ["guest-1", "kv-1"], ""), ["Failover", "Relocate"]);
+  assert.deepEqual(await quick("qpPathActions", ["kv-1", "guest-1"], ""), ["Failover", "Relocate"]);
+  assert.deepEqual(await quick("qpPathActions", ["kv-1", "guest-1"], "dr-test/isolated"), ["Failover", "Relocate", "Test"]);
 });
 
 test("a cluster the hub does not know says so", async () => {
