@@ -30,8 +30,6 @@ const feedAlert = "SimplyblockControlPlaneAlert"
 
 const feedNotEvaluatedAlert = "SimplyblockControlPlaneAlertsNotEvaluated"
 
-const feedTruncatedAlert = "SimplyblockControlPlaneAlertEventsTruncated"
-
 func TestTheFeedIsOneAlertThatKeepsEachAlertsSeverity(t *testing.T) {
 	rule, ok := stateAlerts(t)[feedAlert]
 	if !ok {
@@ -85,63 +83,12 @@ func TestAFeedThatCannotBeEvaluatedIsAnAlert(t *testing.T) {
 	}
 }
 
-// Nothing mutes either: each is the one sign that the feed's silence is not
-// health.
-func TestNothingMutesTheAlertsOnTheFeedItself(t *testing.T) {
-	for _, alert := range []string{feedNotEvaluatedAlert, feedTruncatedAlert} {
-		for _, in := range inhibitions {
-			if slices.Contains(in.targets, alert) {
-				t.Errorf("%v mutes %s", in.sources, alert)
-			}
+// Nothing mutes it: it is the one sign that the feed's silence is not health.
+func TestNothingMutesAFeedThatCannotBeEvaluated(t *testing.T) {
+	for _, in := range inhibitions {
+		if slices.Contains(in.targets, feedNotEvaluatedAlert) {
+			t.Errorf("%v mutes %s", in.sources, feedNotEvaluatedAlert)
 		}
-	}
-}
-
-// The control plane works its alerts out from the newest events of the last
-// hour, up to a ceiling (simplyblock/sbcli#1933). A cluster that logs more
-// than that is in an event storm, and an alert that comes from an older event
-// of the hour (an unrecoverable I/O error, a journal error) may be missing.
-// The feed is not blind then, as when it cannot be evaluated: it is short.
-func TestAFeedWorkedOutFromACutEventWindowIsAnAlert(t *testing.T) {
-	rule, ok := stateAlerts(t)[feedTruncatedAlert]
-	if !ok {
-		t.Fatalf("no alert %s", feedTruncatedAlert)
-	}
-	expr, _ := rule["expr"].(string)
-	if !strings.Contains(expr, "simplyblock_alert_events_truncated") {
-		t.Errorf("the alert does not read the gauge: %q", expr)
-	}
-	if !slices.Contains(controlPlaneMetrics, "simplyblock_alert_events_truncated") {
-		t.Error("simplyblock_alert_events_truncated is not listed as a metric of the management API")
-	}
-	if labels, _ := rule["labels"].(map[string]any); labels["severity"] != severityWarning {
-		t.Errorf("severity %v, want warning", labels["severity"])
-	}
-	// A burst that passes within a scrape or two is not a storm.
-	if f, _ := rule["for"].(string); f == "" || f == "0m" {
-		t.Errorf("for %q: one busy scrape would alert", f)
-	}
-	annotations, _ := rule["annotations"].(map[string]any)
-	description, _ := annotations["description"].(string)
-	// It says what may be missing and that the log itself is the thing to look at.
-	for _, want := range []string{feedAlertName, "event"} {
-		if !strings.Contains(description, want) {
-			t.Errorf("the description does not mention %q: %q", want, description)
-		}
-	}
-}
-
-// The two say different things, and a cluster is in one state or the other:
-// one that could not be evaluated reports no cut window.
-func TestACutWindowAndAFailedEvaluationAreTwoAlerts(t *testing.T) {
-	alerts := stateAlerts(t)
-	a, _ := alerts[feedNotEvaluatedAlert]["expr"].(string)
-	b, _ := alerts[feedTruncatedAlert]["expr"].(string)
-	if a == "" || b == "" || a == b {
-		t.Errorf("not two alerts on two gauges: %q and %q", a, b)
-	}
-	if strings.Contains(a, "truncated") || strings.Contains(b, "evaluation_failed") {
-		t.Errorf("the alerts read each other's gauge: %q and %q", a, b)
 	}
 }
 
@@ -260,7 +207,7 @@ func TestTheRunbookListsTheFeedAlertAndItsKinds(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, alert := range []string{feedAlert, feedNotEvaluatedAlert, feedTruncatedAlert} {
+	for _, alert := range []string{feedAlert, feedNotEvaluatedAlert} {
 		if !strings.Contains(string(raw), "`"+alert+"`") {
 			t.Errorf("state-alerts.md does not list %s", alert)
 		}
@@ -302,12 +249,6 @@ tests:
     values: '1x40'
   - series: 'simplyblock_alert_evaluation_failed{cluster="c-1",cluster_name="prod"}'
     values: '0x40'
-  # A cluster in an event storm: its window is cut for as long as it lasts.
-  - series: 'simplyblock_alert_events_truncated{cluster="c-3",cluster_name="lab"}'
-    values: '1x10'
-  # One busy scrape is not a storm.
-  - series: 'simplyblock_alert_events_truncated{cluster="c-1",cluster_name="prod"}'
-    values: '0 1 0x8'
   # One that resolved: its series ended.
   - series: 'simplyblock_alert_firing{cluster="c-1",cluster_name="prod",alert="node_restart_refused:n-2",kind="node_restart_refused",severity="critical",snode="n-2",device=""}'
     values: '1 1 stale'
@@ -433,13 +374,6 @@ tests:
       exp_annotations:
         summary: The control plane cannot evaluate the alerts of cluster edge
         description: "NOTEVALUATED"
-  - eval_time: 9m
-    alertname: SimplyblockControlPlaneAlertEventsTruncated
-    exp_alerts:
-    - exp_labels: {cluster: c-3, cluster_name: lab, severity: warning}
-      exp_annotations:
-        summary: The alerts of cluster lab are worked out from part of its events
-        description: "TRUNCATED"
   # A single failed evaluation is not one.
   - eval_time: 2m
     alertname: SimplyblockControlPlaneAlertsNotEvaluated
@@ -470,8 +404,6 @@ func TestPromtoolEvaluatesTheFeedRuleAsMeant(t *testing.T) {
 	test := strings.ReplaceAll(promtoolFeedTest, "TAIL", tail)
 	notEvaluated, _ := stateAlerts(t)[feedNotEvaluatedAlert]["annotations"].(map[string]any)["description"].(string)
 	test = strings.ReplaceAll(test, "NOTEVALUATED", strings.ReplaceAll(notEvaluated, "{{ $labels.cluster_name }}", "edge"))
-	truncated, _ := stateAlerts(t)[feedTruncatedAlert]["annotations"].(map[string]any)["description"].(string)
-	test = strings.ReplaceAll(test, "TRUNCATED", strings.ReplaceAll(truncated, "{{ $labels.cluster_name }}", "lab"))
 	for placeholder, own := range map[string]struct {
 		alert  string
 		labels map[string]string
