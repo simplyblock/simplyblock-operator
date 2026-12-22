@@ -369,19 +369,85 @@ rules:
   - rbac.authorization.k8s.io
   resources:
   - clusterrolebindings
-  - clusterroles
   - rolebindings
-  - roles
   verbs:
-  - bind
   - create
   - delete
-  - escalate
   - get
   - list
   - patch
   - update
   - watch
+- apiGroups:
+  - rbac.authorization.k8s.io
+  resourceNames:
+  - simplyblock-csi-attacher-role
+  - simplyblock-csi-controller-role
+  - simplyblock-csi-health-monitor-role
+  - simplyblock-csi-node-role
+  - simplyblock-csi-provisioner-role
+  - simplyblock-csi-resizer-role
+  - simplyblock-csi-snapshot-metadata-role
+  - simplyblock-fdb-manager-clusterrole
+  - simplyblock-fdb-manager-role
+  - simplyblock-prometheus-metrics-reader
+  - simplyblock-role
+  - simplyblock-service-reader
+  - simplyblock-storage-node-role
+  resources:
+  - clusterroles
+  verbs:
+  - delete
+- apiGroups:
+  - rbac.authorization.k8s.io
+  resourceNames:
+  - simplyblock-operator-control-plane
+  - simplyblock-operator-control-plane-pod-teardown
+  - simplyblock-operator-csi-addons
+  - simplyblock-operator-csi-attacher
+  - simplyblock-operator-csi-controller
+  - simplyblock-operator-csi-health-monitor
+  - simplyblock-operator-csi-leader-election
+  - simplyblock-operator-csi-node
+  - simplyblock-operator-csi-provisioner
+  - simplyblock-operator-csi-resizer
+  - simplyblock-operator-csi-snapshot-metadata
+  - simplyblock-operator-fdb-cluster-pods
+  - simplyblock-operator-fdb-manager
+  - simplyblock-operator-fdb-manager-nodes
+  - simplyblock-operator-node-probe
+  - simplyblock-operator-objectstore-gateway
+  - simplyblock-operator-prometheus
+  - simplyblock-operator-prometheus-metrics-reader
+  - simplyblock-operator-service-reader
+  - simplyblock-operator-storage-node
+  - system:auth-delegator
+  - system:openshift:scc:hostnetwork-v2
+  resources:
+  - clusterroles
+  verbs:
+  - bind
+- apiGroups:
+  - rbac.authorization.k8s.io
+  resources:
+  - clusterroles
+  - roles
+  verbs:
+  - get
+  - list
+  - watch
+- apiGroups:
+  - rbac.authorization.k8s.io
+  resourceNames:
+  - simplyblock-csi-csi-addons-role
+  - simplyblock-csi-leader-election-role
+  - simplyblock-fdb-cluster-pods
+  - simplyblock-pod-teardown
+  - simplyblock-prometheus
+  resources:
+  - roles
+  verbs:
+  - delete
 - apiGroups:
   - replication.storage.openshift.io
   resources:

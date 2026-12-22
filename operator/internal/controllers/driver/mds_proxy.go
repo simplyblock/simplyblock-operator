@@ -36,6 +36,7 @@ import (
 	"github.com/simplyblock/atlas/ptr"
 	simplyblockv1alpha2 "github.com/simplyblock/simplyblock-operator/api/v1alpha2"
 	"github.com/simplyblock/simplyblock-operator/internal/utils"
+	"github.com/simplyblock/simplyblock-operator/internal/workloadrbac"
 )
 
 const (
@@ -59,7 +60,7 @@ const (
 	// hostNetworkSCCRole is the ClusterRole OpenShift ships to grant use of
 	// the hostnetwork-v2 SCC, from 4.11 on. Its presence is what says the
 	// cluster is OpenShift.
-	hostNetworkSCCRole = "system:openshift:scc:hostnetwork-v2"
+	hostNetworkSCCRole = workloadrbac.HostNetworkSCC
 )
 
 // mdsProxyAddress is the proxy's host:port as both containers spell it, with
@@ -177,7 +178,7 @@ func mdsProxySCCBinding(d *simplyblockv1alpha2.SimplyblockDriver) *rbacv1.RoleBi
 			Name:      n.mdsProxyServiceAccount,
 			Namespace: d.Namespace,
 		}},
-		RoleRef: rbacv1.RoleRef{APIGroup: rbacv1.GroupName, Kind: "ClusterRole", Name: hostNetworkSCCRole},
+		RoleRef: rbacv1.RoleRef{APIGroup: rbacv1.GroupName, Kind: clusterRoleKind, Name: hostNetworkSCCRole},
 	}
 }
 
@@ -334,6 +335,9 @@ func (r *SimplyblockDriverReconciler) applyOwned(
 	ctx context.Context, d *simplyblockv1alpha2.SimplyblockDriver, obj client.Object,
 ) error {
 	kind := fmt.Sprintf("%T %s", obj, obj.GetName())
+	if err := workloadrbac.DeleteStaleBinding(ctx, r.Client, obj); err != nil {
+		return err
+	}
 	if err := setOwnership(d, obj, r.Scheme); err != nil {
 		return fmt.Errorf("set ownership on %s: %w", kind, err)
 	}

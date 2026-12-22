@@ -10,6 +10,8 @@ import (
 
 	"github.com/simplyblock/atlas/ptr"
 	simplyblockv1alpha2 "github.com/simplyblock/simplyblock-operator/api/v1alpha2"
+	"github.com/simplyblock/simplyblock-operator/internal/workloadrbac"
+	"github.com/simplyblock/simplyblock-operator/internal/workloadrbac/workloadrbactest"
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
 	rbacv1 "k8s.io/api/rbac/v1"
@@ -54,10 +56,12 @@ func allows(role *rbacv1.ClusterRole, group, kind, verb string) bool {
 
 // The OpenShift CPU topology job deletes the master KubeletConfig a previous
 // simplyblock cluster left behind. Without delete in the storage node role that
-// call is Forbidden, `set -e` fails the job, and the node is never added.
+// call is Forbidden, `set -e` fails the job, and the node is never added. The
+// shipped role carries the rule on every cluster; off OpenShift the group does
+// not exist and it grants nothing.
 func TestStorageNodeRoleMayDeleteAKubeletConfigOnOpenShift(t *testing.T) {
 	const group = "machineconfiguration.openshift.io"
-	role := BuildStorageNodeSetClusterRole(true)
+	role := workloadrbactest.ShippedRole(t, workloadrbac.StorageNode)
 
 	if !allows(role, group, "kubeletconfigs", "delete") {
 		t.Fatalf("the storage node role cannot delete kubeletconfigs: %#v", role.Rules)
@@ -66,9 +70,6 @@ func TestStorageNodeRoleMayDeleteAKubeletConfigOnOpenShift(t *testing.T) {
 		if allows(role, group, kind, "delete") {
 			t.Errorf("the storage node role may delete %s, which no job does", kind)
 		}
-	}
-	if allows(BuildStorageNodeSetClusterRole(false), group, "kubeletconfigs", "delete") {
-		t.Errorf("the storage node role grants kubeletconfigs outside OpenShift")
 	}
 }
 
@@ -361,7 +362,7 @@ func TestUnstatedTalosIsNotTalos(t *testing.T) {
 // role did not carry (seen as HTTP 403 in the agent log on the first Talos run).
 func TestStorageNodeRoleLetsTheAgentReadJobLogsAndCheckSecrets(t *testing.T) {
 	granted := map[string][]string{}
-	for _, rule := range BuildStorageNodeSetClusterRole(false).Rules {
+	for _, rule := range workloadrbactest.ShippedRole(t, workloadrbac.StorageNode).Rules {
 		for _, group := range rule.APIGroups {
 			for _, res := range rule.Resources {
 				granted[group+"/"+res] = append(granted[group+"/"+res], rule.Verbs...)
@@ -521,7 +522,7 @@ func TestTheStorageNodeAgentHealthChecksPresentACertificateUnderMutualTLS(t *tes
 // under /var/log/pods. The agent only reads them.
 func TestTheStorageNodeAgentCanRecordWhatAnSPDKPodLeftBehind(t *testing.T) {
 	granted := map[string][]string{}
-	for _, rule := range BuildStorageNodeSetClusterRole(false).Rules {
+	for _, rule := range workloadrbactest.ShippedRole(t, workloadrbac.StorageNode).Rules {
 		for _, group := range rule.APIGroups {
 			for _, res := range rule.Resources {
 				granted[group+"/"+res] = append(granted[group+"/"+res], rule.Verbs...)

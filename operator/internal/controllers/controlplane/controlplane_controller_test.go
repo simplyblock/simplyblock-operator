@@ -26,6 +26,7 @@ import (
 
 	"github.com/simplyblock/atlas/ptr"
 	simplyblockv1alpha2 "github.com/simplyblock/simplyblock-operator/api/v1alpha2"
+	"github.com/simplyblock/simplyblock-operator/internal/workloadrbac"
 )
 
 // A ControlPlane is one per Kubernetes cluster, not one per namespace. Two of
@@ -366,10 +367,10 @@ func TestDeletionReleasesOnceTheClustersAreGone(t *testing.T) {
 	cp.DeletionTimestamp = &now
 
 	// A cluster-scoped object this controller marked, and one it did not.
-	ours := fdbManagerClusterRoleObject()
-	ours.Labels = map[string]string{managedByLabel: managedByValue}
-	theirs := serviceReaderClusterRole()
-	theirs.Labels = map[string]string{managedByLabel: "somebody-else"}
+	ours := legacyClusterRole(workloadrbac.FDBManagerNodes)
+	ours.SetLabels(map[string]string{managedByLabel: managedByValue})
+	theirs := legacyClusterRole(workloadrbac.ServiceReader)
+	theirs.SetLabels(map[string]string{managedByLabel: "somebody-else"})
 
 	c := newClient(t, cp, ours, theirs)
 	r := &ControlPlaneReconciler{Client: c, Scheme: testScheme(t)}

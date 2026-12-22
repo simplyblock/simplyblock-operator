@@ -20,6 +20,9 @@ import (
 	"k8s.io/apimachinery/pkg/util/intstr"
 
 	"github.com/simplyblock/atlas/ptr"
+
+	"github.com/simplyblock/simplyblock-operator/internal/workloadrbac"
+	"github.com/simplyblock/simplyblock-operator/internal/workloadrbac/workloadrbactest"
 )
 
 // podNamespaceRef is the downward-API expansion every electing container's
@@ -151,10 +154,7 @@ func TestTheLeaderElectionRoleCoversLeasesOnly(t *testing.T) {
 	d := testDriver("simplyblock")
 	n := names(d)
 
-	role := leaderElectionRole(d)
-	if role.Namespace != d.Namespace {
-		t.Errorf("role namespace = %q, want %q", role.Namespace, d.Namespace)
-	}
+	role := workloadrbactest.ShippedRole(t, workloadrbac.CSILeaderElection)
 	want := []rbacv1.PolicyRule{{
 		APIGroups: []string{"coordination.k8s.io"},
 		Resources: []string{"leases"},
@@ -168,8 +168,9 @@ func TestTheLeaderElectionRoleCoversLeasesOnly(t *testing.T) {
 	}
 
 	binding := leaderElectionRoleBinding(d)
-	if binding.Namespace != d.Namespace || binding.RoleRef.Kind != "Role" || binding.RoleRef.Name != role.Name {
-		t.Errorf("binding = %s/%s -> %+v, want Role %s", binding.Namespace, binding.Name, binding.RoleRef, role.Name)
+	if binding.Namespace != d.Namespace || binding.RoleRef.Kind != clusterRoleKind || binding.RoleRef.Name != role.Name {
+		t.Errorf("binding = %s/%s -> %+v, want ClusterRole %s in %s",
+			binding.Namespace, binding.Name, binding.RoleRef, role.Name, d.Namespace)
 	}
 	if len(binding.Subjects) != 1 || binding.Subjects[0].Name != n.controllerServiceAccount {
 		t.Errorf("subjects = %+v, want the controller account", binding.Subjects)
@@ -181,20 +182,18 @@ func TestTheObjectSetCarriesTheHAObjects(t *testing.T) {
 	r := &SimplyblockDriverReconciler{Scheme: reconcilerScheme(t), Snapshots: servingCluster}
 	n := names(d)
 
-	var statefulSet, budget, role, binding bool
+	var statefulSet, budget, binding bool
 	for _, obj := range desiredSet(t, r, d) {
 		switch o := obj.(type) {
 		case *appsv1.StatefulSet:
 			statefulSet = o.Name == n.controllerStatefulSet
 		case *policyv1.PodDisruptionBudget:
 			budget = o.Name == n.controllerStatefulSet
-		case *rbacv1.Role:
-			role = role || o.Name == n.leaderElectionRole
 		case *rbacv1.RoleBinding:
 			binding = binding || o.Name == n.roleBinding(leaderElectionComponent)
 		}
 	}
-	if !statefulSet || !budget || !role || !binding {
-		t.Errorf("statefulSet=%t budget=%t role=%t binding=%t, want all true", statefulSet, budget, role, binding)
+	if !statefulSet || !budget || !binding {
+		t.Errorf("statefulSet=%t budget=%t binding=%t, want all true", statefulSet, budget, binding)
 	}
 }

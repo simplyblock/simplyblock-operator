@@ -33,6 +33,7 @@ import (
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
 	discoveryv1 "k8s.io/api/discovery/v1"
+	rbacv1 "k8s.io/api/rbac/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
@@ -53,6 +54,7 @@ import (
 	simplyblockv1alpha2 "github.com/simplyblock/simplyblock-operator/api/v1alpha2"
 	"github.com/simplyblock/simplyblock-operator/internal/controllers/controlplane"
 	"github.com/simplyblock/simplyblock-operator/internal/utils"
+	"github.com/simplyblock/simplyblock-operator/internal/workloadrbac"
 )
 
 // memberServicesPoll is how often a member looks again for its supercluster's
@@ -86,7 +88,6 @@ type StorageNodeWorkloadReconciler struct {
 // +kubebuilder:rbac:groups=apps,resources=daemonsets,verbs=create;update;patch;delete,namespace=system
 // +kubebuilder:rbac:groups="",resources=services;serviceaccounts;configmaps,verbs=get;list;watch;create;update;patch;delete
 // +kubebuilder:rbac:groups=discovery.k8s.io,resources=endpointslices,verbs=get;list;watch;create;update;patch;delete
-// +kubebuilder:rbac:groups=rbac.authorization.k8s.io,resources=clusterroles;clusterrolebindings,verbs=get;list;watch;create;update;patch
 // +kubebuilder:rbac:groups=cert-manager.io,resources=certificates,verbs=get;list;watch;create;update;patch;delete
 
 // SetupWithManager registers the controller.
@@ -778,12 +779,9 @@ func (r *StorageNodeWorkloadReconciler) agentAddress(
 	return "", nil
 }
 
-// reconcileRBAC applies the ServiceAccount the storage-node pods run as and the
-// cluster role they need.
-//
-// The role and its binding are cluster-scoped, so they carry a managed-by label
-// rather than an owner reference: a cluster-scoped object cannot be owned by a
-// namespaced one, and Kubernetes garbage-collects one that tries.
+// reconcileRBAC applies the ServiceAccount the storage-node pods run as and its
+// binding to the role the install ships for it (#183), then deletes the role an
+// earlier operator wrote in its place.
 func (r *StorageNodeWorkloadReconciler) reconcileRBAC(
 	ctx context.Context, cluster *simplyblockv1alpha2.StorageCluster,
 ) error {
@@ -791,12 +789,13 @@ func (r *StorageNodeWorkloadReconciler) reconcileRBAC(
 		return err
 	}
 
-	wl := cluster.Spec.StorageNodes
-	isOpenShift := wl != nil && wl.OpenShift != nil
-	if err := r.apply(ctx, utils.BuildStorageNodeSetClusterRole(isOpenShift)); err != nil {
+	if err := r.apply(ctx, utils.BuildStorageNodeSetClusterRoleBinding(cluster.Namespace)); err != nil {
 		return err
 	}
-	return r.apply(ctx, utils.BuildStorageNodeSetClusterRoleBinding(cluster.Namespace))
+	legacy := &rbacv1.ClusterRole{ObjectMeta: metav1.ObjectMeta{
+		Name: workloadrbac.LegacyClusterRoles[workloadrbac.StorageNode],
+	}}
+	return client.IgnoreNotFound(r.Delete(ctx, legacy))
 }
 
 // shareServiceAccount makes the cluster an owner of the ServiceAccount the
@@ -896,6 +895,9 @@ func (r *StorageNodeWorkloadReconciler) reconcileCertificates(
 // apply creates an object or updates it in place, which is what every object here
 // but the two with server-assigned fields needs.
 func (r *StorageNodeWorkloadReconciler) apply(ctx context.Context, desired client.Object) error {
+	if err := workloadrbac.DeleteStaleBinding(ctx, r.Client, desired); err != nil {
+		return err
+	}
 	existing := desired.DeepCopyObject().(client.Object)
 	err := r.Get(ctx, client.ObjectKeyFromObject(desired), existing)
 	if apierrors.IsNotFound(err) {

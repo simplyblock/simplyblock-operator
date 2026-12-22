@@ -44,6 +44,7 @@ import (
 	simplyblockv1alpha2 "github.com/simplyblock/simplyblock-operator/api/v1alpha2"
 	"github.com/simplyblock/simplyblock-operator/internal/mdsstate"
 	"github.com/simplyblock/simplyblock-operator/internal/utils"
+	"github.com/simplyblock/simplyblock-operator/internal/workloadrbac"
 )
 
 const (
@@ -98,15 +99,7 @@ const (
 // +kubebuilder:rbac:groups=storage.simplyblock.io,resources=nfsexports,verbs=get;list;watch
 // +kubebuilder:rbac:groups="",resources=pods,verbs=get;list;watch
 // +kubebuilder:rbac:groups="",resources=serviceaccounts;configmaps,verbs=get;list;watch;create;update;patch;delete
-// +kubebuilder:rbac:groups=rbac.authorization.k8s.io,resources=clusterroles;clusterrolebindings,verbs=get;list;watch;create;update;patch;delete;escalate;bind
-// rbac-justified: rbac.go's csiAddonsRole/csiAddonsRoleBinding are a
-// namespaced Role, not a ClusterRole (CSIAddonsNode is namespaced) -- this
-// mirrors the ClusterRole marker above for the same reason: the manager
-// creates RBAC on behalf of the sidecars it deploys, and escalate/bind is
-// what Kubernetes' escalation prevention requires to do that, capped by the
-// manager's own role, which is why the resources this grants are named
-// individually below rather than left open-ended.
-// +kubebuilder:rbac:groups=rbac.authorization.k8s.io,resources=roles;rolebindings,verbs=get;list;watch;create;update;patch;delete;escalate;bind
+// The RBAC the driver binds is granted in internal/workloadrbac (#183).
 // +kubebuilder:rbac:groups=storage.k8s.io,resources=csidrivers,verbs=get;list;watch;create;update;patch;delete
 // +kubebuilder:rbac:groups=snapshot.storage.k8s.io,resources=volumesnapshotclasses,verbs=get;list;watch;create;update;patch;delete
 // rbac-justified: the csi-addons sidecar (rbac.go's csiAddonsRole) needs to
@@ -259,6 +252,9 @@ func (r *SimplyblockDriverReconciler) Reconcile(ctx context.Context, req ctrl.Re
 		return ctrl.Result{}, err
 	}
 	if err := r.reconcileSnapshotMetadata(ctx, effective); err != nil {
+		return ctrl.Result{}, err
+	}
+	if err := r.deleteLegacyRoles(ctx, effective); err != nil {
 		return ctrl.Result{}, err
 	}
 	logger.V(1).Info("applied the driver deployment", "driver", names(&d).csiDriver, "adopted", met)
@@ -508,15 +504,12 @@ func (r *SimplyblockDriverReconciler) desired(
 	for _, cm := range configMaps(d) {
 		objects = append(objects, cm)
 	}
-	for _, cr := range clusterRoles(d) {
-		objects = append(objects, cr)
-	}
 	for _, crb := range clusterRoleBindings(d) {
 		objects = append(objects, crb)
 	}
-	objects = append(objects, leaderElectionRole(d), leaderElectionRoleBinding(d))
+	objects = append(objects, leaderElectionRoleBinding(d))
 	if csiAddonsEnabled(d) {
-		objects = append(objects, csiAddonsRole(d), csiAddonsRoleBinding(d), csiAddonsAuthDelegatorBinding(d))
+		objects = append(objects, csiAddonsRoleBinding(d), csiAddonsAuthDelegatorBinding(d))
 	}
 	if snapshotMetadataEnabled(d) {
 		objects = append(objects, snapshotMetadataSet(d)...)
@@ -569,6 +562,9 @@ func (r *SimplyblockDriverReconciler) apply(
 		return false, err
 	}
 	for _, obj := range objects {
+		if err := workloadrbac.DeleteStaleBinding(ctx, r.Client, obj); err != nil {
+			return false, err
+		}
 		fromHelm, existed, err := r.inspectExisting(ctx, obj)
 		if err != nil {
 			return false, err
@@ -818,7 +814,23 @@ func (r *SimplyblockDriverReconciler) finalize(ctx context.Context, d *simplyblo
 	return r.Update(ctx, d)
 }
 
-// pruneCSIAddons removes the csi-addons Role and bindings once the sidecar is
+// deleteLegacyRoles deletes the roles earlier operators wrote for d, which no
+// binding names once apply has pointed every binding at a shipped role.
+func (r *SimplyblockDriverReconciler) deleteLegacyRoles(ctx context.Context, d *simplyblockv1alpha2.SimplyblockDriver) error {
+	for _, role := range legacyClusterRoles(d) {
+		if err := r.deleteMarked(ctx, role); err != nil {
+			return err
+		}
+	}
+	for _, name := range legacyRoleNames(d) {
+		if err := r.deleteOwned(ctx, d, &rbacv1.Role{}, name); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// pruneCSIAddons removes the csi-addons bindings once the sidecar is
 // turned off. desired stops applying them, but an apply never deletes, and left
 // behind they grant the controller's account permissions for a sidecar that no
 // longer runs. Only objects this deployment controls, or labeled as its own for
@@ -829,9 +841,6 @@ func (r *SimplyblockDriverReconciler) pruneCSIAddons(ctx context.Context, d *sim
 	}
 	n := names(d)
 	if err := r.deleteOwned(ctx, d, &rbacv1.RoleBinding{}, n.roleBinding(csiAddonsComponent)); err != nil {
-		return err
-	}
-	if err := r.deleteOwned(ctx, d, &rbacv1.Role{}, n.csiAddonsRole); err != nil {
 		return err
 	}
 	binding := &rbacv1.ClusterRoleBinding{}
@@ -899,10 +908,7 @@ func (r *SimplyblockDriverReconciler) pruneSnapshotClass(
 func (r *SimplyblockDriverReconciler) ownedClusterScoped(
 	d *simplyblockv1alpha2.SimplyblockDriver,
 ) []client.Object {
-	out := make([]client.Object, 0, 12)
-	for _, cr := range clusterRoles(d) {
-		out = append(out, cr)
-	}
+	out := legacyClusterRoles(d)
 	for _, crb := range clusterRoleBindings(d) {
 		out = append(out, crb)
 	}

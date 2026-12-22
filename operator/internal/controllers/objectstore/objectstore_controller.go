@@ -40,6 +40,7 @@ import (
 	"github.com/simplyblock/atlas/statemachine"
 	simplyblockv1alpha2 "github.com/simplyblock/simplyblock-operator/api/v1alpha2"
 	"github.com/simplyblock/simplyblock-operator/internal/utils"
+	"github.com/simplyblock/simplyblock-operator/internal/workloadrbac"
 )
 
 // osPhase is an alias so the graph below reads as a table. Named osPhase
@@ -122,7 +123,6 @@ type ObjectStoreReconciler struct {
 // +kubebuilder:rbac:groups=cert-manager.io,resources=certificates,verbs=get;list;watch;create;update
 // +kubebuilder:rbac:groups="",resources=serviceaccounts,verbs=get;list;watch;create;update;patch;delete
 // +kubebuilder:rbac:groups="",resources=secrets;configmaps,verbs=get;list;watch
-// +kubebuilder:rbac:groups=rbac.authorization.k8s.io,resources=roles;rolebindings,verbs=get;list;watch;create;update;patch;delete
 
 func (r *ObjectStoreReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Result, error) {
 	logger := log.FromContext(ctx).WithValues("objectstore", req.NamespacedName)
@@ -333,8 +333,8 @@ func (r *ObjectStoreReconciler) rolloutStuck(
 	return false, nil
 }
 
-// applyOwnedObjects creates or updates the gateway's ServiceAccount, Role,
-// and RoleBinding, the Deployment that runs as that ServiceAccount, the
+// applyOwnedObjects creates or updates the gateway's ServiceAccount and
+// RoleBinding, the Deployment that runs as that ServiceAccount, the
 // Service, the cert-manager Certificate that issues the Service's serving
 // certificate, and the Deployment's PodDisruptionBudget. The budget goes
 // last: it guards evictions and nothing the gateway serves with, so failing
@@ -347,7 +347,6 @@ func (r *ObjectStoreReconciler) applyOwnedObjects(
 		obj  client.Object
 	}{
 		{"the ServiceAccount", buildServiceAccount(store)},
-		{"the Role", buildRole(store)},
 		{"the RoleBinding", buildRoleBinding(store)},
 	} {
 		if err := r.apply(ctx, owned.obj, store); err != nil {
@@ -406,6 +405,9 @@ func (r *ObjectStoreReconciler) applyPodDisruptionBudget(
 func (r *ObjectStoreReconciler) apply(
 	ctx context.Context, desired client.Object, store *simplyblockv1alpha2.ObjectStore,
 ) error {
+	if err := workloadrbac.DeleteStaleBinding(ctx, r.Client, desired); err != nil {
+		return err
+	}
 	if err := controllerutil.SetControllerReference(store, desired, r.Scheme); err != nil {
 		return err
 	}
@@ -685,7 +687,6 @@ func (r *ObjectStoreReconciler) SetupWithManager(mgr ctrl.Manager) error {
 		Owns(&policyv1.PodDisruptionBudget{}).
 		Owns(&corev1.Service{}).
 		Owns(&corev1.ServiceAccount{}).
-		Owns(&rbacv1.Role{}).
 		Owns(&rbacv1.RoleBinding{}).
 		Watches(&simplyblockv1alpha2.S3Bucket{}, handler.EnqueueRequestsFromMapFunc(storeOfBucket)).
 		Watches(&corev1.Secret{}, handler.EnqueueRequestsFromMapFunc(r.storesReferencingEnvFrom)).

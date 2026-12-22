@@ -13,6 +13,7 @@ import (
 	"github.com/simplyblock/atlas/ptr"
 
 	simplyblockv1alpha2 "github.com/simplyblock/simplyblock-operator/api/v1alpha2"
+	"github.com/simplyblock/simplyblock-operator/internal/workloadrbac"
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
 	discoveryv1 "k8s.io/api/discovery/v1"
@@ -569,98 +570,6 @@ func talosMachineConfigEnv(mode simplyblockv1alpha2.TalosMachineConfigMode) stri
 	return "preprovisioned"
 }
 
-func BuildStorageNodeSetClusterRole(isOpenShift bool) *rbacv1.ClusterRole {
-	baseRules := []rbacv1.PolicyRule{
-		{
-			APIGroups: []string{""},
-			Resources: []string{"pods", "pods/exec"},
-			Verbs:     []string{"list", "get", "create", "delete", "watch"},
-		},
-		{
-			// The events about an SPDK pod (OOMKilling, Evicted, Killing), read
-			// by the pod's name into its termination record before the agent
-			// deletes it (sbcli termination_capture).
-			APIGroups: []string{""},
-			Resources: []string{"events"},
-			Verbs:     []string{"list"},
-		},
-		{
-			// The Service in front of an SPDK pod on the pod network: created
-			// with the pod, its ports set as the node's are allotted, deleted
-			// with the node.
-			APIGroups: []string{""},
-			Resources: []string{"services"},
-			Verbs:     []string{"get", "create", "update", "delete"},
-		},
-		{
-			// The agent copies a finished Job's pod log into its own log before
-			// it deletes the Job: on Talos the talosctl Job is the only record
-			// of what happened on the host side.
-			APIGroups: []string{""},
-			Resources: []string{"pods/log"},
-			Verbs:     []string{"get"},
-		},
-		{
-			// Read-only, for the pre-flight check that the Talos API
-			// credentials Secret exists before a Job is created to mount it;
-			// without it a missing Secret shows up as a Job pod stuck in
-			// ContainerCreating for the whole Job timeout.
-			APIGroups: []string{""},
-			Resources: []string{"secrets"},
-			Verbs:     []string{"get"},
-		},
-		{
-			// The kubelet's live configuration (nodes/<name>/proxy/configz), read
-			// before the Talos kubelet CPU-topology patch so that a node whose
-			// kubelet already runs with the settings is left alone: Talos
-			// restarts the kubelet on every machine-config change.
-			APIGroups: []string{""},
-			Resources: []string{"nodes/proxy"},
-			Verbs:     []string{"get"},
-		},
-		{
-			APIGroups: []string{"apps"},
-			Resources: []string{"deployments"},
-			Verbs:     []string{"create", "delete"},
-		},
-		{
-			APIGroups: []string{"batch"},
-			Resources: []string{"jobs"},
-			Verbs:     []string{"create", "delete", "get", "list", "watch"},
-		},
-		{
-			APIGroups: []string{""},
-			Resources: []string{"nodes"},
-			Verbs:     []string{"list", "get", "update", "patch", "watch"},
-		},
-	}
-
-	if isOpenShift {
-		baseRules = append(baseRules,
-			rbacv1.PolicyRule{
-				APIGroups: []string{"machineconfiguration.openshift.io"},
-				Resources: []string{"machineconfigs", "machineconfigpools", "kubeletconfigs"},
-				Verbs:     []string{"list", "get", "create", "update", "patch", "watch"},
-			},
-			rbacv1.PolicyRule{
-				APIGroups: []string{"machineconfiguration.openshift.io"},
-				Resources: []string{"kubeletconfigs"},
-				Verbs:     []string{"delete"},
-			})
-	}
-
-	return &rbacv1.ClusterRole{
-		TypeMeta: metav1.TypeMeta{
-			Kind:       "ClusterRole",
-			APIVersion: "rbac.authorization.k8s.io/v1",
-		},
-		ObjectMeta: metav1.ObjectMeta{
-			Name: "simplyblock-storage-node-role",
-		},
-		Rules: baseRules,
-	}
-}
-
 // StorageNodeSetAPIAddress returns the per-pod headless-service DNS address that
 // the cluster control-plane uses to reach a storage-node-api pod backing the
 // given worker node, in the Service the cluster's workload names name.
@@ -825,6 +734,8 @@ func NodeHostnameLabel(nodeName string) string {
 	return label
 }
 
+// BuildStorageNodeSetClusterRoleBinding grants the storage-node agent the role
+// the install ships for it (config/rbac/workload_role.yaml, storage-node).
 func BuildStorageNodeSetClusterRoleBinding(namespace string) *rbacv1.ClusterRoleBinding {
 	return &rbacv1.ClusterRoleBinding{
 		TypeMeta: metav1.TypeMeta{
@@ -843,7 +754,7 @@ func BuildStorageNodeSetClusterRoleBinding(namespace string) *rbacv1.ClusterRole
 		},
 		RoleRef: rbacv1.RoleRef{
 			Kind:     "ClusterRole",
-			Name:     "simplyblock-storage-node-role",
+			Name:     workloadrbac.StorageNode,
 			APIGroup: "rbac.authorization.k8s.io",
 		},
 	}

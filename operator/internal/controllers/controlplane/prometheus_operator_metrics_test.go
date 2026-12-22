@@ -14,6 +14,8 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/simplyblock/simplyblock-operator/internal/workloadrbac"
+	"github.com/simplyblock/simplyblock-operator/internal/workloadrbac/workloadrbactest"
 	corev1 "k8s.io/api/core/v1"
 	rbacv1 "k8s.io/api/rbac/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
@@ -101,10 +103,13 @@ func TestTheOperatorMonitorPresentsThePrometheusToken(t *testing.T) {
 	}
 }
 
-// metricsReadersOf is every ServiceAccount the objects bind to a ClusterRole
-// that grants get on the /metrics path.
-func metricsReadersOf(objects []client.Object) []rbacv1.Subject {
+// metricsReadersOf is every ServiceAccount the objects bind to a ClusterRole,
+// shipped or among them, that grants get on the /metrics path.
+func metricsReadersOf(t *testing.T, objects []client.Object) []rbacv1.Subject {
 	grants := map[string]bool{}
+	for _, name := range workloadrbac.Shipped() {
+		objects = append(objects, workloadrbactest.ShippedRole(t, name))
+	}
 	for _, obj := range objects {
 		role, ok := obj.(*rbacv1.ClusterRole)
 		if !ok {
@@ -131,7 +136,7 @@ func metricsReadersOf(objects []client.Object) []rbacv1.Subject {
 // /metrics path, which only a ClusterRoleBinding can grant.
 func TestThePrometheusAccountMayReadTheOperatorMetrics(t *testing.T) {
 	want := rbacv1.Subject{Kind: "ServiceAccount", Name: prometheusServiceAccount, Namespace: testNamespace}
-	readers := metricsReadersOf(managementAPIObjects(localControlPlane()))
+	readers := metricsReadersOf(t, managementAPIObjects(localControlPlane()))
 	if !slices.Contains(readers, want) {
 		t.Errorf("no ClusterRoleBinding lets %s/%s get /metrics (readers: %v)", testNamespace, prometheusServiceAccount, readers)
 	}
@@ -140,7 +145,7 @@ func TestThePrometheusAccountMayReadTheOperatorMetrics(t *testing.T) {
 // The grant is cluster-scoped, so the garbage collector does not take it with
 // the ControlPlane and the finalizer has to.
 func TestTheMetricsGrantIsRemovedWithTheControlPlane(t *testing.T) {
-	readers := metricsReadersOf(managementAPIClusterScoped())
+	readers := metricsReadersOf(t, managementAPIClusterScoped())
 	if len(readers) == 0 {
 		t.Error("the finalizer leaves the Prometheus account's /metrics grant behind")
 	}

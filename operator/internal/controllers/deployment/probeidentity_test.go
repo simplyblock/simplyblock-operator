@@ -15,6 +15,9 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	rbacv1 "k8s.io/api/rbac/v1"
 	"sigs.k8s.io/controller-runtime/pkg/client"
+
+	"github.com/simplyblock/simplyblock-operator/internal/workloadrbac"
+	"github.com/simplyblock/simplyblock-operator/internal/workloadrbac/workloadrbactest"
 )
 
 // reachedProbing is a runner whose run has created its probe Jobs.
@@ -27,8 +30,9 @@ func reachedProbing(t *testing.T) *runner {
 	return r
 }
 
-// The probe's account, Role, and binding exist in the run's namespace under a
-// name derived from the run, and the Job runs as that account.
+// The probe's account and binding exist in the run's namespace under a name
+// derived from the run, and the Job runs as that account. The binding names
+// the shipped node-probe role, and no Role is written (#183).
 func TestAProbeRunCreatesItsOwnIdentity(t *testing.T) {
 	r := reachedProbing(t)
 	name := "sb-nodeprobe-" + opsName
@@ -38,21 +42,27 @@ func TestAProbeRunCreatesItsOwnIdentity(t *testing.T) {
 	if err := r.client.Get(context.Background(), key, &account); err != nil {
 		t.Fatalf("the probe's ServiceAccount was not created: %v", err)
 	}
-	var role rbacv1.Role
-	if err := r.client.Get(context.Background(), key, &role); err != nil {
-		t.Fatalf("the probe's Role was not created: %v", err)
-	}
 	var binding rbacv1.RoleBinding
 	if err := r.client.Get(context.Background(), key, &binding); err != nil {
 		t.Fatalf("the probe's RoleBinding was not created: %v", err)
 	}
+	var roles rbacv1.RoleList
+	if err := r.client.List(context.Background(), &roles); err != nil {
+		t.Fatalf("list Roles: %v", err)
+	}
+	objects := make([]client.Object, 0, 1+len(roles.Items))
+	objects = append(objects, &binding)
+	for i := range roles.Items {
+		objects = append(objects, &roles.Items[i])
+	}
+	workloadrbactest.AssertBindsOnlyShippedRoles(t, objects)
 
 	jobs := r.jobs()
 	if len(jobs) != 1 || jobs[0].Spec.Template.Spec.ServiceAccountName != name {
 		t.Errorf("the probe Job runs as %q, want %q", accountOf(jobs), name)
 	}
-	if binding.RoleRef.Name != name || len(binding.Subjects) != 1 || binding.Subjects[0].Name != name {
-		t.Errorf("the binding does not join the Role %q to the account: %+v", name, binding)
+	if binding.RoleRef.Name != workloadrbac.NodeProbe || len(binding.Subjects) != 1 || binding.Subjects[0].Name != name {
+		t.Errorf("the binding does not join the role %q to the account: %+v", workloadrbac.NodeProbe, binding)
 	}
 }
 
@@ -63,31 +73,25 @@ func accountOf(jobs []batchv1.Job) string {
 	return jobs[0].Spec.Template.Spec.ServiceAccountName
 }
 
-// The Role grants the two verbs on the one kind the report needs, and list on
-// the network attachments the report carries, and nothing else: a probe that
-// could delete reports could delete another worker's.
+// The shipped role grants the two verbs on the one kind the report needs, and
+// list on the network attachments the report carries, and nothing else: a probe
+// that could delete reports could delete another worker's.
 func TestTheProbeRoleGrantsOnlyWhatTheReportNeeds(t *testing.T) {
-	r := reachedProbing(t)
-
-	var role rbacv1.Role
-	key := client.ObjectKey{Namespace: opsNamespace, Name: "sb-nodeprobe-" + opsName}
-	if err := r.client.Get(context.Background(), key, &role); err != nil {
-		t.Fatalf("the probe's Role was not created: %v", err)
-	}
+	role := workloadrbactest.ShippedRole(t, workloadrbac.NodeProbe)
 	if len(role.Rules) != 2 {
-		t.Fatalf("the Role has %d rules, want exactly two", len(role.Rules))
+		t.Fatalf("the role has %d rules, want exactly two", len(role.Rules))
 	}
 	rule := role.Rules[0]
 	if len(rule.Resources) != 1 || rule.Resources[0] != "configmaps" ||
 		len(rule.Verbs) != 2 || rule.Verbs[0] != "create" || rule.Verbs[1] != "update" {
-		t.Errorf("the Role grants %v on %v, want create and update on configmaps",
+		t.Errorf("the role grants %v on %v, want create and update on configmaps",
 			rule.Verbs, rule.Resources)
 	}
 	rule = role.Rules[1]
 	if len(rule.APIGroups) != 1 || rule.APIGroups[0] != "k8s.cni.cncf.io" ||
 		len(rule.Resources) != 1 || rule.Resources[0] != "network-attachment-definitions" ||
 		len(rule.Verbs) != 1 || rule.Verbs[0] != "list" {
-		t.Errorf("the Role grants %v on %v/%v, want list on k8s.cni.cncf.io/network-attachment-definitions",
+		t.Errorf("the role grants %v on %v/%v, want list on k8s.cni.cncf.io/network-attachment-definitions",
 			rule.Verbs, rule.APIGroups, rule.Resources)
 	}
 }

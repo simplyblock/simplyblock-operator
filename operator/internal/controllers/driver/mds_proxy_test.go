@@ -243,7 +243,7 @@ func TestOnOpenShiftTheProxyMayUseTheHostNetworkSCC(t *testing.T) {
 	if err := c.Get(context.Background(), client.ObjectKey{Namespace: d.Namespace, Name: proxySCCBinding}, &rb); err != nil {
 		t.Fatalf("the proxy's SCC RoleBinding: %v", err)
 	}
-	if rb.RoleRef.Kind != "ClusterRole" || rb.RoleRef.Name != "system:openshift:scc:hostnetwork-v2" {
+	if rb.RoleRef.Kind != clusterRoleKind || rb.RoleRef.Name != "system:openshift:scc:hostnetwork-v2" {
 		t.Errorf("roleRef = %+v, want the hostnetwork-v2 SCC's ClusterRole", rb.RoleRef)
 	}
 	want := rbacv1.Subject{Kind: "ServiceAccount", Name: "simplyblock-csi-mds-proxy-sa", Namespace: d.Namespace}

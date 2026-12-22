@@ -25,6 +25,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	simplyblockv1alpha2 "github.com/simplyblock/simplyblock-operator/api/v1alpha2"
+	"github.com/simplyblock/simplyblock-operator/internal/workloadrbac/workloadrbactest"
 )
 
 func testObjectStoreFixture(name string) *simplyblockv1alpha2.ObjectStore {
@@ -107,8 +108,9 @@ func markCertificateReady(t *testing.T, cli client.Client, key client.ObjectKey,
 }
 
 // I-01: an ObjectStore created gets a Deployment, its PodDisruptionBudget, a
-// Service, a Certificate, and the gateway's ServiceAccount, Role, and
-// RoleBinding, each owned via ownerReferences.
+// Service, a Certificate, and the gateway's ServiceAccount and RoleBinding,
+// each owned via ownerReferences. The binding names the shipped gateway role
+// and no Role is written (#183).
 func TestObjectStoreCreatesItsOwnedObjects(t *testing.T) {
 	cli := apiServer(t)
 	ctx, cancel := context.WithCancel(context.Background())
@@ -133,7 +135,6 @@ func TestObjectStoreCreatesItsOwnedObjects(t *testing.T) {
 		{"PodDisruptionBudget", &policyv1.PodDisruptionBudget{}},
 		{"Service", &corev1.Service{}},
 		{"ServiceAccount", &corev1.ServiceAccount{}},
-		{"Role", &rbacv1.Role{}},
 		{"RoleBinding", &rbacv1.RoleBinding{}},
 	} {
 		if err := cli.Get(ctx, key, check.obj); err != nil {
@@ -144,6 +145,21 @@ func TestObjectStoreCreatesItsOwnedObjects(t *testing.T) {
 			t.Errorf("%s owner references = %+v, want exactly one naming ObjectStore/%s", check.name, owners, store.Name)
 		}
 	}
+
+	var roles rbacv1.RoleList
+	if err := cli.List(ctx, &roles, client.InNamespace(store.Namespace)); err != nil {
+		t.Fatalf("listing Roles: %v", err)
+	}
+	var binding rbacv1.RoleBinding
+	if err := cli.Get(ctx, key, &binding); err != nil {
+		t.Fatalf("reading the RoleBinding: %v", err)
+	}
+	objects := make([]client.Object, 0, 1+len(roles.Items))
+	objects = append(objects, &binding)
+	for i := range roles.Items {
+		objects = append(objects, &roles.Items[i])
+	}
+	workloadrbactest.AssertBindsOnlyShippedRoles(t, objects)
 
 	var cert unstructured.Unstructured
 	cert.SetGroupVersionKind(certificateGVK)

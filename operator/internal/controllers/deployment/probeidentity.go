@@ -6,11 +6,13 @@
 // The operator creates it with the run, in the run's namespace, and owns it from
 // the run. A chart-rendered account sat in one namespace chosen at install time,
 // and a run raised anywhere else started probe pods that had nothing to run as.
-// The Role grants two verbs on one kind because that is the whole of what a probe
-// does to the cluster: it writes one report ConfigMap, and a retried Job
-// replaces it. Reading the reports and cleaning them up is the operator's, and a
-// probe that could delete them could delete another worker's. Beside that it may
-// list the namespace's NetworkAttachmentDefinitions, which the report carries.
+// The account is bound in the run's namespace to the node-probe role the
+// install ships (#183). It grants two verbs on one kind because that is the
+// whole of what a probe does to the cluster: it writes one report ConfigMap, and
+// a retried Job replaces it. Reading the reports and cleaning them up is the
+// operator's, and a probe that could delete them could delete another worker's.
+// Beside that it may list the namespace's NetworkAttachmentDefinitions, which
+// the report carries.
 
 package deployment
 
@@ -27,25 +29,25 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	"github.com/simplyblock/simplyblock-operator/internal/nodeprobe"
+	"github.com/simplyblock/simplyblock-operator/internal/workloadrbac"
 )
 
-// probeIdentityPrefix names the three objects, which share one name.
+// probeIdentityPrefix names the account and its binding, which share one name.
 const (
 	probeIdentityPrefix = "sb-nodeprobe-"
 
 	// maxIdentityNameLength is what a ServiceAccount's name may be, which is the
-	// tightest of the three kinds' limits.
+	// tighter of the two kinds' limits.
 	maxIdentityNameLength = 253
 )
 
 // +kubebuilder:rbac:groups="",resources=serviceaccounts,verbs=get;list;watch;create
-// +kubebuilder:rbac:groups=rbac.authorization.k8s.io,resources=roles;rolebindings,verbs=get;list;watch;create
 // +kubebuilder:rbac:groups=k8s.cni.cncf.io,resources=network-attachment-definitions,verbs=list
-// rbac-justified: the probe Role grants configmaps create and update, which the manager already holds, and list on
-// network-attachment-definitions, which the manager holds by the marker above: Kubernetes refuses to create a Role
-// granting a verb its creator lacks. Listing the definitions reads CNI configurations and grants nothing on the host.
+// rbac-justified: the operator lists the namespace's NetworkAttachmentDefinitions
+// for a discovery run (operatorops_netattach.go). Listing them reads CNI
+// configurations and grants nothing on the host.
 
-// probeIdentityName is the one name the run's account, Role, and binding take. A
+// probeIdentityName is the one name the run's account and binding take. A
 // run name too long to prefix is shortened with a hash of itself, so two long
 // names still differ.
 func probeIdentityName(run string) string {
@@ -58,7 +60,7 @@ func probeIdentityName(run string) string {
 	return name[:maxIdentityNameLength-len(suffix)-1] + "-" + suffix
 }
 
-// ensureProbeIdentity creates the run's account, Role, and binding where they are
+// ensureProbeIdentity creates the run's account and binding where they are
 // absent and returns the account's name. An object that exists is left as it is,
 // which is what lets the probe step run again on every requeue.
 func (r *OperatorOpsReconciler) ensureProbeIdentity(
@@ -79,29 +81,12 @@ func (r *OperatorOpsReconciler) ensureProbeIdentity(
 
 	identity := []client.Object{
 		&corev1.ServiceAccount{ObjectMeta: meta()},
-		&rbacv1.Role{
-			ObjectMeta: meta(),
-			// One report per worker per run, created once and replaced if the Job
-			// retried its pod. No get, list, or delete.
-			Rules: []rbacv1.PolicyRule{{
-				APIGroups: []string{""},
-				Resources: []string{"configmaps"},
-				Verbs:     []string{"create", "update"},
-			}, {
-				// The report carries the namespace's definitions. A cluster
-				// without Multus serves no such kind, and the rule then grants
-				// nothing.
-				APIGroups: []string{"k8s.cni.cncf.io"},
-				Resources: []string{"network-attachment-definitions"},
-				Verbs:     []string{"list"},
-			}},
-		},
 		&rbacv1.RoleBinding{
 			ObjectMeta: meta(),
 			Subjects: []rbacv1.Subject{{
 				Kind: rbacv1.ServiceAccountKind, Name: name, Namespace: namespace,
 			}},
-			RoleRef: rbacv1.RoleRef{APIGroup: rbacv1.GroupName, Kind: "Role", Name: name},
+			RoleRef: rbacv1.RoleRef{APIGroup: rbacv1.GroupName, Kind: "ClusterRole", Name: workloadrbac.NodeProbe},
 		},
 	}
 	for _, obj := range identity {
