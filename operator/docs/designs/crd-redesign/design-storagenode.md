@@ -1685,17 +1685,21 @@ nothing reached the control plane from there, and an accepted transition runs th
 step's unwind. A `Remove` is abortable only in `Validating`, which has changed
 nothing, so its abort has no unwind (§8.3).
 
-**A step is abortable unless the operation still owes something nothing else
-will do.** That a call has been issued does not make a step unabortable: a step
-that only waits for the control plane to finish a call owes nothing, and an
-abort there ends the watching (§7.3). A step past which the operator still has
-work to do, such as a removal's own watch or the re-pointing after a promotion,
-refuses the abort with `AbortRefused`.
+**A step is abortable unless stopping there leaves work half-done.** That a call
+has been issued does not make a step unabortable. At a step that waits for the
+control plane to finish a call, the abort ends the watching, does what the
+operation owes on landing if the node has landed, and says what it leaves undone
+if it has not (§7.3). A step past which the operator still has work to do, such
+as a removal's own watch or the re-pointing after a promotion, refuses the abort
+with `AbortRefused`.
 
 **An operation aborted before it was admitted ends where it waits.** A `Pending`
 operation that has no step yet has issued nothing and holds nothing but its
 place in the queue, so `spec.abort` ends it `Aborted` without taking the node's
-lock, rather than after the operation ahead of it releases the lock.
+lock, rather than after the operation ahead of it releases the lock. The pass
+decides on the copy it read, so the terminal write is made only on an operation
+that still has no step, as the write that enters the first step is; one admitted
+meanwhile is aborted at its step on the next pass.
 
 ### 7.3 The four single-step actions
 
@@ -1766,28 +1770,53 @@ held on survives into the final status.
 
 **Every step of the four is abortable, and none of them refuses a delete.** Once
 the call is made, the control plane carries it out whether or not the operation
-is still there, and the operation owes nothing afterward: the waits only watch.
-An abort at `Departing` or `Awaiting` therefore stops the watching and not the
-action, ends the operation `Aborted`, releases the node's lock, and says that the
-control plane may still carry the action out. For a `Restart` with
-`newSsdPcie`, it also says that the added devices are not listed in the node's
-`spec.config.deviceNames`, because that listing is what `Awaiting` does once the
-node is back. Refusing the abort and the delete there, as the operator did until
-2026-12-22, protected no work and held the node's lock to the step's deadline,
-half an hour for `Awaiting`, with every operation queued on the node behind it.
+is still there. An abort or a delete at `Departing` or `Awaiting` stops the
+watching and not the action, and releases the node's lock. What the operation
+owes once the action lands is one thing: a `Restart` with `newSsdPcie` lists the
+added devices in the node's `spec.config.deviceNames`. So at `Awaiting` the node
+is read once first. A node that already reports what the action was for ends the
+operation `Succeeded`, devices listed, and a delete lists them before the
+finalizer lets the record go. Otherwise, the operation ends `Aborted`, or goes,
+with an `ActionLeftRunning` warning on the operation and the node: the control
+plane may still carry the action out, an operation queued on the node may meet
+it under way, and, for a `Restart` with `newSsdPcie`, the added devices are not
+listed and its next start does not configure them. An operation that outlives
+the deadline of either wait says the same. Refusing the abort and the delete
+there, as the operator did until 2026-12-22, protected no work and held the
+node's lock to the step's deadline, half an hour for `Awaiting`, with every
+operation queued on the node behind it.
 
-**A restart that leaves the node offline holds with `RestartNotLanded`.** The
-control plane leaves a restart it gave up on with the node `offline`, and a node
-stays `offline` while the control plane holds a restart it has not started.
-`Awaiting` reads `offline` a minute after it was entered, which is past the
-moment the control plane takes to mark a restart `in_restart`, as a restart that
-has not landed. It neither fails nor restarts the node. An explicit restart is
-carried by a restart task of the control plane's own, which tries a failed
-restart again with a backoff, so a failure would report a restart that can still
-land as one that did not, and a restart from the operator would be a second
-restarter beside the control plane's. The step says what it reads and that
-`spec.abort` or a delete stops the wait, and fails at its deadline with that
-message kept.
+**A `Restart` reads the control plane's answer to it.** The control plane runs a
+restart in the background, and from sbcli#1924 it records on the node an answer
+to every restart that stopped where nothing else carries it on, with the time
+(`last_restart_refusal`, `last_restart_refusal_at`). That covers a restart
+refused for good, a restart that cannot run yet, and a failed restart its own
+restart task does not redo, which includes every restart that asked for images
+or devices, as the operator's `Restart` does. An answer is this operation's when
+it is dated no earlier than 30 seconds before the operation started. The margin
+covers the skew between the control plane's clock and the operator's, and is far
+shorter than the time between two operations on one node. Both waits read it
+first. A refusal ends the operation with the control plane's reason. An answer
+that starts `not now: ` is the restart asked for again, once per claim lease,
+while no restart or shutdown of the node is under way, and the step holds with
+`ActionDeferred` and the answer until its deadline. No task carries such a
+restart on, so waiting alone does not bring the node back.
+
+**A restart that leaves the node offline with no answer holds with
+`RestartNotLanded`.** `Awaiting` reads `offline` a minute after it was entered,
+which is past the moment the control plane takes to mark a restart `in_restart`,
+as a restart that has not landed. With no answer recorded, the control plane
+left the restart to its own restart task; a control plane that records no
+answers cannot be told apart from one whose restart is still starting. The step
+neither fails nor restarts the node there. It says what it reads and that
+`spec.abort` or a delete stops the wait. At its deadline it fails with what it
+read, without what it told the reader to do while it waited.
+
+**A `Restart` that finds the node shutting down holds.** A node `in_shutdown` is
+`offline` once the shutdown ends, and a restart of an offline node needs no
+force. A `Restart` queued behind a `Shutdown` that was aborted while the control
+plane still carried it out meets the node there, and `Requesting` holds with
+`ActionDeferred` rather than failing on a node that is not offline.
 
 The endpoint column keeps the control plane's own lowercase paths, and the
 completion column the control plane's own status strings. A URL segment and a
@@ -2455,9 +2484,10 @@ what finishes the relocation (§9). The record is what carries the topology
 re-point that is still owed, so admission keeps it. A `Remove` past `Validating`
 is refused the same way: from `prepare-removal` on the control plane is taking
 the node out of the cluster, and the record is what watches the removal finish
-(§8.3). The waits of the four single-step actions are not refused: the operation
-owes nothing there, and a delete releases the node's lock through the finalizer
-like any other (§7.3).
+(§8.3). The waits of the four single-step actions are not refused: the finalizer
+releases the node's lock like any other, lists a `Restart`'s added devices when
+the node is back already, and warns that they are unlisted when it is not
+(§7.3).
 
 **The node lock and the cluster lock are independent, and neither implies the
 other.** A `StorageClusterOps` rolling restart walks every node of the cluster and
@@ -2563,8 +2593,9 @@ The phase-change events (`NodeOnline` to `BackendNodeMissing`) are raised once, 
 | A drain has no online peer to migrate to                                                            | `Warning` | `NoMigrationTarget`           | `StorageNodeOps` |
 | A volume migration failed and is being retried                                                      | `Warning` | `MigrationRetried`            | `StorageNodeOps` |
 | A removal call or its shutdown was refused for now                                                  | `Warning` | `RemovalDeferred`             | `StorageNodeOps` |
-| An action's call was answered 409 and is asked again                                                | `Warning` | `ActionDeferred`              | `StorageNodeOps` |
-| A restart left the node offline, and the operation waits on                                         | `Warning` | `RestartNotLanded`            | `StorageNodeOps` |
+| An action's call was answered 409 or `not now`, or waits for a shutdown, and is asked again         | `Warning` | `ActionDeferred`              | `StorageNodeOps` |
+| A restart left the node offline with no answer, and the operation waits on                          | `Warning` | `RestartNotLanded`            | `StorageNodeOps` |
+| The operation ended at a wait, and the control plane may still carry the action out                 | `Warning` | `ActionLeftRunning`           | `StorageNodeOps` |
 | The removal's admission refused the node while it still serves                                      | `Warning` | `RemovalNotAdmitted`          | `StorageNodeOps` |
 | The control plane offers no read-only admission check                                               | `Warning` | `RemovalAdmissionUnchecked`   | `StorageNodeOps` |
 | Every volume has been migrated off the node                                                         | `Normal`  | `DrainCompleted`              | `StorageNodeOps` |

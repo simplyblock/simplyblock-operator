@@ -184,11 +184,13 @@ func graphs() statemachine.MultiConfig[step] {
 	// when a machine is built and a shared map would be one graph under several
 	// keys.
 	//
-	// Both steps are abortable. Awaiting only watches: the call has been made,
-	// the control plane carries it out whether or not the operation is still
-	// there, and the operation owes nothing afterward. Refusing an abort there
-	// stopped nothing and kept the node's lock until the step's deadline, with
-	// every operation queued on the node waiting behind it.
+	// Both steps are abortable. At Awaiting the call has been made, and the
+	// control plane carries it out whether or not the operation is still there.
+	// An abort stops the watching and not the call. What the operation owes once
+	// the action lands is done by the abort when the node has landed already
+	// (abort), and said when it has not (leftToTheControlPlane). Refusing the
+	// abort stopped nothing and kept the node's lock until the step's deadline,
+	// with every operation queued on the node waiting behind it.
 	requestAndWait := func() statemachine.Config[step] {
 		return statemachine.Config[step]{
 			Initial: stepRequesting,
@@ -213,9 +215,9 @@ func graphs() statemachine.MultiConfig[step] {
 	// is the observation that it has: the node has left online.
 	//
 	// Both waits are abortable, for the reason Awaiting is in requestAndWait.
-	// An abort does not stop the restart, which is the control plane's to finish
-	// or give up on, and it is reported as having stopped the watching only
-	// (unwind).
+	// The one thing a Restart owes on landing is to list the devices it added,
+	// and an abort or a delete does that when the node is back already, and says
+	// the devices are unlisted when it is not.
 	restart := statemachine.Config[step]{
 		Initial: stepRequesting,
 		States: map[step]statemachine.StateDef[step]{
@@ -445,9 +447,10 @@ var stepBudgets = map[step]time.Duration{
 
 // Which steps an abort stops cleanly is declared on the states above, because
 // the line it draws is a property of the step rather than of this kind: whether
-// the operation still owes something nothing else will do. A step that only
-// waits for the control plane to finish a call owes nothing, and an abort there
-// ends the watching. Promoting is the clearest refusal.
+// the operation has work under way that stopping would leave half-done. A step
+// that waits for the control plane to finish a call is abortable: the abort ends
+// the watching, does what the operation owes on landing if the node has landed,
+// and says what is left undone if it has not. Promoting is the clearest refusal.
 // The promote has activated the target host's devices, failed and migrated the
 // origin's, started a rebalance, and re-homed the logical volumes, so there is
 // nothing to unwind and the operation is what finishes the relocation (§9).

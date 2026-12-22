@@ -72,10 +72,11 @@ type StorageNodeOpsValidator struct {
 // abort from refuses a delete the abort channel would have honored, and a
 // missing entry admits the withdrawal of a record nothing else accounts for.
 //
-// Departing and Awaiting are not here. At both the operation only watches a
-// call the control plane carries out whether or not the record exists, and owes
-// nothing afterward, so refusing the delete there protected no work and left a
-// Restart whose restart had failed with no way out but its deadline
+// Departing and Awaiting are not here. At both the operation watches a call the
+// control plane carries out whether or not the record exists. The finalizer
+// releases the lock, lists a Restart's added devices when the node is back
+// already, and says they are unlisted when it is not. Refusing the delete there
+// left a Restart whose restart had failed with no way out but its deadline
 // (2026-12-22-restart-cr-wedge).
 var undeletableNodeSteps = map[simplyblockv1alpha2.StorageNodeOpsStep]string{
 	simplyblockv1alpha2.StorageNodeOpsStepMigratingDevices: "the control plane is rebuilding the " +

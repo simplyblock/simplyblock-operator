@@ -325,15 +325,11 @@ func (r *StorageNodeOpsReconciler) Reconcile(
 		}
 	}
 
-	// An operation called off before it was admitted has done nothing and holds
-	// nothing but its place in the queue, so it ends where it waits. Taking the
-	// lock first would keep it waiting behind the operation it was queued on,
-	// only to give the lock straight back. One that took the lock and crashed
-	// before writing its phase is released by finish, which checks ownership.
-	//
-	// Regression: 2026-12-22-restart-cr-wedge.
+	// An operation called off before it was admitted ends where it waits
+	// (abortQueued). One that took the lock and crashed before writing its
+	// phase has its lock released there too, which checks ownership.
 	if ops.Spec.Abort && !running(&ops) && ops.Status.Step.State == "" {
-		return r.unwind(ctx, &ops, "")
+		return r.abortQueued(ctx, &ops)
 	}
 
 	acquired, err := r.acquireLock(ctx, &ops)
@@ -386,7 +382,7 @@ func (r *StorageNodeOpsReconciler) advance(
 	// two actions share can be abortable in one of them.
 	if ops.Spec.Abort {
 		if machine.CanAbort() {
-			return r.unwind(ctx, ops, current)
+			return r.abort(ctx, ops, machine)
 		}
 		r.refuseAbort(ctx, ops, current)
 	}
@@ -402,9 +398,15 @@ func (r *StorageNodeOpsReconciler) advance(
 		r.emit(ctx, ops, corev1.EventTypeWarning, StepDeadlineExceeded,
 			fmt.Sprintf("Step %s outlived its deadline", current))
 		// The last pass's message is kept: it is the reason the step was held on.
+		// What it told the reader to do while the step waited is not, because the
+		// step no longer waits. What the operation leaves running is added.
 		message := fmt.Sprintf("step %s outlived its deadline", current)
-		if last := ops.Status.Message; last != "" {
+		if last := withoutWhatIsNext(ops.Status.Message); last != "" {
 			message += "; last: " + last
+		}
+		if left := leftToTheControlPlane(ops, current); left != "" {
+			r.emit(ctx, ops, corev1.EventTypeWarning, ActionLeftRunning, capitalized(left))
+			message += "; " + left
 		}
 		return r.fail(ctx, ops, message)
 	}
@@ -541,37 +543,136 @@ func (r *StorageNodeOpsReconciler) refuseAbort(
 			"and cannot be stopped; the operation is running on", current))
 }
 
-// unwind ends an operation whose abort the graph allows at the current step. An
-// empty step is an operation aborted before it was admitted.
+// abort ends an operation whose abort the graph allows at the current step.
+//
+// At Awaiting the action may have landed before the abort was read. The node is
+// read once, and a node that reports what the action was for ends the operation
+// Succeeded, with what the operation owes on landing done (landed): a Restart
+// that added devices lists them. Aborted there, the devices were never listed
+// and the record said the restart might still happen.
+//
+// A listing that fails for good fails the operation. One that fails for now is
+// tried again until the step's deadline, and the abort then ends the operation
+// Aborted, because the abort is checked before the deadline and would otherwise
+// hold the operation for as long as the listing fails.
+//
+// Regression: 2026-12-22-restart-cr-wedge.
+func (r *StorageNodeOpsReconciler) abort(
+	ctx context.Context, ops *simplyblockv1alpha2.StorageNodeOps, machine *statemachine.Machine[step],
+) (ctrl.Result, error) {
+	current := machine.CurrentState()
+	landed, err := r.landedAlready(ctx, ops, current)
+	if err != nil {
+		var fatal *terminalStepError
+		if errors.As(err, &fatal) {
+			return r.fail(ctx, ops, fatal.Error())
+		}
+		if !machine.TimeoutReached() {
+			return ctrl.Result{RequeueAfter: opsRetry}, r.note(ctx, ops, err.Error())
+		}
+	}
+	if landed {
+		r.observeStep(ctx, ops, current)
+		return r.finish(ctx, ops, simplyblockv1alpha2.StorageNodeOpsPhaseSucceeded, r.successMessage(ops))
+	}
+	return r.unwind(ctx, ops, current)
+}
+
+// landedAlready reports whether an operation at Awaiting finds the node already
+// where its action puts it, and if so does what the operation owes on landing.
+// Departing is not read: a Restart's node is online both before and after the
+// restart there, so the reading does not say the restart landed. A node that
+// cannot be read is no landing: an abort or a delete is the way out of an
+// operation, and a control plane that does not answer must not hold it. What
+// the operation leaves undone is then said (leftToTheControlPlane).
+func (r *StorageNodeOpsReconciler) landedAlready(
+	ctx context.Context, ops *simplyblockv1alpha2.StorageNodeOps, current step,
+) (bool, error) {
+	wanted, ok := completionStatus[ops.Spec.Action]
+	if current != stepAwaiting || !ok {
+		return false, nil
+	}
+	clusterID, nodeID, err := r.target(ctx, ops)
+	if err != nil {
+		return false, nil
+	}
+	reading, err := r.nodeReading(ctx, clusterID, nodeID)
+	if err != nil || reading.Status != wanted {
+		return false, nil
+	}
+	if err := r.landed(ctx, ops); err != nil {
+		return false, err
+	}
+	return true, nil
+}
+
+// unwind ends an operation whose abort the graph allows at the current step.
 func (r *StorageNodeOpsReconciler) unwind(
 	ctx context.Context, ops *simplyblockv1alpha2.StorageNodeOps, current step,
 ) (ctrl.Result, error) {
 	r.clearMaintenanceMarkers(ctx, ops)
 
 	message := fmt.Sprintf("aborted at step %s", current)
-	if current == "" {
-		message = "aborted before it started"
-	}
+	r.emit(ctx, ops, corev1.EventTypeNormal, OperationAborted, "The operation was "+message)
 	if left := leftToTheControlPlane(ops, current); left != "" {
+		r.emit(ctx, ops, corev1.EventTypeWarning, ActionLeftRunning, capitalized(left))
 		message += "; " + left
 	}
-	r.emit(ctx, ops, corev1.EventTypeNormal, OperationAborted, "The operation was "+message)
 	return r.finish(ctx, ops, simplyblockv1alpha2.StorageNodeOpsPhaseAborted, message)
 }
 
-// leftToTheControlPlane says what an abort at a waiting step leaves running.
+// abortQueued ends an operation aborted before it was admitted. It has done
+// nothing and holds nothing but its place in the queue, so it ends where it
+// waits instead of taking the lock first and giving it straight back.
 //
-// The single-step actions' waits are abortable because the call has been made
-// and the operation only watches it. The abort stops the watching, not the
-// call, so the record says that the action may still happen. A Restart that
-// adds devices lists them on the node once the node is back (await), which an
-// abort skips, so the record names them too.
+// The decision was made on the copy this pass read, which a cache can serve
+// from before another pass admitted the operation. The terminal write is made
+// only on a copy that still has no step, as enterInitialStep's is, and an
+// operation admitted meanwhile is aborted at its step on the next pass.
+//
+// Regression: 2026-12-22-restart-cr-wedge.
+func (r *StorageNodeOpsReconciler) abortQueued(
+	ctx context.Context, ops *simplyblockv1alpha2.StorageNodeOps,
+) (ctrl.Result, error) {
+	const message = "aborted before it started"
+	now := metav1.Now()
+	queued := false
+	if err := r.writeStatus(ctx, ops, func(status *simplyblockv1alpha2.StorageNodeOpsStatus) {
+		queued = status.Step.State == "" && !terminalOps(status.Phase)
+		if !queued {
+			return
+		}
+		status.Phase = simplyblockv1alpha2.StorageNodeOpsPhaseAborted
+		status.Message = message
+		status.CompletedAt = &now
+	}); err != nil {
+		return ctrl.Result{}, err
+	}
+	if !queued {
+		return ctrl.Result{RequeueAfter: opsAdvance}, nil
+	}
+	r.clearMaintenanceMarkers(ctx, ops)
+	r.emit(ctx, ops, corev1.EventTypeNormal, OperationAborted, "The operation was "+message)
+	r.observeOperation(ctx, ops, simplyblockv1alpha2.StorageNodeOpsPhaseAborted)
+	return ctrl.Result{}, r.releaseLock(ctx, ops)
+}
+
+// leftToTheControlPlane says what an operation that ends at one of the
+// single-step actions' waits, by an abort, a delete, or its deadline, leaves
+// running, and is empty at any other step.
+//
+// The call has been made there, and the operation watches it. Ending stops the
+// watching and not the call, so the record says that the action may still
+// happen, and that an operation queued on the node may meet it under way. A
+// Restart that adds devices owes one thing more: it lists them on the node once
+// the node is back (landed). Ending first skips that, so the record names them.
 func leftToTheControlPlane(ops *simplyblockv1alpha2.StorageNodeOps, current step) string {
 	if current != stepDeparting && current != stepAwaiting {
 		return ""
 	}
 	left := fmt.Sprintf("the control plane may still carry out the %s it accepted, "+
-		"and nothing watches it now", ops.Spec.Action)
+		"nothing watches it now, and an operation queued on node %s may meet it under way",
+		ops.Spec.Action, ops.Spec.NodeRef)
 	if ops.Spec.Action == simplyblockv1alpha2.StorageNodeOpsActionRestart {
 		if added := addedDevices(ops); len(added) > 0 {
 			left += fmt.Sprintf("; if the restart completes, %s are not in node %s's "+
@@ -580,6 +681,46 @@ func leftToTheControlPlane(ops *simplyblockv1alpha2.StorageNodeOps, current step
 		}
 	}
 	return left
+}
+
+// leaveTheAction is a delete's account of an operation it ends at one of the
+// single-step actions' waits, as abort is an abort's: an action that landed has
+// what it owes done, and one that has not is reported with what it leaves
+// running. It is best-effort and holds nothing, because the delete is the way
+// out of the operation.
+//
+// Regression: 2026-12-22-restart-cr-wedge.
+func (r *StorageNodeOpsReconciler) leaveTheAction(
+	ctx context.Context, ops *simplyblockv1alpha2.StorageNodeOps,
+) {
+	current := step(ops.Status.Step.State)
+	left := leftToTheControlPlane(ops, current)
+	if left == "" {
+		return
+	}
+	secret, secretErr := clusterSecretForNode(ctx, r.Client, ops.Namespace, ops.Spec.NodeRef)
+	ctx = authenticatedContext(ctx, secret, secretErr)
+	landed, err := r.landedAlready(ctx, ops, current)
+	switch {
+	case err != nil:
+		left += fmt.Sprintf("; node %s is back, and listing the devices its restart added failed: %v",
+			ops.Spec.NodeRef, err)
+	case landed:
+		r.emit(ctx, ops, corev1.EventTypeNormal, OperationSucceeded, fmt.Sprintf(
+			"The operation was deleted at step %s after node %s was back; %s",
+			current, ops.Spec.NodeRef, r.successMessage(ops)))
+		return
+	}
+	r.emit(ctx, ops, corev1.EventTypeWarning, ActionLeftRunning, fmt.Sprintf(
+		"The operation was deleted at step %s: %s", current, left))
+}
+
+// capitalized is a message fragment written as an event's sentence.
+func capitalized(s string) string {
+	if s == "" {
+		return s
+	}
+	return strings.ToUpper(s[:1]) + s[1:]
 }
 
 // fail ends the operation, taking down what a maintenance window holds a worker
@@ -730,6 +871,7 @@ func (r *StorageNodeOpsReconciler) teardown(
 	// manager needs holding.
 	if !terminalOps(ops.Status.Phase) {
 		r.clearMaintenanceMarkers(ctx, ops)
+		r.leaveTheAction(ctx, ops)
 	}
 	if err := r.releaseLock(ctx, ops); err != nil {
 		return ctrl.Result{}, err
@@ -1101,6 +1243,9 @@ func readingFromDTO(dto subscriptions.NodeDTO) NodeReading {
 
 		LastSpdkTermination: dto.LastSpdkTermination,
 		CoreDumps:           dto.CoreDumps,
+
+		LastRestartRefusal:   dto.LastRestartRefusal,
+		LastRestartRefusalAt: dto.LastRestartRefusalAt,
 	}
 }
 

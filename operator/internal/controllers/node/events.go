@@ -129,11 +129,17 @@ const (
 	// its restart failed, or something else brought it back where it was.
 	RelocationNotLanded = "RelocationNotLanded"
 
-	// RestartNotLanded says the node of a Restart is offline again after the
-	// restart: the control plane's restart failed, or it did not run one. The
-	// operation waits on, because the control plane may try the restart again,
-	// and the message says that spec.abort or a delete ends the wait sooner.
+	// RestartNotLanded says the node of a Restart is offline after the restart
+	// and the control plane has answered nothing that ends it. The operation
+	// waits until its deadline, and the message says that spec.abort or a delete
+	// stops the wait.
 	RestartNotLanded = "RestartNotLanded"
+
+	// ActionLeftRunning says an operation ended, by an abort, a delete, or its
+	// deadline, at a step where the control plane may still carry out its
+	// action, which nothing watches any more. For a Restart that adds devices it
+	// names the devices that are not listed on the node.
+	ActionLeftRunning = "ActionLeftRunning"
 
 	// StepDeadlineExceeded distinguishes an operation still working from one
 	// that stopped, which is the distinction status.message cannot express.

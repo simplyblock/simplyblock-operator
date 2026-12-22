@@ -183,9 +183,10 @@ func TestTheStepsAnAbortStopsCleanly(t *testing.T) {
 		stepPreparing,
 		// The window before the node is taken down for maintenance.
 		stepHolding,
-		// The single-step actions' waits. The call has been made, the control
-		// plane carries it out whether or not the operation watches, and the
-		// operation owes nothing afterward that an abort would leave undone.
+		// The single-step actions' waits. The call has been made and the
+		// control plane carries it out whether or not the operation watches. A
+		// Restart's device listing is done by the abort on a node that is back,
+		// and named as left undone on one that is not.
 		// Regression: 2026-12-22-restart-cr-wedge, where a Restart whose
 		// restart had failed refused its abort and held the node.
 		stepDeparting,
