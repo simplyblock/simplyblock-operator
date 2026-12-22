@@ -212,23 +212,24 @@ device the operator has no object for fires without the names.
 
 `SimplyblockControlPlaneAlertsNotEvaluated` is the one sign that the alert
 above is quiet because the control plane is blind, not because nothing is
-wrong. A record it cannot read (an event with a bad date, a device field of
-another type) stops the evaluation for that cluster, and it then exports no
-alert for it. The alerts on node, device and cluster state still fire. The
-management API's log names the record and the error, once for as long as it
-lasts. Nothing mutes this alert. A store that fails the read of the cluster's
-events does the same.
+wrong. A store that fails the read of the cluster's events stops the evaluation
+for that cluster, and it then exports no alert for it. The alerts on node,
+device and cluster state still fire. The management API's log names the error
+when it starts and says when the evaluation is back. Nothing mutes this alert.
+A record that does not decode is skipped and does not stop the evaluation.
 
-`SimplyblockControlPlaneAlertEventsTruncated` is the feed being short, not
-blind. The control plane works the alerts out from the newest events of the
-last hour, up to 5000, so that a storm is not read whole on every scrape. A
-cluster that logs more is in an event storm, and the alert above may be
-missing, or resolve early, for a kind that comes from an older event of the
-hour: `node_unrecoverable_io_error`, `node_unrecoverable_jc_error`,
-`node_jc_compression_error`, `cluster_provisioned_capacity_critical`. The
-kinds that are states, and the alerts on node, device and cluster state, are
-not affected. Look at what floods the cluster's event log; a node that keeps
-reconnecting is the usual cause. Nothing mutes this alert either.
+`SimplyblockControlPlaneAlertEventsTruncated` is the cluster being in an event
+storm. The control plane reads the newest events of the last hour, up to 5000,
+so that a storm is not read whole on every scrape, and this alert fires while
+the hour holds more. The alert above still fires for a fault of the hour: the
+control plane keeps the newest fault event of each kind and node apart from
+the log and reads it from there. Only a fault logged by a control plane from
+before that (an upgrade inside the last hour) can be missing, or resolve
+early, for the kinds that come from an event: `node_unrecoverable_io_error`,
+`node_unrecoverable_jc_error`, `node_jc_compression_error`,
+`cluster_provisioned_capacity_critical`. Look at what floods the cluster's
+event log; a node that keeps reconnecting is the usual cause. Nothing mutes
+this alert either.
 
 The control plane's alert on its own API latency is not exported: the
 `SimplyblockAPI*` alerts read every API pod's request metrics.
