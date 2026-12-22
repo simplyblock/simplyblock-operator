@@ -109,6 +109,17 @@ repeated here.
 | `SimplyblockCSINodePluginsNotReady`        | warning  | fewer workers run a ready node plugin than should                                              | 15m |
 | `SimplyblockObjectStoreDegraded`           | warning  | the ObjectStore phase is `Degraded`                                                            | 10m |
 | `SimplyblockSuperclusterMemberNotServing`  | warning  | a supercluster runs on fewer members than it was built with                                    | 5m  |
+| `SimplyblockAPIRequestLatencyHigh`         | warning  | requests to the management API take more than 5 s on average over the last 5 minutes           | 10m |
+| `SimplyblockAPIErrorRateHigh`              | warning  | more than 5% of the requests to the management API are answered with a server error (5xx)      | 10m |
+
+The two API alerts read the requests each management API pod counts
+(`http_requests_total` and `http_request_duration_seconds`, at `/_meta/metrics`,
+scraped by the `simplyblock_api` job), over the last 5 minutes. Requests for the
+API's own `/_meta` endpoints are left out, and only 5xx answers count as errors:
+a 4xx is the caller's. An API that does not answer at all is
+`SimplyblockControlPlaneNotReady`, which mutes both. For a slow API, check the
+API pods' CPU and restarts, then FoundationDB, which every request reads. For
+errors, the API pods' logs name the failing requests.
 
 ### Replication and backup
 
@@ -144,12 +155,87 @@ operator restart.
 [Two-node clusters: Kubernetes follows the storage fence](two-node-storage-fencing.md)
 describes what each state means and what to do when a node stays fenced.
 
+### The control plane's own alerts
+
+| Alert                                       | Severity        | Fires when                                                         | For |
+|---------------------------------------------|-----------------|--------------------------------------------------------------------|-----|
+| `SimplyblockControlPlaneAlert`              | the alert's own | the control plane reports an alert as firing                       | 1m  |
+| `SimplyblockControlPlaneAlertsNotEvaluated` | warning         | the control plane cannot evaluate a cluster's alerts, so reports none | 5m  |
+
+The control plane works out what somebody has to act on and leaves out what was
+done on purpose: a node an operator shut down, a device they removed, a node
+that is down only while a peer restarts. The management API exports each alert
+that fires (`simplyblock_alert_firing`), and this one alert fires for each kind
+no alert above covers, with the alert's `kind` and `severity` as labels. Route
+and silence by them. The alert's message and details are in the control plane's
+alert list (`GET /api/v2/clusters/<cluster id>/alerts`).
+
+| Kind                                    | Severity | Means                                                               |
+|-----------------------------------------|----------|---------------------------------------------------------------------|
+| `node_restart_hung`                     | critical | a node has been restarting for more than 3 minutes                  |
+| `node_restart_refused`                  | critical | a node is offline and its restart was refused for good              |
+| `node_unrecoverable_io_error`           | critical | a node reported an I/O error it could not recover, in the last hour |
+| `node_unrecoverable_jc_error`           | critical | a node reported a journal error, in the last hour                   |
+| `node_jc_compression_error`             | critical | a node reported a journal compression error, in the last hour       |
+| `device_unavailable`                    | critical | a device of an online node was removed, and nobody asked for it     |
+| `device_shrunk`                         | critical | a device's block device is smaller than the device                  |
+| `cluster_provisioned_capacity_critical` | warning  | a cluster reached its provisioned capacity limit, in the last hour  |
+
+The control plane has more kinds, for states an alert above announces. This
+alert does not fire for those: each state is announced once, by the alert that
+announced it before, after that alert's wait and with its severity. A degraded
+cluster notifies as a warning, though the control plane rates it critical.
+
+| Kind                                    | Announced by                                                                   |
+|-----------------------------------------|--------------------------------------------------------------------------------|
+| `node_offline`                          | `SimplyblockStorageNodeOffline`                                                |
+| `node_down`, `node_unavailable`         | `SimplyblockStorageNodeFailed`                                                 |
+| `device_slow`                           | `SimplyblockStorageDeviceSlow`                                                 |
+| `device_unhealthy`                      | `SimplyblockStorageDeviceSMARTFailing`, `SimplyblockStorageDeviceSMARTWarning` |
+| `cluster_degraded`                      | `SimplyblockStorageClusterDegraded`                                            |
+| `cluster_suspended`                     | `SimplyblockStorageClusterSuspended`                                           |
+| `cluster_capacity_critical`             | `SimplyblockClusterCapacityCritical`                                           |
+
+The control plane's `device_unavailable` is a device that is unavailable,
+failed or removed. `SimplyblockStorageDeviceFailed` and
+`SimplyblockStorageDeviceDegraded` announce the first two, so this alert fires
+only for a device that is in neither's phase (`Failed`, `Degraded`, `Unknown`):
+a removed one, or one the operator has no object for.
+
+The control plane names a node and a device by its own ids, and the alerts
+above by their objects. The rule takes the object names from
+`simplyblock_storagenode_info` and `simplyblock_storagedevice_info`, which the
+operator exports, so this alert carries `node` and `device` like the others,
+and the control plane's ids as `snode` and `device_id`. An alert on a node or
+device the operator has no object for fires without the names.
+
+`SimplyblockControlPlaneAlertsNotEvaluated` is the one sign that the alert
+above is quiet because the control plane is blind, not because nothing is
+wrong. A store that fails the read of the cluster's fault records stops the
+evaluation for that cluster, and it then exports no alert for it. The alerts
+on node, device and cluster state still fire. The management API's log names
+the error when it starts and says when the evaluation is back. Nothing mutes
+this alert. A record that does not decode is skipped and does not stop the
+evaluation.
+
+The kinds that come from an event (`node_unrecoverable_io_error`,
+`node_unrecoverable_jc_error`, `node_jc_compression_error`,
+`cluster_provisioned_capacity_critical`) are read from a record the control
+plane keeps of the newest fault of each kind and node, not from its event
+log, so they stand through an event storm. A fault logged by a control plane
+from before those records is not exported: after an upgrade, the alert above
+is quiet about a fault of the hour before it.
+
+The control plane's alert on its own API latency is not exported: the
+`SimplyblockAPI*` alerts read every API pod's request metrics.
+
 ## What is not covered yet
 
 - **Lasting problems the control plane only logs.** A degraded journal, a
   failing lvstore member, a blocked migration and the management node's own
-  load or API latency have no state field or gauge in the management API yet
-  (design-control-plane-event-bridge.md §4.1).
+  load have no state field or gauge in the management API yet
+  (design-control-plane-event-bridge.md §4.1). A journal error the control
+  plane does log fires as the `node_unrecoverable_jc_error` kind above.
 - **The Kustomize install's cluster Prometheus.** The reconcile-lag rules have a
   copy in `config/prometheus` for a Prometheus outside the install. These rules
   do not, because half of them read the management API, which only the

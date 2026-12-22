@@ -117,15 +117,20 @@ func prometheusScrapeConfigSecret(cp *simplyblockv1alpha2.ControlPlane) *corev1.
   authorization:
     type: Bearer
     credentials_file: ` + secretFile(prometheusTokenSecret, corev1.ServiceAccountTokenKey) + "\n")
+	// How the API is reached, the same for both jobs. A pod is reached by its
+	// address, and the certificate names the Service: server_name says which.
+	var tls strings.Builder
 	if local.ServesTLS() {
 		certSecret := prometheusCertSecret(local)
 		ca := secretFile(certSecret, "ca.crt")
-		b.WriteString("  scheme: https\n  tls_config:\n    ca_file: " + ca + "\n    server_name: " + ComponentWebAPI + "\n")
+		tls.WriteString("  scheme: https\n  tls_config:\n    ca_file: " + ca + "\n    server_name: " + ComponentWebAPI + "\n")
 		if local.RequiresClientCertificate() {
-			b.WriteString("    cert_file: " + secretFile(certSecret, corev1.TLSCertKey) + "\n")
-			b.WriteString("    key_file: " + secretFile(certSecret, corev1.TLSPrivateKeyKey) + "\n")
+			tls.WriteString("    cert_file: " + secretFile(certSecret, corev1.TLSCertKey) + "\n")
+			tls.WriteString("    key_file: " + secretFile(certSecret, corev1.TLSPrivateKeyKey) + "\n")
 		}
 	}
+	b.WriteString(tls.String())
+	b.WriteString(apiRequestsScrapeJob(cp.Namespace, tls.String()))
 	return &corev1.Secret{
 		ObjectMeta: metav1.ObjectMeta{Name: prometheusScrapeSecret, Namespace: cp.Namespace},
 		StringData: map[string]string{prometheusScrapeKey: b.String()},

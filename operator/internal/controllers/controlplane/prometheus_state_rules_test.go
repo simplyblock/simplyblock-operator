@@ -170,6 +170,9 @@ func TestNoTwoInstallAlertsShareAName(t *testing.T) {
 
 var metricName = regexp.MustCompile(`\bsimplyblock_[a-z0-9_]+`)
 
+// labelValue is a quoted label value in an expression.
+var labelValue = regexp.MustCompile(`"[^"]*"`)
+
 // operatorMetricNames are the metric names the operator's own source declares.
 func operatorMetricNames(t *testing.T) map[string]bool {
 	t.Helper()
@@ -202,7 +205,8 @@ func TestEveryStateAlertReadsAMetricThatExists(t *testing.T) {
 	operator := operatorMetricNames(t)
 	for name, rule := range stateAlerts(t) {
 		expr, _ := rule["expr"].(string)
-		for _, m := range metricName.FindAllString(expr, -1) {
+		// A label's value is not a metric: job="simplyblock_api".
+		for _, m := range metricName.FindAllString(labelValue.ReplaceAllString(expr, `""`), -1) {
 			if operator[m] || slices.Contains(controlPlaneMetrics, m) {
 				continue
 			}
