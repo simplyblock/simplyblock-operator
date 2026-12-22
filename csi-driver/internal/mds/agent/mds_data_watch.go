@@ -54,8 +54,7 @@ type MDSDataWatch struct {
 }
 
 // NewClientBytesCounter registers the counter of the data each client sends
-// through this server. The operator's SimplyblockPNFSDataThroughMDS alert
-// reads it.
+// through this server.
 func NewClientBytesCounter(reg prometheus.Registerer) (*prometheus.CounterVec, error) {
 	bytes := prometheus.NewCounterVec(prometheus.CounterOpts{
 		Name: "simplyblock_pnfs_mds_client_bytes_total",

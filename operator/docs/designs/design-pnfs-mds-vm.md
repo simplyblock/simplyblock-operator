@@ -528,7 +528,7 @@ Events land on the `NFSExport`, the object a user owns and looks at, and one tha
 
 `simplyblock_pnfs_mds_up` is the alert for exports that are bound and not served, and it is the only one of the first four whose absence a user feels. `simplyblock_pnfs_mds_boot_seconds` measures the unavailability window each pod restart costs, and its distribution is what decides whether a warm standby (Open Question 6) is worth building. A non-zero `simplyblock_pnfs_export_resyncs_total{result="Error"}` is a Ready export that is not served after a restart, which no phase shows.
 
-The guest agent counts `simplyblock_pnfs_mds_client_bytes_total` from nfsd's per-client counters and serves it inside the guest. The runner passes `/metrics` on the pod's probe port through to it, and a PodMonitor scrapes the pods. The `SimplyblockPNFSDataThroughMDS` alert fires when a client sends more than 1 MiB per minute for 10 minutes. The metric names the client node and not the volume, which the `PNFSDataThroughMDS` event on the claim does.
+The guest agent counts `simplyblock_pnfs_mds_client_bytes_total` from nfsd's per-client counters and serves it inside the guest. The runner passes `/metrics` on the pod's probe port through to it, and a PodMonitor scrapes the pods. The metric names the client node and not the volume, which the `PNFSDataThroughMDS` event on the claim does.
 
 ---
 

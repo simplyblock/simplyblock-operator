@@ -26,8 +26,7 @@ func TestTheDeviceAlertFallsBackToTheEventsDefault(t *testing.T) {
 	}
 }
 
-// A monitor whose label or port the pods do not have scrapes nothing, and the
-// alert over it never fires.
+// A monitor whose label or port the pods do not have scrapes nothing.
 func TestTheMDSMonitorFindsTheMDSPods(t *testing.T) {
 	d := &simplyblockv1alpha2.SimplyblockDriver{
 		ObjectMeta: metav1.ObjectMeta{Name: "simplyblock", Namespace: "simplyblock"},
