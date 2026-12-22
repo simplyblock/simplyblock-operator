@@ -328,7 +328,7 @@ func TestAProbeWhoseWriteBypassedTheServerTookItsLayout(t *testing.T) {
 func namespaceIdentityReturning(t *testing.T, known map[string][2]string) {
 	t.Helper()
 	real := namespaceIdentity
-	namespaceIdentity = func(_ context.Context, volumeID string) (string, string, error) {
+	namespaceIdentity = func(_ context.Context, volumeID, _ string) (string, string, error) {
 		id, ok := known[volumeID]
 		if !ok {
 			return "", "", fmt.Errorf("no device attached for %s", volumeID)
@@ -415,7 +415,7 @@ func TestReconcileDeviceAliasesSkipsAMountWithNoCurrentDevice(t *testing.T) {
 func TestReconcileDeviceAliasesDerivesTheVolumeIDFromTheMountPoint(t *testing.T) {
 	var got string
 	real := namespaceIdentity
-	namespaceIdentity = func(_ context.Context, volumeID string) (string, string, error) {
+	namespaceIdentity = func(_ context.Context, volumeID, _ string) (string, string, error) {
 		got = volumeID
 		return "", "", errors.New("unused")
 	}

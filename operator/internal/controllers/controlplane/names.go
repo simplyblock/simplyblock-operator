@@ -63,6 +63,10 @@ const (
 	// metrics.
 	ComponentFDBExporter = "simplyblock-fdb-exporter"
 
+	// ComponentLocalStorage is the control plane's local storage plugin, a
+	// DaemonSet in its own namespace, reported while its class is in use.
+	ComponentLocalStorage = "controlplane-storage"
+
 	// indexJobName is the one-shot backfill that declares the database's
 	// secondary indices ready. It is not a Component, because nothing watches it
 	// once it has succeeded: its readiness belongs to the installation step that

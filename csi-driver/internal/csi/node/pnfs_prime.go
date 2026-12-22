@@ -46,6 +46,7 @@ import (
 
 	"k8s.io/klog"
 
+	"github.com/simplyblock/atlas/locks"
 	"github.com/simplyblock/atlas/nfsclient"
 	export "github.com/simplyblock/atlas/nfsexport"
 
@@ -69,6 +70,20 @@ const dataReprobeInterval = 30 * time.Second
 // restart of the server sends the data there, and blocks a probe, for its
 // grace period and the layout hold after it, well under this.
 const unusableReportAfter = 5 * time.Minute
+
+// healRetryMin and healRetryMax bound the wait between two heals of a mount
+// whose namespace stays gone. The wait starts at healRetryMin and doubles with
+// each heal in a row that left it gone: a heal reaches the control plane and
+// the fabric, and a target that is still down answers the same for minutes.
+const (
+	healRetryMin = 5 * time.Second
+	healRetryMax = time.Minute
+)
+
+// healTimeout bounds one heal, which waits for the namespace to appear. It
+// holds the volume's lock while it waits, and every other call for the volume
+// on this node waits behind it.
+const healTimeout = 30 * time.Second
 
 // failedProbeRetryMax is the longest a failed probe waits for its retry. The
 // wait starts at primeInterval and doubles with each failure in a row, so a
@@ -169,7 +184,26 @@ type layoutPrimer struct {
 	running map[string]time.Time
 
 	now func() time.Time
+
+	// heal repairs the backing namespace of the staging mount at a path, and
+	// heals holds what the primer knows about each mount's heals.
+	heal  healFunc
+	heals map[string]*mountHeal
 }
+
+// mountHeal is what the primer knows about the heals of one staging mount.
+type mountHeal struct {
+	// running is whether a heal of the mount runs now.
+	running bool
+	// attempts is how many heals in a row left the namespace gone, and retryAt
+	// is when the next one may start.
+	attempts int
+	retryAt  time.Time
+}
+
+// healFunc heals the backing namespace of the pNFS staging mount at
+// stagingPath.
+type healFunc func(ctx context.Context, stagingPath string) error
 
 // mountPrime is what the primer knows about one staging mount.
 type mountPrime struct {
@@ -207,6 +241,7 @@ func newLayoutPrimer(driverName string) *layoutPrimer {
 		stagingMarker: "/plugins/kubernetes.io/csi/" + driverName + "/",
 		mounts:        map[string]*mountPrime{},
 		running:       map[string]time.Time{},
+		heals:         map[string]*mountHeal{},
 		now:           time.Now,
 	}
 }
@@ -305,6 +340,11 @@ func (p *layoutPrimer) due(mounts []nfsclient.Mount) []string {
 			delete(p.mounts, path)
 		}
 	}
+	for path, h := range p.heals {
+		if !present[path] && !h.running {
+			delete(p.heals, path)
+		}
+	}
 	return out
 }
 
@@ -391,28 +431,95 @@ func reconcileDeviceAliases(ctx context.Context, primer *layoutPrimer, mounts []
 			continue
 		}
 		volumeID := filepath.Base(m.MountPoint)
-		nguid, devicePath, err := namespaceIdentity(ctx, volumeID)
+		// After a failover the namespace carries the clone's UUID, which only
+		// the stash knows. Without a stash, the handle's.
+		var lvolID string
+		if vc, err := lookupVolumeContext(filepath.Dir(m.MountPoint)); err == nil {
+			lvolID = deviceLvolID(vc)
+		}
+		nguid, devicePath, err := namespaceIdentity(ctx, volumeID, lvolID)
 		if err != nil {
 			// No device currently backs this volume: total path loss, or
-			// caught between reconnects. Already reported elsewhere
-			// (internal/initiator's presence tracking); nothing new to alias.
+			// caught between reconnects. The mount still serves, through the
+			// metadata server, so the namespace is reattached in place.
 			klog.V(2).Infof("pnfs: no current device for %s, alias left as is: %v", volumeID, err)
+			primer.startHeal(ctx, m.MountPoint)
 			continue
 		}
+		primer.healed(m.MountPoint)
 		if _, err := deviceAlias(nguid, devicePath); err != nil {
 			klog.Warningf("pnfs: could not refresh the device alias for %s: %v", volumeID, err)
 		}
 	}
 }
 
+// startHeal heals the backing namespace of the staging mount at path beside
+// the loop, unless a heal of it runs already or the last one is too recent.
+func (p *layoutPrimer) startHeal(ctx context.Context, path string) {
+	if p.heal == nil {
+		return
+	}
+	var h *mountHeal
+	due := false
+	locks.ViaLock(&p.mu, func() {
+		var ok bool
+		if h, ok = p.heals[path]; !ok {
+			h = &mountHeal{}
+			p.heals[path] = h
+		}
+		now := p.now()
+		if h.running || now.Before(h.retryAt) {
+			return
+		}
+		h.running = true
+		h.attempts++
+		h.retryAt = now.Add(healWait(h.attempts))
+		due = true
+	})
+	if !due {
+		return
+	}
+
+	go func() {
+		hctx, cancel := context.WithTimeout(ctx, healTimeout)
+		defer cancel()
+		err := p.heal(hctx, path)
+		if err != nil {
+			klog.Warningf("pnfs: healing the namespace of %s: %v", path, err)
+		} else {
+			klog.Infof("pnfs: healed the namespace of %s", path)
+		}
+		locks.ViaLock(&p.mu, func() { h.running = false })
+	}()
+}
+
+// healed records that the staging mount at path has its namespace, so the
+// next loss of it is healed at once.
+func (p *layoutPrimer) healed(path string) {
+	locks.ViaLock(&p.mu, func() {
+		if h, ok := p.heals[path]; ok && !h.running {
+			delete(p.heals, path)
+		}
+	})
+}
+
+// healWait is how long after the attempts-th heal in a row the next may start.
+func healWait(attempts int) time.Duration {
+	if attempts > 8 {
+		return healRetryMax
+	}
+	return min(healRetryMin<<(attempts-1), healRetryMax)
+}
+
 // KeepLayoutsPrimed probes every pNFS staging mount of this driver when it is
 // first seen, after every reconnect to its server, and when its data goes
 // through the server, until ctx ends. It also keeps every such mount's device
-// alias current (see reconcileDeviceAliases), and reports through report a
-// mount whose data keeps going through the server, and one whose probe does
-// not return.
-func KeepLayoutsPrimed(ctx context.Context, driverName string, report reportFunc) {
+// alias current (see reconcileDeviceAliases), heals through heal a mount whose
+// backing namespace is gone, and reports through report a mount whose data
+// keeps going through the server, and one whose probe does not return.
+func KeepLayoutsPrimed(ctx context.Context, driverName string, heal healFunc, report reportFunc) {
 	primer := newLayoutPrimer(driverName)
+	primer.heal = heal
 	ticker := time.NewTicker(primeInterval)
 	defer ticker.Stop()
 	for {

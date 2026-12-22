@@ -50,10 +50,19 @@ const (
 
 // ControlPlaneStep is one step of the installation path. There is one graph
 // rather than a MultiConfig, because an entity has no spec.action to key one on.
-// +kubebuilder:validation:Enum=ApplyingFoundationDB;AwaitingFoundationDB;BuildingIndices;ApplyingAPI;AwaitingAPI;Installed
+// +kubebuilder:validation:Enum=ApplyingStorage;AwaitingStorage;ApplyingFoundationDB;AwaitingFoundationDB;BuildingIndices;ApplyingAPI;AwaitingAPI;Installed
 type ControlPlaneStep string
 
 const (
+	// ControlPlaneStepApplyingStorage decides the class of the control plane's
+	// volumes and, where that class is simplyblock-controlplane-storage, applies
+	// the driver serving it. It is the first step, because every later one
+	// claims volumes of that class.
+	ControlPlaneStepApplyingStorage ControlPlaneStep = "ApplyingStorage"
+	// ControlPlaneStepAwaitingStorage holds until the driver serves enough
+	// nodes for FoundationDB's first claims. With a class the platform
+	// provides, it finishes at once.
+	ControlPlaneStepAwaitingStorage ControlPlaneStep = "AwaitingStorage"
 	// ControlPlaneStepApplyingFoundationDB applies the FoundationDBCluster, the
 	// accounts and roles its pods need, and the FoundationDB operator itself
 	// where the Kubernetes cluster does not already run one.
@@ -385,6 +394,13 @@ type LocalControlPlane struct {
 	// +optional
 	FoundationDB *FoundationDBSpec `json:"foundationDB,omitempty"`
 
+	// LocalStorage configures the control plane's own storage driver, which
+	// serves the control plane's volumes where the platform provides no
+	// block-storage driver. It is consulted only while the class in use is
+	// simplyblock-controlplane-storage.
+	// +optional
+	LocalStorage *ControlPlaneLocalStorage `json:"localStorage,omitempty"`
+
 	// Replicas is the number of management API instances. Two is what the chart
 	// ships and what the phases assume: a single instance makes Degraded
 	// unreachable for this component and every restart an outage.
@@ -504,9 +520,11 @@ type ControlPlanePrerequisites struct {
 	// +optional
 	InstallCertManager *bool `json:"installCertManager,omitempty"`
 
-	// InstallLocalPathProvisioner installs local-path-provisioner when no
-	// StorageClass uses rancher.io/local-path. Its class is made the default
-	// only when the cluster has no default class. Unset is on.
+	// InstallLocalPathProvisioner is deprecated. The operator no longer
+	// installs local-path-provisioner. While this is on, it keeps upgrading one
+	// it installed earlier for as long as a PersistentVolume of
+	// rancher.io/local-path exists. Off, it leaves an existing one alone. Unset
+	// is on.
 	// +kubebuilder:default=true
 	// +optional
 	InstallLocalPathProvisioner *bool `json:"installLocalPathProvisioner,omitempty"`
@@ -583,6 +601,149 @@ func (p ControlPlanePrerequisites) InstallsPrometheusOperator() bool {
 // installed. cert-manager is the only issuer, so this is ServesTLS.
 func (l *LocalControlPlane) NeedsCertManager() bool {
 	return l.ServesTLS()
+}
+
+// ControlPlaneLocalStorage configures the driver behind
+// simplyblock-controlplane-storage.
+type ControlPlaneLocalStorage struct {
+	// ReservePercent is the share of each node's root filesystem that volumes
+	// of simplyblock-controlplane-storage never take, so the kubelet's
+	// eviction threshold is not reached by them. A change applies to the
+	// capacity published and the volumes created from then on. Unset is 15.
+	// +kubebuilder:validation:Minimum=0
+	// +kubebuilder:validation:Maximum=90
+	// +kubebuilder:default=15
+	// +optional
+	ReservePercent *int32 `json:"reservePercent,omitempty"`
+
+	// Encryption encrypts the volumes of simplyblock-controlplane-storage
+	// created from then on with LUKS2, each under its own key wrapped by a
+	// key-encryption key. Unset leaves new volumes unencrypted. A change
+	// never converts an existing volume, and an encrypted volume stays
+	// readable after the block is removed.
+	// +optional
+	Encryption *ControlPlaneLocalStorageEncryption `json:"encryption,omitempty"`
+}
+
+// ControlPlaneKeyStore is where the key-encryption key of the control plane's
+// encrypted volumes is kept.
+// +kubebuilder:validation:Enum=Secret;KMIP
+type ControlPlaneKeyStore string
+
+const (
+	// ControlPlaneKeyStoreSecret keeps the key-encryption key in the Secret
+	// simplyblock-controlplane-storage-kek in the control plane's namespace,
+	// which the operator creates and never deletes.
+	ControlPlaneKeyStoreSecret ControlPlaneKeyStore = "Secret"
+	// ControlPlaneKeyStoreKMIP keeps the key-encryption key on a KMIP server,
+	// which wraps and unwraps every volume key itself.
+	ControlPlaneKeyStoreKMIP ControlPlaneKeyStore = "KMIP"
+)
+
+// ControlPlaneKMIPKeyStore configures the KMIP key store.
+type ControlPlaneKMIPKeyStore struct {
+	// Endpoint is the KMIP server, host:port, for example
+	// kmip.example.com:5696. An IPv6 address is written in brackets, as in
+	// [2001:db8::1]:5696. The port is 1 to 65535.
+	// +kubebuilder:validation:Pattern=`^([a-zA-Z0-9.-]+|\[[0-9a-fA-F:.]+\]):([1-9][0-9]{0,3}|[1-5][0-9]{4}|6[0-4][0-9]{3}|65[0-4][0-9]{2}|655[0-2][0-9]|6553[0-5])$`
+	// +kubebuilder:validation:Required
+	Endpoint string `json:"endpoint"`
+
+	// KeyName is the KMIP Name of the key-encryption key: an active AES-256
+	// key the administrator creates on the server, and rotates by rekeying
+	// it. The operator never creates it.
+	// +kubebuilder:validation:MinLength=1
+	// +kubebuilder:validation:MaxLength=255
+	// +kubebuilder:default=simplyblock-controlplane-storage
+	// +optional
+	KeyName string `json:"keyName,omitempty"`
+
+	// CredentialsSecretRef names a Secret in this namespace holding the
+	// plugin's client certificate as tls.crt and tls.key, and optionally the
+	// server's CA as ca.crt. A renewed certificate is used without a restart.
+	// +kubebuilder:validation:XValidation:rule="size(self.name) > 0",message="credentialsSecretRef needs the name of a Secret"
+	// +kubebuilder:validation:Required
+	CredentialsSecretRef corev1.LocalObjectReference `json:"credentialsSecretRef"`
+
+	// KeyExchange is the TLS key exchange with the KMIP server, whose
+	// connection carries the volume keys. PostQuantumPreferred offers
+	// X25519MLKEM768 and accepts a classical exchange, PostQuantumRequired
+	// refuses one.
+	// +kubebuilder:default=PostQuantumPreferred
+	// +optional
+	KeyExchange ControlPlaneKMIPKeyExchange `json:"keyExchange,omitempty"`
+}
+
+// ControlPlaneKMIPKeyExchange is how the plugin agrees TLS keys with the KMIP
+// server.
+// +kubebuilder:validation:Enum=PostQuantumPreferred;PostQuantumRequired
+type ControlPlaneKMIPKeyExchange string
+
+const (
+	// ControlPlaneKMIPKeyExchangePostQuantumPreferred offers X25519MLKEM768
+	// first and accepts a classical exchange, reported once with the Warning
+	// event ControlPlaneKMSKeyExchangeClassical on the node.
+	ControlPlaneKMIPKeyExchangePostQuantumPreferred ControlPlaneKMIPKeyExchange = "PostQuantumPreferred"
+	// ControlPlaneKMIPKeyExchangePostQuantumRequired offers X25519MLKEM768
+	// alone, over TLS 1.3, and refuses a server without it.
+	ControlPlaneKMIPKeyExchangePostQuantumRequired ControlPlaneKMIPKeyExchange = "PostQuantumRequired"
+)
+
+// ControlPlaneLocalStorageEncryption configures the encryption of the control
+// plane's volumes.
+// +kubebuilder:validation:XValidation:rule="self.keyStore != 'KMIP' || has(self.kmip)",message="keyStore KMIP needs the kmip block"
+type ControlPlaneLocalStorageEncryption struct {
+	// KeyStore keeps the key-encryption key of the volumes created from
+	// then on. Secret keeps it in a Secret, which is protected at rest only
+	// as far as the API server encrypts Secrets in etcd. KMIP keeps it on the
+	// KMIP server kmip names.
+	// +kubebuilder:validation:Required
+	KeyStore ControlPlaneKeyStore `json:"keyStore"`
+
+	// KMIP configures the KMIP key store. Required while keyStore is KMIP,
+	// and kept while volumes it wrapped exist, because they cannot stage
+	// without it.
+	// +optional
+	KMIP *ControlPlaneKMIPKeyStore `json:"kmip,omitempty"`
+
+	// RecoveryKey is the public half of a recovery key, in base64, as
+	// "simplyblock-recovery keygen" prints it. Every volume key is
+	// also wrapped under it, so a volume whose key-encryption key is lost is
+	// recovered with the private half. Removing it keeps the copies that
+	// exist, and replacing it replaces them.
+	// It is the 1216 bytes of an MLKEM768-X25519 public key, 1624 characters.
+	// +kubebuilder:validation:MinLength=1624
+	// +kubebuilder:validation:MaxLength=1624
+	// +kubebuilder:validation:Pattern=`^[A-Za-z0-9+/]+==$`
+	// +optional
+	RecoveryKey string `json:"recoveryKey,omitempty"`
+}
+
+// DefaultReservePercent is ReservePercent when it is unset: the kubelet's
+// default nodefs eviction threshold of 10%, plus five points for logs, images,
+// and the system.
+const DefaultReservePercent int32 = 15
+
+// ReservePercentOrDefault is the reserve in effect, DefaultReservePercent when
+// nothing sets it.
+func (l *ControlPlaneLocalStorage) ReservePercentOrDefault() int32 {
+	if l == nil || l.ReservePercent == nil {
+		return DefaultReservePercent
+	}
+	return *l.ReservePercent
+}
+
+// ControlPlaneLocalStorageStatus is the state of the control plane's volumes on
+// simplyblock-controlplane-storage, derived from their PersistentVolumes on
+// every pass.
+type ControlPlaneLocalStorageStatus struct {
+	// UnboundedNodes lists, sorted, every node holding at least one of the
+	// control plane's volumes with Directory backing: a directory whose size
+	// nothing enforces, because the node provided no loop devices when the
+	// volume was created. Empty when every volume is a loop file.
+	// +listType=set
+	// +optional
+	UnboundedNodes []string `json:"unboundedNodes,omitempty"`
 }
 
 // ControlPlaneObservability is whether the control plane provisions the
@@ -894,7 +1055,7 @@ type ControlPlaneStatus struct {
 	// Step is the position of the installation machine, and Installed once the
 	// installation is complete. The rule repeats the ControlPlaneStep enum
 	// because a marker cannot reach a field of the shared snapshot type.
-	// +kubebuilder:validation:XValidation:rule="!has(self.state) || self.state in ['ApplyingFoundationDB','AwaitingFoundationDB','BuildingIndices','ApplyingAPI','AwaitingAPI','Installed']",message="unknown step"
+	// +kubebuilder:validation:XValidation:rule="!has(self.state) || self.state in ['ApplyingStorage','AwaitingStorage','ApplyingFoundationDB','AwaitingFoundationDB','BuildingIndices','ApplyingAPI','AwaitingAPI','Installed']",message="unknown step"
 	// +optional
 	Step statemachine.KubeSnapshot `json:"step,omitempty"`
 
@@ -910,13 +1071,20 @@ type ControlPlaneStatus struct {
 	Version string `json:"version,omitempty"`
 
 	// StorageClassName is the StorageClass the operator chose for the control
-	// plane's volumes (FoundationDB, the object store, and Prometheus) when
-	// spec.source.local.foundationDB.storageClassName names none: on Amazon
-	// EKS, a gp3 class of the EBS CSI driver. It is chosen once, before the
-	// database is first applied, and never changed afterward, because the
-	// volumes cannot move to another class.
+	// plane's volumes (FoundationDB and Prometheus) when
+	// spec.source.local.foundationDB.storageClassName names none: the class of
+	// the block-storage CSI driver the platform provides (a gp3 class on Amazon
+	// EKS), and simplyblock-controlplane-storage where it provides none. It is
+	// chosen once, before the database is first applied, and never changed
+	// afterward, because the volumes cannot move to another class.
 	// +optional
 	StorageClassName string `json:"storageClassName,omitempty"`
+
+	// LocalStorage is what the operator observes of the volumes the control
+	// plane's own storage driver serves. Unset while the control plane uses
+	// another class.
+	// +optional
+	LocalStorage *ControlPlaneLocalStorageStatus `json:"localStorage,omitempty"`
 
 	// LastChecked is when the readiness probe last ran.
 	// +optional

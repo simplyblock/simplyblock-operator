@@ -13,7 +13,6 @@ import (
 
 	"github.com/simplyblock/atlas/freeze"
 	"github.com/simplyblock/atlas/lvol"
-	export "github.com/simplyblock/atlas/nfsexport"
 	"github.com/simplyblock/atlas/nvme"
 
 	csicommon "github.com/simplyblock/csi-driver/internal/csi/common"
@@ -49,8 +48,16 @@ type Server struct {
 	// ensureInitiator reports why this node cannot connect a volume, or nil when
 	// it can. It is a field because it asks the kernel, and a test has none.
 	ensureInitiator func(ctx context.Context) error
-	unstagePNFSFn   func(context.Context, string, export.Spec) error
-	volumeLocks     *csicommon.VolumeLocks
+	// unstagePNFSFn replaces unstagePNFSVolume in a test, which has no NFS
+	// mount and no fabric. It is given the volume ID, the staging target
+	// path, and the stashed volume context.
+	unstagePNFSFn func(ctx context.Context, volumeID, stagingTargetPath string, vc map[string]string) error
+	// pnfsConnectionFn replaces the control plane's answer in pnfsConnection
+	// for a test, which has no control plane, and releaseDeletedFn replaces
+	// releaseDeletedBacking, which reaches the fabric.
+	pnfsConnectionFn func(ctx context.Context, volumeID string, vc map[string]string) (lvol.Connection, string, error)
+	releaseDeletedFn func(ctx context.Context, subsystemNQN, volumeUUID string) error
+	volumeLocks      *csicommon.VolumeLocks
 	// freezes are the striped volumes suspended on this node for a snapshot
 	// (freeze.go).
 	freezes *freeze.Holds
