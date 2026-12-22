@@ -10,14 +10,16 @@
 // Transitions with no resolution (a volume created, a node added) are events
 // only, and have no rule here.
 //
-// The rules read two sources the install's Prometheus scrapes:
+// The rules read three sources the install's Prometheus scrapes:
 //
 //   - the operator's /metrics (operatorMetricsMonitor): the state of the CRs,
-//     labelled with the CR names (cluster, node, device, pool);
+//     labeled with the CR names (cluster, node, device, pool);
 //   - the management API's /api/v2/metrics (the simplyblock_metrics job): the
-//     control plane's own status words, labelled with its ids (cluster,
+//     control plane's own status words, labeled with its ids (cluster,
 //     cluster_name, snode, hostname, device, pool_name), listed in
-//     controlPlaneMetrics.
+//     controlPlaneMetrics;
+//   - the pNFS metadata servers' /metrics (mdsMonitor): what each client sends
+//     through them.
 //
 // Where both carry a state, the rule reads the one that cannot hide it. The
 // StorageCluster phase shows Rebalancing or Shrinking over Degraded, and
@@ -55,6 +57,9 @@ const (
 	// sets no capacity warning: the DeviceNearlyFull event's default
 	// (node.DefaultNearlyFullPercent), which an external test holds it to.
 	deviceNearlyFullDefaultRatio = 0.8
+	// mdsDataBytesPerMinute is what a pNFS client may send through the
+	// metadata server unreported, the threshold of the server's own log line.
+	mdsDataBytesPerMinute = 1 << 20
 )
 
 // controlPlaneMetrics are the management API's metrics the rules read
@@ -78,6 +83,10 @@ var controlPlaneMetrics = []string{
 	"simplyblock_pool_status",
 	"simplyblock_replication_rpo_violation",
 }
+
+// mdsClientBytesMetric is the pNFS metadata server's own metric, declared in
+// the CSI driver's internal/mds/agent.
+const mdsClientBytesMetric = "simplyblock_pnfs_mds_client_bytes_total"
 
 // isOne is a one-per-value gauge's series for any of values.
 func isOne(metric, label string, values ...string) string {
@@ -373,6 +382,22 @@ func platformAlerts() []any {
 	}
 }
 
+func pnfsAlerts() []any {
+	return []any{
+		// 10 minutes, because a failover sends I/O through the server for a few
+		// and the rate still shows it 5 minutes later.
+		alertRule("SimplyblockPNFSDataThroughMDS",
+			fmt.Sprintf(`sum by (cluster, client) (rate(%s[5m])) * 60 > %d`, mdsClientBytesMetric, mdsDataBytesPerMinute),
+			"10m", "warning",
+			"pNFS client {{ $labels.client }} sends its data through the metadata server",
+			"For 10 minutes, client {{ $labels.client }} has sent data of cluster {{ $labels.cluster }} through the "+
+				"pNFS metadata server instead of straight to the volume's device, which is slower and loads the "+
+				"server. Either the node has lost the device, or a workload issues I/O a layout does not serve, "+
+				"such as unaligned direct I/O. The PNFSDataThroughMDS events on the PersistentVolumeClaims name "+
+				"the volumes."),
+	}
+}
+
 func dataProtectionAlerts() []any {
 	completions := func(result string) string {
 		return fmt.Sprintf(`sum by (cluster, policy) (increase(simplyblock_storagebackup_completions_total{result=%q}[%s])) > 0`,
@@ -454,7 +479,7 @@ func fencingAlerts() []any {
 	}
 }
 
-// stateRules are the alerts, one group per kind of object, labelled so the
+// stateRules are the alerts, one group per kind of object, labeled so the
 // install's Prometheus selects them (prometheusResource's ruleSelector).
 func stateRules(namespace string) *unstructured.Unstructured {
 	group := func(name string, rules []any) any {
@@ -467,6 +492,7 @@ func stateRules(namespace string) *unstructured.Unstructured {
 			group("simplyblock-storage-clusters", storageClusterAlerts()),
 			group("simplyblock-storage-pools", storagePoolAlerts()),
 			group("simplyblock-platform", platformAlerts()),
+			group("simplyblock-pnfs", pnfsAlerts()),
 			group("simplyblock-data-protection", dataProtectionAlerts()),
 			group("simplyblock-fencing", fencingAlerts()),
 		},

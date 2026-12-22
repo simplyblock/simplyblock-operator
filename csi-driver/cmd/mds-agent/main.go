@@ -14,7 +14,8 @@
 // one, which then also needs the state volume mounted and nfsd running. The
 // export service refuses CreateExport until then.
 // It also watches nfsd and logs its state to the console (nfsd_watchdog.go),
-// names the pNFS clients whose data goes through it (mds_data_watch.go),
+// names and counts the pNFS clients whose data goes through it
+// (mds_data_watch.go), serves that count on /metrics,
 // and keeps every connection on all its paths (paths.go).
 // It holds no credentials. Every volume's connection arrives with the call,
 // resolved by the runner.
@@ -23,9 +24,11 @@ package main
 
 import (
 	"context"
+	"errors"
 	"flag"
 	"fmt"
 	"net"
+	"net/http"
 	"os"
 	oexec "os/exec"
 	"os/signal"
@@ -33,6 +36,8 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/prometheus/client_golang/prometheus"
+	"github.com/prometheus/client_golang/prometheus/promhttp"
 	"golang.org/x/sys/unix"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/health"
@@ -84,6 +89,7 @@ func statfs(path string) error {
 
 func main() {
 	listen := flag.String("listen", ":"+strconv.Itoa(netsetup.AgentPort), "Address serving the export and health services")
+	metricsListen := flag.String("metrics-listen", ":"+strconv.Itoa(netsetup.AgentMetricsPort), "Address serving /metrics")
 	stateDir := flag.String("state-dir", nfsexport.NFSStateDir, "Where the state disk is mounted")
 	watchdog := flag.Duration("nfsd-watchdog-interval", agent.DefaultNFSDWatchdogInterval,
 		"How often nfsd's threads and pool counters are read and judged; 0 turns the watchdog off")
@@ -99,7 +105,7 @@ func main() {
 
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
 	defer stop()
-	if err := run(ctx, *listen, *stateDir, *watchdog, *mdsDataWatch, *pathInterval); err != nil {
+	if err := run(ctx, *listen, *metricsListen, *stateDir, *watchdog, *mdsDataWatch, *pathInterval); err != nil {
 		klog.Errorf("mds-agent: %v", err)
 		klog.Flush()
 		os.Exit(1)
@@ -163,7 +169,22 @@ func guestConfig(keeper *agent.PathKeeper, stateDir string) agent.GuestConfig {
 	}
 }
 
-func run(ctx context.Context, listen, stateDir string, watchdog, mdsData, pathInterval time.Duration) error {
+// serveMetrics serves the registry's /metrics until ctx ends. A failure is
+// logged and the guest serves its exports without metrics.
+func serveMetrics(ctx context.Context, listen string, registry *prometheus.Registry) {
+	mux := http.NewServeMux()
+	mux.Handle("GET /metrics", promhttp.HandlerFor(registry, promhttp.HandlerOpts{}))
+	server := &http.Server{Addr: listen, Handler: mux, ReadHeaderTimeout: 5 * time.Second}
+	stop := context.AfterFunc(ctx, func() { _ = server.Close() })
+	defer stop()
+	if err := server.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+		klog.Errorf("metrics server: %v", err)
+	}
+}
+
+func run(
+	ctx context.Context, listen, metricsListen, stateDir string, watchdog, mdsData, pathInterval time.Duration,
+) error {
 	// No host NQN function: the identity arrives with every call, decided by
 	// the operator and resolved by the runner.
 	assembler, err := nfsexport.NewAssembler(
@@ -202,7 +223,13 @@ func run(ctx context.Context, listen, stateDir string, watchdog, mdsData, pathIn
 		StuckLimit:    nfsdStuckLimit,
 	}.Check, healthInterval, healthTimeout)
 	go agent.RunNFSDWatchdog(ctx, nfsdWatchdog, watchdog)
-	go agent.RunMDSDataWatch(ctx, &agent.MDSDataWatch{Log: agent.KlogLogger{}}, mdsData)
+	registry := prometheus.NewRegistry()
+	clientBytes, err := agent.NewClientBytesCounter(registry)
+	if err != nil {
+		return err
+	}
+	go agent.RunMDSDataWatch(ctx, &agent.MDSDataWatch{Log: agent.KlogLogger{}, Bytes: clientBytes}, mdsData)
+	go serveMetrics(ctx, metricsListen, registry)
 	go keeper.Run(ctx, pathInterval)
 
 	lis, err := net.Listen("tcp", listen)

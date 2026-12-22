@@ -102,6 +102,8 @@ func TestEachResolvableStateHasAnAlert(t *testing.T) {
 		"SimplyblockCSIControllerDown":      {"simplyblock_simplyblockdriver_controller_ready_state", "critical"},
 		"SimplyblockCSINodePluginsNotReady": {"simplyblock_simplyblockdriver_nodes_ready_count", "warning"},
 		"SimplyblockObjectStoreDegraded":    {"simplyblock_objectstore_phase_state", "warning"},
+		// pNFS.
+		"SimplyblockPNFSDataThroughMDS": {"simplyblock_pnfs_mds_client_bytes_total", "warning"},
 		// Replication and backup.
 		"SimplyblockReplicationRPOViolated": {"simplyblock_replication_rpo_violation", "warning"},
 		"SimplyblockBackupsFailing":         {"simplyblock_storagebackup_completions_total", "warning"},
@@ -203,16 +205,29 @@ func TestEveryStateAlertReadsAMetricThatExists(t *testing.T) {
 	for name, rule := range stateAlerts(t) {
 		expr, _ := rule["expr"].(string)
 		for _, m := range metricName.FindAllString(expr, -1) {
-			if operator[m] || slices.Contains(controlPlaneMetrics, m) {
+			if operator[m] || slices.Contains(controlPlaneMetrics, m) || m == mdsClientBytesMetric {
 				continue
 			}
-			t.Errorf("%s reads %s, which neither the operator declares nor controlPlaneMetrics lists", name, m)
+			t.Errorf("%s reads %s, which neither the operator nor the metadata server declares, nor controlPlaneMetrics lists", name, m)
 		}
 	}
 	for _, m := range controlPlaneMetrics {
 		if operator[m] {
 			t.Errorf("%s is the operator's own metric, not the management API's", m)
 		}
+	}
+}
+
+// The metadata server's metric is declared in the CSI driver's module, which
+// the operator does not import, so the name is held to that source.
+func TestTheMDSAlertReadsTheMetricTheAgentDeclares(t *testing.T) {
+	src, err := os.ReadFile(filepath.Join("..", "..", "..", "..",
+		"csi-driver", "internal", "mds", "agent", "mds_data_watch.go"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(src), `"`+mdsClientBytesMetric+`"`) {
+		t.Errorf("the metadata server's agent does not declare %s", mdsClientBytesMetric)
 	}
 }
 

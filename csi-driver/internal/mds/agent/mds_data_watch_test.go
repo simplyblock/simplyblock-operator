@@ -9,8 +9,13 @@ package agent
 
 import (
 	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/prometheus/client_golang/prometheus"
+	"github.com/prometheus/client_golang/prometheus/testutil"
 )
 
 // client writes fs/nfsd/clients/<id>/info as kernel patch 0027 shows it, for
@@ -110,4 +115,63 @@ func TestAKernelWithoutTheCountersNamesNobody(t *testing.T) {
 	if all := rec.all(); all != "" {
 		t.Errorf("logged %q, want nothing", all)
 	}
+}
+
+// watchWithMetrics is a watch that also counts into a registry of its own.
+func watchWithMetrics(t *testing.T, p *fakeProc) (*MDSDataWatch, *prometheus.Registry) {
+	t.Helper()
+	reg := prometheus.NewRegistry()
+	w := newMDSDataWatch(p, &recorder{})
+	bytes, err := NewClientBytesCounter(reg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	w.Bytes = bytes
+	return w, reg
+}
+
+func wantClientBytes(t *testing.T, reg *prometheus.Registry, read, write int64) {
+	t.Helper()
+	want := fmt.Sprintf(`
+# HELP simplyblock_pnfs_mds_client_bytes_total Bytes a pNFS client sent through the metadata server.
+# TYPE simplyblock_pnfs_mds_client_bytes_total counter
+simplyblock_pnfs_mds_client_bytes_total{client=%[1]q,direction="read"} %[2]d
+simplyblock_pnfs_mds_client_bytes_total{client=%[1]q,direction="write"} %[3]d
+`, worker3Name, read, write)
+	if err := testutil.GatherAndCompare(reg, strings.NewReader(want)); err != nil {
+		t.Error(err)
+	}
+}
+
+// Every byte counts, those under the log's threshold too. A client is there at
+// zero from the first look, so its first bytes are an increase.
+func TestAClientsBytesThroughTheServerAreCounted(t *testing.T) {
+	p := newFakeProc(t)
+	w, reg := watchWithMetrics(t, p)
+	p.client(5, 1<<30, 1<<30)
+	w.Tick()
+	wantClientBytes(t, reg, 0, 0)
+	p.client(5, 1<<30+4096, 1<<30+8192)
+	w.Tick()
+	wantClientBytes(t, reg, 4096, 8192)
+}
+
+// A client that reconnects gets a new directory, and the old one goes away
+// later. Its counter only grows through that: one that fell would read as a
+// reset, and Prometheus would count its bytes again.
+func TestAReconnectingClientKeepsOneCounter(t *testing.T) {
+	p := newFakeProc(t)
+	w, reg := watchWithMetrics(t, p)
+	p.client(5, 0, 0)
+	w.Tick()
+	p.client(5, 0, 1000)
+	w.Tick()
+	p.client(6, 0, 500)
+	w.Tick()
+	wantClientBytes(t, reg, 0, 1500)
+	if err := os.RemoveAll(filepath.Join(p.root, "fs/nfsd/clients/5")); err != nil {
+		t.Fatal(err)
+	}
+	w.Tick()
+	wantClientBytes(t, reg, 0, 1500)
 }

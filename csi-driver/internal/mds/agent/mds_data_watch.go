@@ -3,7 +3,8 @@
 
 // A watch over the data pNFS clients send through the guest's nfsd instead of
 // their layouts' devices, read from /proc and written to the agent's log,
-// which reaches the pod log the way the nfsd watchdog's does.
+// which reaches the pod log the way the nfsd watchdog's does, and counted in a
+// metric the pod serves.
 //
 // A client that cannot use its layout's device keeps working: its READs and
 // WRITEs go through this server, and nothing fails. In SFAM-2850 one client
@@ -22,6 +23,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/prometheus/client_golang/prometheus"
 )
 
 const (
@@ -42,9 +45,26 @@ type MDSDataWatch struct {
 	// ProcRoot is /proc, or a test's tree.
 	ProcRoot string
 	Log      Logger
+	// Bytes counts every client's data, or is nil to only log. See
+	// NewClientBytesCounter.
+	Bytes *prometheus.CounterVec
 
 	looked bool
 	last   map[string]clientMDSData
+}
+
+// NewClientBytesCounter registers the counter of the data each client sends
+// through this server. The operator's SimplyblockPNFSDataThroughMDS alert
+// reads it.
+func NewClientBytesCounter(reg prometheus.Registerer) (*prometheus.CounterVec, error) {
+	bytes := prometheus.NewCounterVec(prometheus.CounterOpts{
+		Name: "simplyblock_pnfs_mds_client_bytes_total",
+		Help: "Bytes a pNFS client sent through the metadata server.",
+	}, []string{"client", "direction"})
+	if err := reg.Register(bytes); err != nil {
+		return nil, err
+	}
+	return bytes, nil
 }
 
 // clientMDSData is one client's counts as its info file showed them.
@@ -114,6 +134,7 @@ func (w *MDSDataWatch) Tick() {
 		root = "/proc"
 	}
 	now := readClientMDSData(root)
+	w.count(now)
 	if w.looked {
 		for id, c := range now {
 			prev := w.last[id]
@@ -128,6 +149,23 @@ func (w *MDSDataWatch) Tick() {
 	}
 	w.looked = true
 	w.last = now
+}
+
+// count adds what each client sent since the last look to its counter, by the
+// client's name: a reconnecting client has two directories for a while. The
+// first look adds nothing, as in Tick.
+func (w *MDSDataWatch) count(now map[string]clientMDSData) {
+	if w.Bytes == nil {
+		return
+	}
+	for id, c := range now {
+		prev := w.last[id]
+		if !w.looked {
+			prev = c
+		}
+		w.Bytes.WithLabelValues(c.Name, "read").Add(float64(max(0, c.ReadBytes-prev.ReadBytes)))
+		w.Bytes.WithLabelValues(c.Name, "write").Add(float64(max(0, c.WriteBytes-prev.WriteBytes)))
+	}
 }
 
 // RunMDSDataWatch ticks w every interval until ctx ends. A zero interval
