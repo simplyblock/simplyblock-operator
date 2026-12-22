@@ -113,6 +113,34 @@ test("a site whose host cannot be found is unknown, with the reason", async () =
   assert.match(r.message, /u-gone/);
 });
 
+// Quick protect: the plan it creates and the storage line it shows.
+const quick = (fn, ...args) => page.evaluate(([statuses, fn, args]) => {
+  const clusters = Object.entries(statuses).map(([name, st]) => discoveredCluster(name, null, null, st));
+  const disc = {clusters, byName: Object.fromEntries(clusters.map(c => [c.name, c]))};
+  return window[fn](disc, ...args);
+}, [statuses, fn, args]);
+
+test("Quick protect's new plan names each guest's storage host", async () => {
+  const plan = await page.evaluate(([statuses]) => {
+    const clusters = Object.entries(statuses).map(([name, st]) => discoveredCluster(name, null, null, st));
+    const disc = {clusters, byName: Object.fromEntries(clusters.map(c => [c.name, c]))};
+    return qpPlan([], {src: "guest-1", dst: "jeddah-host", planName: "p"}, disc);
+  }, [statuses]);
+  assert.deepEqual(plan.sites.map(s => [s.cluster, s.storageHost || ""]), [["guest-1", "riyadh-host"], ["jeddah-host", ""]]);
+});
+
+test("Quick protect's storage line places both clusters", async () => {
+  const r = await quick("qpStorage", "guest-1", "jeddah-host");
+  assert.equal(r.blocking, "");
+  assert.deepEqual(r.rows.map(x => [x.cluster, x.host, x.own]), [["guest-1", "riyadh-host", false], ["jeddah-host", "jeddah-host", true]]);
+  assert.equal(r.guests, true);
+});
+
+test("Quick protect is blocked by a cluster whose storage host cannot be found", async () => {
+  const r = await quick("qpStorage", "guest-3", "jeddah-host");
+  assert.match(r.blocking, /u-gone/);
+});
+
 test("a cluster the hub does not know says so", async () => {
   const r = await hostOf("nowhere");
   assert.equal(r.host, "");
