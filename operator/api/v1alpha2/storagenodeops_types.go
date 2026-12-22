@@ -322,8 +322,8 @@ type RemovalStatus struct {
 // that call from one recorded before it.
 type RestartCallStatus struct {
 	// AnswerBefore is the node's last_restart_refusal_at as read just before
-	// the latest call, empty when the node had none. Only an answer dated
-	// after it answers this operation.
+	// the latest call, empty when the node had none. Only an answer with
+	// another time answers this operation.
 	// +optional
 	AnswerBefore string `json:"answerBefore,omitempty"`
 

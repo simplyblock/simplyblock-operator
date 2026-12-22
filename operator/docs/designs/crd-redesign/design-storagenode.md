@@ -1766,7 +1766,8 @@ reason, and asks again until its deadline; a held `Shutdown` also says that
 decision and ends the operation. A 5xx or no answer is retried. The removal's
 own shutdown is read the same way and holds with `RemovalDeferred`. A step that
 outlives its deadline keeps its last message in the failure, so the reason it
-held on survives into the final status. A restart is the exception, because the
+held on survives into the final status, without the "it is asked again" that no
+longer holds. A restart is the exception, because the
 control plane answers it with its own codes from sbcli#1924: 409 for a restart
 it refuses and 503 for one it cannot run yet, both having changed nothing. A 409
 to a restart ends the operation with the reason, and a 503 holds with
@@ -1807,12 +1808,21 @@ answer, to whichever caller restarted it: a rolling restart, a maintenance
 window, a relocation, or the CLI. So each restart call records in
 `status.restartCall`, in the same write as the step's claim and so before the
 call, the time of the answer the node carried just before it. An answer is this
-operation's when it is dated after that time, both times on the control plane's
-clock. A time read from the operator's clock, such as when the operation
+operation's when its time is another one. The node never puts an older answer
+back, so any other time is a later answer, and comparing for difference rather
+than order leaves out the clocks of the control plane's hosts, which need not
+agree. The times are compared as instants, so one spelled two ways is one
+answer. A time read from the operator's clock, such as when the operation
 started, read a refusal of the `Restart` queued ahead of it as its own, since
 the next one is admitted seconds after. An answer recorded after the call to
 another caller's restart made after it is still misread; only an answer that
 names its call ends that (sbcli#1937).
+
+A CRD installed before `status.restartCall` prunes it and accepts the rest of
+the write, claim included, and a call made then is one whose answer and images
+are never read. The call checks that the record came back from the API server,
+as the claim does, and is held with the claim's own error until the CRDs are
+upgraded.
 
 `Departing` reads the answer only while the node is still `online`, and a node
 that has left `online` has departed; `Awaiting` reads it while no restart or
@@ -1833,10 +1843,13 @@ the call did start marks the node `in_restart`, which is waited on.
 `RestartNotLanded`.** `Awaiting` reads `offline` a minute after it was entered,
 which is past the moment the control plane takes to mark a restart `in_restart`,
 as a restart that has not landed. A restart its own restart task carries on
-records no answer, so a node with no answer since the call is left to that task.
-A control plane that records no answers, or a call that recorded no answer time,
-cannot be told apart from a restart that failed or has not run, and the step
-says so. It neither fails nor restarts the node there. It says what it reads
+records no answer, so the task may carry on a restart with no answer since the
+call. The control plane also records nothing when it cannot read its task list,
+another of its drivers holds the restart, the record fails, or the replica
+running the restart goes, so the step says only that the task may carry it on,
+and that the control plane's log says if not. A control plane that records no
+answers, or a call that recorded no answer time, cannot be told apart from a
+restart that failed or has not run, and the step says so. It neither fails nor restarts the node there. It says what it reads
 and that `spec.abort` or a delete stops the wait. At its deadline it fails with
 what it read, without what it told the reader to do while it waited.
 
@@ -1846,7 +1859,10 @@ image is not reported `Succeeded`, since an upgrade reads that as done: the
 operation fails with both names, as a rolling restart's image check does. The
 control plane stores an image behind its registry prefix, which the operator
 does not know, so a running name that ends in `/` and the asked name is the
-same image, and a node that reports no image is not checked.
+same image, and a node that reports no image is not checked. The images are
+checked before `newSsdPcie` is listed: a node on other images was started by
+something other than the call, and the control plane's restart task adds no
+devices.
 
 **A `Restart` that finds the node shutting down holds.** A node `in_shutdown` is
 `offline` once the shutdown ends, and a restart of an offline node needs no
@@ -3586,8 +3602,8 @@ type RemovalStatus struct {
 // that call from one recorded before it.
 type RestartCallStatus struct {
 	// AnswerBefore is the node's last_restart_refusal_at as read just before
-	// the latest call, empty when the node had none. Only an answer dated
-	// after it answers this operation.
+	// the latest call, empty when the node had none. Only an answer with
+	// another time answers this operation.
 	// +optional
 	AnswerBefore string `json:"answerBefore,omitempty"`
 

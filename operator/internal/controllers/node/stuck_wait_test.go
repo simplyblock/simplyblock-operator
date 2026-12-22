@@ -395,7 +395,7 @@ func TestARestartThatLeftTheNodeOfflineSaysSo(t *testing.T) {
 		want     string
 	}{
 		{"a control plane that records no answers", false, true, "the restart failed or has not run"},
-		{"a control plane that answered nothing since the call", true, true, "recorded no answer"},
+		{"a control plane that answered nothing since the call", true, true, "its restart task may carry it on"},
 		{"a call that recorded no answer time", true, false, "the restart failed or has not run"},
 	} {
 		t.Run(c.name, func(t *testing.T) {

@@ -4,9 +4,10 @@
 // What a Restart makes of the control plane's answers: the answer to its call,
 // 409 for a refusal and 503 for `not now`, and the answer the control plane
 // records on the node for a restart it stopped in the background
-// (sbcli#1924), which a Restart reads as its own only when it was recorded after
-// its latest call. Also what it asks for again on `not now`, and how often, and
-// the images a node back online runs.
+// (sbcli#1924), which a Restart reads as its own only when it was recorded since
+// its latest call, whose record has to be stored. Also what it asks for again on
+// `not now`, and how often, and the images a node back online runs, which are
+// checked before its devices are listed.
 
 package node
 
@@ -15,12 +16,15 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/utils/ptr"
+	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 
 	"github.com/simplyblock/atlas/statemachine"
 
@@ -126,7 +130,8 @@ func TestARestartQueuedBehindARefusedOneDoesNotInheritItsRefusal(t *testing.T) {
 // before this operation's call was read as this operation's answer. A refusal
 // failed the operation, and a `not now` asked for the restart again. Neither
 // is acted on, nor is a fresh answer read by an operation whose call recorded
-// no answer time.
+// no answer time. The answer time the call read is the same answer however it
+// is spelled.
 func TestAnAnswerRecordedBeforeTheCallIsNotTheOperations(t *testing.T) {
 	answeredAt := time.Now().Add(-20 * time.Second)
 	for _, c := range []struct {
@@ -135,16 +140,24 @@ func TestAnAnswerRecordedBeforeTheCallIsNotTheOperations(t *testing.T) {
 		// recorded is whether the call recorded the answer as the latest
 		// before it. An operation started before the record existed has none.
 		recorded bool
+		// spelled is how the call wrote the answer time down, the control
+		// plane's spelling when empty.
+		spelled string
 	}{
-		{"a refusal before the call", "the host cannot run the node", true},
-		{"a not now before the call", "not now: a peer restarts", true},
-		{"a call that recorded no answer time", "the host cannot run the node", false},
+		{"a refusal before the call", "the host cannot run the node", true, ""},
+		{"a not now before the call", "not now: a peer restarts", true, ""},
+		{"a call that recorded no answer time", "the host cannot run the node", false, ""},
+		{"an answer time spelled another way", "the host cannot run the node", true,
+			answeredAt.UTC().Format("2006-01-02 15:04:05.999999999-07:00")},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			api := aControlPlane().reporting(nodeStatusOffline).answering(c.answer, answeredAt)
 			ops := enteredAgo("a-restart", simplyblockv1alpha2.StorageNodeOpsActionRestart, stepAwaiting, 4*time.Minute)
 			if c.recorded {
 				calledAgo(ops, 10*time.Second, answeredAt, 0)
+				if c.spelled != "" {
+					ops.Status.RestartCall.AnswerBefore = c.spelled
+				}
 			}
 			r, apiClient := anOpsWorld(t, api, ops)
 			lockedBy(t, apiClient, "a-restart")
@@ -463,6 +476,108 @@ func TestARestartBackOnOtherImagesIsNotReportedAsDone(t *testing.T) {
 				t.Errorf("message = %q, want both images named", got.Status.Message)
 			}
 		})
+	}
+}
+
+// Regression: 2026-12-22-restart-cr-wedge (review): an answer was the
+// operation's only when it was dated after the answer time the call read. The
+// control plane writes both on whichever of its hosts ran the restart, and a
+// host whose clock is behind dated a later answer before the earlier one, which
+// was then ignored. The node keeps only its latest answer, so one with any other
+// time is the operation's.
+func TestAnAnswerDatedBeforeTheOneTheCallReadIsStillNew(t *testing.T) {
+	const refusal = "Node node-1111 cannot reserve its huge pages: 2 GiB short"
+	read := time.Now().Add(-time.Minute)
+	api := aControlPlane().reporting(nodeStatusOffline).answering(refusal, read.Add(-30*time.Second))
+	ops := enteredAgo("a-restart", simplyblockv1alpha2.StorageNodeOpsActionRestart, stepAwaiting, 4*time.Minute)
+	r, apiClient := anOpsWorld(t, api, calledAgo(ops, 2*time.Minute, read, 0))
+	lockedBy(t, apiClient, "a-restart")
+
+	pass(t, r, "a-restart")
+
+	got := operationRead(t, apiClient, "a-restart")
+	if got.Status.Phase != simplyblockv1alpha2.StorageNodeOpsPhaseFailed ||
+		!strings.Contains(got.Status.Message, refusal) {
+		t.Errorf("phase = %q (%s), want Failed with the control plane's refusal", got.Status.Phase, got.Status.Message)
+	}
+}
+
+// pruningTheRestartCall is an API server whose schema has no
+// status.restartCall: it applies a status write and answers with the object
+// the record was pruned from, as a CRD installed before the field does.
+func pruningTheRestartCall() interceptor.Funcs {
+	prune := func(obj client.Object) {
+		if ops, ok := obj.(*simplyblockv1alpha2.StorageNodeOps); ok {
+			ops.Status.RestartCall = nil
+		}
+	}
+	return interceptor.Funcs{
+		SubResourcePatch: func(
+			ctx context.Context, c client.Client, subResource string,
+			obj client.Object, patch client.Patch, opts ...client.SubResourcePatchOption,
+		) error {
+			prune(obj)
+			return c.SubResource(subResource).Patch(ctx, obj, patch, opts...)
+		},
+		SubResourceUpdate: func(
+			ctx context.Context, c client.Client, subResource string,
+			obj client.Object, opts ...client.SubResourceUpdateOption,
+		) error {
+			prune(obj)
+			return c.SubResource(subResource).Update(ctx, obj, opts...)
+		},
+	}
+}
+
+// Regression: 2026-12-22-restart-cr-wedge (review): against a CRD installed
+// before status.restartCall, the API server dropped the record and accepted the
+// claim, and the restart was called with no record behind it, so its answer and
+// its images were never read. The call is held, as a claim that was not stored
+// is, until the CRDs are upgraded.
+func TestARestartCallWhoseRecordWasNotStoredIsNotMade(t *testing.T) {
+	api := aControlPlane().reporting(nodeStatusOffline)
+	ops := enteredAgo("a-restart", simplyblockv1alpha2.StorageNodeOpsActionRestart, stepRequesting, 0)
+	r, apiClient := anOpsWorldWith(t, api, pruningTheRestartCall(), ops)
+	lockedBy(t, apiClient, "a-restart")
+
+	// The held call is the pass's own error, so the pass is not asserted on.
+	_, _ = r.Reconcile(context.Background(), ctrlRequest("a-restart"))
+
+	if asked := api.asked("RestartNode"); asked != 0 {
+		t.Errorf("RestartNode was issued %d time(s) with no record of the call stored", asked)
+	}
+	got := operationRead(t, apiClient, "a-restart")
+	if got.Status.Phase != simplyblockv1alpha2.StorageNodeOpsPhaseRunning ||
+		!strings.Contains(got.Status.Message, "status.restartCall") {
+		t.Errorf("phase = %q (%s), want the call held on the record that was not stored",
+			got.Status.Phase, got.Status.Message)
+	}
+}
+
+// Regression: 2026-12-22-restart-cr-wedge (review): a Restart that adds devices
+// listed them on the node before it checked the images the node came back on.
+// A node back on other images was started by something other than the call, and
+// the control plane's own restart task adds no devices, so they are not listed.
+func TestARestartBackOnOtherImagesListsNoDevices(t *testing.T) {
+	api := aControlPlane().reporting(nodeStatusOnline)
+	reading := api.nodes[opsNodeID]
+	reading.SpdkImage = "simplyblock/spdk:26.3.0"
+	api.nodes[opsNodeID] = reading
+	ops := calledAgo(aRestartAdding("a-restart", stepAwaiting, "0000:04:00.0"),
+		5*time.Minute, time.Now().Add(-time.Hour), 0)
+	ops.Status.RestartCall.SpdkImage = "simplyblock/spdk:26.4.0"
+	r, apiClient := anOpsWorld(t, api, ops)
+	lockedBy(t, apiClient, "a-restart")
+	listingDevices(t, apiClient, "0000:02:00.0")
+
+	pass(t, r, "a-restart")
+
+	got := operationRead(t, apiClient, "a-restart")
+	if got.Status.Phase != simplyblockv1alpha2.StorageNodeOpsPhaseFailed {
+		t.Errorf("phase = %q (%s), want Failed on the other images", got.Status.Phase, got.Status.Message)
+	}
+	if listed := opsNodeDevices(t, apiClient); slices.Contains(listed, "0000:04:00.0") {
+		t.Errorf("the node lists %v, a device of a restart that did not run", listed)
 	}
 }
 

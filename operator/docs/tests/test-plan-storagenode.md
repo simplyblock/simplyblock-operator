@@ -497,13 +497,17 @@ Files: `operator/internal/controllers/node/actions_test.go`, `stuck_wait_test.go
 | U-686     | The control plane's answer times are read with a `T` or a space, with or without a zone, and an unreadable one answers nothing                                                                    | Positive   | `TestControlPlaneTimesAreRead`                                                                  |
 | U-687     | A `Restart` that finds its node `in_shutdown` holds with `ActionDeferred` rather than failing (2026-12-22-restart-cr-wedge, review)                                                               | Regression | `TestARestartIntoANodeShuttingDownHolds`                                                        |
 | U-688     | A Restart queued behind one the control plane refused does not read that refusal as its own, and holds the node through its own restart (2026-12-22-restart-cr-wedge, review)                     | Regression | `TestARestartQueuedBehindARefusedOneDoesNotInheritItsRefusal`                                   |
-| U-689     | An answer recorded before the operation's call, a refusal or a `not now`, is not acted on, nor is any answer when the call recorded no answer time (2026-12-22-restart-cr-wedge, review)          | Regression | `TestAnAnswerRecordedBeforeTheCallIsNotTheOperations`                                           |
+| U-689     | An answer recorded before the call, a refusal or a `not now`, however its time is spelled, is not acted on, nor is any answer to a call that recorded none (2026-12-22-restart-cr-wedge, review)  | Regression | `TestAnAnswerRecordedBeforeTheCallIsNotTheOperations`                                           |
 | U-690     | `Departing` departs once the node has left `online`, and `Awaiting` reads the answer (2026-12-22-restart-cr-wedge, review)                                                                        | Regression | `TestADepartingRestartLeavesTheAnswerToAwaiting`                                                |
 | U-691     | A restart is asked for again one, two, then four minutes after the latest call, and after three such calls holds with `RestartNotLanded` (2026-12-22-restart-cr-wedge, review)                    | Regression | `TestARestartAskedForAgainBacksOffAndStops`                                                     |
 | U-692     | A 409 to a restart call ends the operation with the reason, and a 503 holds with `ActionDeferred` and the reason (2026-12-22-restart-cr-wedge, review)                                            | Regression | `TestARestartCallsAnswerIsReadAsTheControlPlaneMeansIt`                                         |
 | U-693     | A restart asked for again reads its own call's 409 and 503 the same way; after a 503 or a 5xx the answer it was made on is new again, and the call counts (2026-12-22-restart-cr-wedge, review)   | Regression | `TestARestartAskedForAgainReadsTheCallsAnswer`                                                  |
 | U-694     | A Restart ended at `Requesting` after it took the step's claim warns with `ActionLeftRunning`; one that took none, or holds on a 503, does not (2026-12-22-restart-cr-wedge, review)              | Regression | `TestARestartEndedAtRequestingAfterItsCallSaysItMayRun`                                         |
 | U-695     | A Restart back `online` on images other than it asked for fails with both; a name behind a registry prefix is the same, and none reported is not checked (2026-12-22-restart-cr-wedge, review)    | Regression | `TestARestartBackOnOtherImagesIsNotReportedAsDone`                                              |
+| U-697     | An answer dated before the answer time the call read, as a control plane host with its clock behind writes it, is still the operation's (2026-12-22-restart-cr-wedge, review)                     | Regression | `TestAnAnswerDatedBeforeTheOneTheCallReadIsStillNew`                                            |
+| U-698     | A restart call whose `status.restartCall` the API server did not store is not made, and is held as an unstored claim is (2026-12-22-restart-cr-wedge, review)                                     | Regression | `TestARestartCallWhoseRecordWasNotStoredIsNotMade`                                              |
+| U-699     | A Restart with `newSsdPcie` whose node is back on other images fails without listing the devices (2026-12-22-restart-cr-wedge, review)                                                            | Regression | `TestARestartBackOnOtherImagesListsNoDevices`                                                   |
+| U-700     | A step held on a 409 or a restart's 503 fails at its deadline with the reason and any hint, without `it is asked again` (2026-12-22-restart-cr-wedge, review)                                     | Regression | `TestAStepHeldOnADeferralDropsWhatIsNextAtItsDeadline`                                          |
 
 ### Operation: Volume Classification (design §8.1)
 
@@ -1125,17 +1129,17 @@ eviction, the kubelet, and the reboot.
 
 | Class       | Scenarios | Covered | Not covered |
 |-------------|-----------|---------|-------------|
-| Unit        | 457       | 352     | 105         |
+| Unit        | 461       | 356     | 105         |
 | Integration | 54        | 0       | 54          |
 | E2E         | 26        | 0       | 26          |
 | Manual      | 5         | 0       | 5           |
-| **Total**   | **541**   | **351** | **190**     |
+| **Total**   | **545**   | **355** | **190**     |
 
 Eight further scenarios are struck through: they describe a system this one no
 longer is, and each names the row that replaced it. They are excluded from the
 counts.
 
-Two hundred and seventy-one distinct test functions cover the three hundred and fifty-one
+Two hundred and seventy-five distinct test functions cover the three hundred and fifty-five
 covered scenarios, because a table-driven test satisfies one identifier per
 subtest and several rows are two halves of one assertion.
 
