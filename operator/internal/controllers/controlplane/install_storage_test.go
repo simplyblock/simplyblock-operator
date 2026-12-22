@@ -18,6 +18,7 @@ import (
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
 	storagev1 "k8s.io/api/storage/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
@@ -387,5 +388,42 @@ func TestAwaitingStorageRepairsAStalePlugin(t *testing.T) {
 	}
 	if !slices.ContainsFunc(ds.Spec.Template.Spec.Volumes, func(v corev1.Volume) bool { return v.Name == "host-etc" }) {
 		t.Fatalf("the plugin was not re-applied: volumes %v", ds.Spec.Template.Spec.Volumes)
+	}
+}
+
+// Every install step after AwaitingStorage applies the plugin again, so a
+// wrong setting, such as an unreachable KMIP endpoint the FoundationDB claims
+// fail on, is corrected during the install and not only once it is Available
+// (U-226). What the step itself returns is not asserted.
+func TestTheLaterInstallStepsReapplyThePlugin(t *testing.T) {
+	for _, step := range []installStep{
+		stepApplyingFoundationDB, stepAwaitingFoundationDB, stepBuildingIndices, stepApplyingAPI, stepAwaitingAPI,
+	} {
+		t.Run(string(step), func(t *testing.T) {
+			cp := atStep(localClassControlPlane(), step)
+			stale := pluginDaemonSet(4, 4)
+			r, _ := storageReconciler(t, cp, stale)
+			_, _, _ = r.performInstallStep(context.Background(), cp, step)
+			var ds appsv1.DaemonSet
+			if err := r.Get(context.Background(), client.ObjectKeyFromObject(stale), &ds); err != nil {
+				t.Fatal(err)
+			}
+			if !slices.ContainsFunc(ds.Spec.Template.Spec.Volumes, func(v corev1.Volume) bool { return v.Name == "host-etc" }) {
+				t.Fatalf("the plugin was not re-applied in %s", step)
+			}
+		})
+	}
+}
+
+// An install on a platform class writes no plugin in the later steps (U-227).
+func TestTheLaterInstallStepsWriteNoPluginForAPlatformClass(t *testing.T) {
+	cp := atStep(localControlPlane(), stepApplyingAPI)
+	cp.Status.StorageClassName = "standard"
+	r, _ := storageReconciler(t, cp)
+	_, _, _ = r.performInstallStep(context.Background(), cp, stepApplyingAPI)
+	var ds appsv1.DaemonSet
+	err := r.Get(context.Background(), client.ObjectKey{Namespace: testNamespace, Name: localStorageName}, &ds)
+	if !apierrors.IsNotFound(err) {
+		t.Fatalf("Get plugin = %v, want NotFound", err)
 	}
 }

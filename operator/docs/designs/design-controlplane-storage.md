@@ -529,7 +529,7 @@ The KMIP server is a dependency of every encrypted volume's staging. After a ful
 
 ## 6. Deployment by the Operator
 
-The ControlPlane's installation machine applies every object below in its `ApplyingStorage` step, and waits for the plugin in `AwaitingStorage`, both before FoundationDB (§6.9). The objects exist only while the control plane's class (§6.6) is `simplyblock-controlplane-storage`, and once the install is complete the steady state re-applies them with everything else the install created.
+The ControlPlane's installation machine applies every object below in its `ApplyingStorage` step, and waits for the plugin in `AwaitingStorage`, both before FoundationDB (§6.9). The objects exist only while the control plane's class (§6.6) is `simplyblock-controlplane-storage`, every later install step applies them again, and once the install is complete the steady state re-applies them with everything else the install created.
 
 ### 6.1 Namespace
 
@@ -663,7 +663,7 @@ done    = desiredNumberScheduled ≥ 1
 
 `coordinators + 1` is the number of workers FoundationDB's log class asks for when it spreads one process per worker (`decideFDBSpread` in `fdb_placement.go`), and a cluster with fewer eligible nodes needs only the ones it has. While it holds, the step reports what it waits on through the existing `AwaitingDependency` event and `status.message`: no node in the plugin's placement, the plugin ready on `n` of `needed` nodes, or `n` of `needed` nodes with room for a FoundationDB volume.
 
-Every pass of `AwaitingStorage` applies the driver's objects again before it counts, as the steady state does. A plugin an earlier operator built wrong is then repaired by an upgraded operator while the install waits, instead of holding the install past its deadline. An apply of unchanged objects changes nothing on the server.
+Every pass of `AwaitingStorage` applies the driver's objects again before it counts, as the steady state does. A plugin an earlier operator built wrong is then repaired by an upgraded operator while the install waits, instead of holding the install past its deadline. An apply of unchanged objects changes nothing on the server. Every later install step applies them again too, so a setting the FoundationDB claims fail on, such as an unreachable KMIP endpoint, is corrected by editing the ControlPlane while the install holds, and does not wait for the steady state that the failing claims keep the install from reaching.
 
 The step gates FoundationDB only. The control plane's Prometheus is applied later, in `ApplyingAPI`, with the management API's objects, and it is a non-essential component, as it is today. A cluster with room for FoundationDB but not for two 20Gi Prometheus volumes on two nodes finishes the install, and its Prometheus pods stay `Pending` with the scheduler's capacity message while the control plane reports Degraded.
 

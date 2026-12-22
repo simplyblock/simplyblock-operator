@@ -379,6 +379,15 @@ func (r *ControlPlaneReconciler) install(
 func (r *ControlPlaneReconciler) performInstallStep(
 	ctx context.Context, cp *simplyblockv1alpha2.ControlPlane, current installStep,
 ) (done bool, held string, err error) {
+	// The steps after the storage steps apply the plugin again too, so a
+	// setting the database's claims fail on, such as an unreachable KMIP
+	// endpoint, is corrected during the install. An unchanged apply changes
+	// nothing on the server.
+	if current != stepApplyingStorage && current != stepAwaitingStorage && usesLocalStorage(cp) {
+		if err := r.applyStorageOrReport(ctx, cp); err != nil {
+			return false, "", err
+		}
+	}
 	switch current {
 	case stepApplyingStorage:
 		if err := r.recordChosenClass(ctx, cp); err != nil {
