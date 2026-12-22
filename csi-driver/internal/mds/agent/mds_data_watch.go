@@ -72,44 +72,42 @@ type clientMDSData struct {
 	ReadBytes, WriteBytes int64
 }
 
-// readClientMDSData reads every client's counts under <root>/fs/nfsd/clients,
-// keyed by the client's directory. A client whose info carries no counts, on
-// a kernel without them, is left out, and so is one that goes away while it is
-// read.
-func readClientMDSData(root string) map[string]clientMDSData {
+// readClientInfos reads every client's info file under <root>/fs/nfsd/clients
+// as its fields, keyed by the client's directory. A client that goes away
+// while it is read is left out.
+func readClientInfos(root string) map[string]map[string]string {
 	dirs, err := os.ReadDir(filepath.Join(root, "fs", "nfsd", "clients"))
 	if err != nil {
 		return nil
 	}
-	out := map[string]clientMDSData{}
+	out := map[string]map[string]string{}
 	for _, dir := range dirs {
 		data, err := os.ReadFile(filepath.Join(root, "fs", "nfsd", "clients", dir.Name(), "info"))
 		if err != nil {
 			continue
 		}
-		var c clientMDSData
-		var haveRead, haveWrite bool
+		fields := map[string]string{}
 		for _, line := range strings.Split(string(data), "\n") {
-			key, value, ok := strings.Cut(line, ": ")
-			if !ok {
-				continue
-			}
-			switch key {
-			case "address":
-				c.Address = unquote(value)
-			case "name":
-				c.Name = unquote(value)
-			case "pnfs mds read bytes":
-				c.ReadBytes, err = strconv.ParseInt(value, 10, 64)
-				haveRead = err == nil
-			case "pnfs mds write bytes":
-				c.WriteBytes, err = strconv.ParseInt(value, 10, 64)
-				haveWrite = err == nil
+			if key, value, ok := strings.Cut(line, ": "); ok {
+				fields[key] = unquote(value)
 			}
 		}
-		if haveRead && haveWrite {
-			out[dir.Name()] = c
+		out[dir.Name()] = fields
+	}
+	return out
+}
+
+// readClientMDSData is every client's counts, keyed as readClientInfos. A
+// client whose info carries no counts, on a kernel without them, is left out.
+func readClientMDSData(root string) map[string]clientMDSData {
+	out := map[string]clientMDSData{}
+	for id, f := range readClientInfos(root) {
+		read, rerr := strconv.ParseInt(f["pnfs mds read bytes"], 10, 64)
+		written, werr := strconv.ParseInt(f["pnfs mds write bytes"], 10, 64)
+		if rerr != nil || werr != nil {
+			continue
 		}
+		out[id] = clientMDSData{Address: f["address"], Name: f["name"], ReadBytes: read, WriteBytes: written}
 	}
 	return out
 }

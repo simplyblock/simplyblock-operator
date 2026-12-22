@@ -228,6 +228,14 @@ func run(
 	if err != nil {
 		return err
 	}
+	if err := registry.Register(&agent.GuestMetrics{
+		ProcRoot: "/proc",
+		Role:     guest.Role,
+		StuckFor: nfsdWatchdog.StuckFor,
+		Paths:    keeper.States,
+	}); err != nil {
+		return err
+	}
 	go agent.RunMDSDataWatch(ctx, &agent.MDSDataWatch{Log: agent.KlogLogger{}, Bytes: clientBytes}, mdsData)
 	go serveMetrics(ctx, metricsListen, registry)
 	go keeper.Run(ctx, pathInterval)
