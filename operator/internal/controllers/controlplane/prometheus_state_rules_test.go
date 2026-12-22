@@ -114,6 +114,8 @@ func TestEachResolvableStateHasAnAlert(t *testing.T) {
 		"SimplyblockFenceRemediationBlocked":     {"simplyblock_storagefenceremediation_phase_state", "critical"},
 		"SimplyblockFenceRemediationPending":     {"simplyblock_storagefenceremediation_phase_state", "warning"},
 		"SimplyblockWorkerOutOfService":          {"simplyblock_storagefenceremediation_phase_state", "warning"},
+		// pNFS metadata server.
+		"SimplyblockPNFSDataThroughMDS": {"simplyblock_pnfs_mds_client_bytes_total", "warning"},
 		// Gauges that existed with no alert (the event audit's gap 1).
 		"SimplyblockControlPlaneComponentNotReady": {"simplyblock_controlplane_component_ready_count", "warning"},
 		"SimplyblockStoragePoolFullyProvisioned":   {"simplyblock_storagepool_provisioned_bytes", "warning"},
@@ -176,9 +178,19 @@ var labelValue = regexp.MustCompile(`"[^"]*"`)
 // operatorMetricNames are the metric names the operator's own source declares.
 func operatorMetricNames(t *testing.T) map[string]bool {
 	t.Helper()
+	return declaredMetricNames(t, filepath.Join("..", ".."))
+}
+
+// mdsMetricNames are the metric names the pNFS metadata server's guest declares.
+func mdsMetricNames(t *testing.T) map[string]bool {
+	t.Helper()
+	return declaredMetricNames(t, filepath.Join("..", "..", "..", "..", "csi-driver", "internal", "mds"))
+}
+
+func declaredMetricNames(t *testing.T, root string) map[string]bool {
+	t.Helper()
 	declared := regexp.MustCompile(`Name:\s*"(simplyblock_[a-z0-9_]+)"`)
 	names := map[string]bool{}
-	root := filepath.Join("..", "..")
 	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
 		if err != nil || d.IsDir() || !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
 			return err
@@ -200,17 +212,18 @@ func operatorMetricNames(t *testing.T) map[string]bool {
 
 // TestEveryStateAlertReadsAMetricThatExists: a rule over a misspelt metric
 // matches nothing and stays silent forever. Every metric a rule reads is either
-// declared in the operator's source or listed as the management API's.
+// declared in the operator's or the metadata server's source, or listed as the
+// management API's.
 func TestEveryStateAlertReadsAMetricThatExists(t *testing.T) {
-	operator := operatorMetricNames(t)
+	operator, mds := operatorMetricNames(t), mdsMetricNames(t)
 	for name, rule := range stateAlerts(t) {
 		expr, _ := rule["expr"].(string)
 		// A label's value is not a metric: job="simplyblock_api".
 		for _, m := range metricName.FindAllString(labelValue.ReplaceAllString(expr, `""`), -1) {
-			if operator[m] || slices.Contains(controlPlaneMetrics, m) {
+			if operator[m] || mds[m] || slices.Contains(controlPlaneMetrics, m) {
 				continue
 			}
-			t.Errorf("%s reads %s, which neither the operator declares nor controlPlaneMetrics lists", name, m)
+			t.Errorf("%s reads %s, which neither the operator nor the metadata server declares, nor controlPlaneMetrics lists", name, m)
 		}
 	}
 	for _, m := range controlPlaneMetrics {

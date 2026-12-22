@@ -480,6 +480,7 @@ on the direct path across a restart, not a unit test.
 | F-20 | Regression (run `pnfs-1791620302`): with zeroed layouts on, data written through a layout before an MDS restart reads back intact on another node                                                                     | Regression | —                                                          |
 | F-21 | Regression (SFAM-2850): a metadata server failover fences a client mid-write. Its mount is back on its namespace within the device retry of two minutes, and nothing reports `PNFSDataThroughMDS`                     | Regression | —                                                          |
 | F-22 | A pod writes unaligned O_DIRECT for six minutes: the node probes the mount at most every 30s, and one `PNFSDataThroughMDS` event names both causes                                                                    | Positive   | —                                                          |
+| F-23 | A client writes over 1 MiB a minute through the metadata server for 10 minutes: `SimplyblockPNFSDataThroughMDS` fires for that client only, and resolves once its data goes direct                                    | Positive   | —                                                          |
 
 ---
 
