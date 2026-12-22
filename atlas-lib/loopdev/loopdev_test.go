@@ -39,6 +39,7 @@ func (k *fakeKernel) Stat(path string) (FileID, error) {
 }
 
 func (k *fakeKernel) Backing(device string) (FileID, error) {
+	k.calls = append(k.calls, "backing "+filepath.Base(device))
 	if k.backingErr != nil {
 		return FileID{}, k.backingErr
 	}
@@ -197,6 +198,25 @@ func TestFindFailsWhenADeviceCannotBeRead(t *testing.T) { // L-17
 	k.backingErr = syscall.EACCES
 	if _, found, err := m.Find(path); !errors.Is(err, syscall.EACCES) || found {
 		t.Fatalf("Find = %v, %v; want EACCES", found, err)
+	}
+}
+
+func TestFindAsksOnlyDevicesWhoseFileHasTheSameName(t *testing.T) { // L-18
+	// Reading a device's identity stats its backing file, which hangs on a
+	// hung NFS mount, so a device backed by another file is not asked.
+	path := "/var/lib/simplyblock/controlplane-storage/pvc-a.img"
+	sys := sysTree(t, map[string]string{"loop0": "/mnt/nfs/other.img", "loop1": "/pvc-a.img"})
+	k := &fakeKernel{
+		files:   map[string]FileID{path: {Device: 2049, Inode: 77}},
+		devices: map[string]FileID{"loop0": {Device: 41, Inode: 1}, "loop1": {Device: 2049, Inode: 77}},
+	}
+	m := &Manager{Sys: sys, Dev: "/dev", Kernel: k}
+
+	if device, found, err := m.Find(path); err != nil || !found || device != "/dev/loop1" {
+		t.Fatalf("Find = %q, %v, %v; want /dev/loop1", device, found, err)
+	}
+	if slices.Contains(k.calls, "backing loop0") {
+		t.Fatalf("calls = %v, want loop0 not asked", k.calls)
 	}
 }
 

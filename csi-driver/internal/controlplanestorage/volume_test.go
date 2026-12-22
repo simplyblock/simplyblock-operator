@@ -537,3 +537,24 @@ func TestPrepareRootClosesTheRootToOtherUsers(t *testing.T) {
 		}
 	}
 }
+
+// U-228. Only a missing image is never attached: an image that cannot be
+// looked at fails, because not attached lets DeleteVolume remove it.
+func TestAnImageThatCannotBeStatedIsNotReportedUnattached(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root reads a directory of mode 0")
+	}
+	h := newHarness(t, 100*gib)
+	h.create(t, createReq("pvc-a", gib))
+	if err := os.Chmod(h.root, 0); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(h.root, 0o700) })
+
+	if _, attached, err := h.d.attachedImage("pvc-a"); err == nil {
+		t.Fatalf("attachedImage = %v, nil; want an error", attached)
+	}
+	if _, attached, err := h.d.attachedImage("pvc-missing"); err == nil || attached {
+		t.Fatalf("attachedImage of a missing image under an unreadable root = %v, %v; want an error", attached, err)
+	}
+}

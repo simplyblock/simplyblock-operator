@@ -11,6 +11,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -285,10 +286,13 @@ func (s *ControllerServer) DeleteVolume(
 }
 
 // attachedImage reports the loop device a volume's image is attached to. A
-// volume without an image is never attached.
+// volume without an image is never attached. Any other failure to look at the
+// image is an error, because not attached lets the caller remove it.
 func (d *Driver) attachedImage(name string) (string, bool, error) {
-	if _, err := os.Stat(d.imagePath(name)); err != nil {
+	if _, err := os.Stat(d.imagePath(name)); errors.Is(err, fs.ErrNotExist) {
 		return "", false, nil
+	} else if err != nil {
+		return "", false, err
 	}
 	return d.deps.Loops.Find(d.imagePath(name))
 }

@@ -142,6 +142,7 @@ func (m *Manager) Find(backing string) (device string, found bool, err error) {
 	if err != nil {
 		return "", false, err
 	}
+	base := filepath.Base(backing)
 	names, err := sysfs.List(m.Sys, blockClass)
 	if err != nil {
 		return "", false, fmt.Errorf("list %s: %w", filepath.Join(m.Sys, blockClass), err)
@@ -151,12 +152,17 @@ func (m *Manager) Find(backing string) (device string, found bool, err error) {
 			continue
 		}
 		// A device without a backing file has no attribute, which reads as
-		// an error and means the device is free.
-		if _, err := sysfs.ReadAttr(m.Sys, blockClass, name, backingAttr); err != nil {
+		// an error and means the device is free. The file's name survives a
+		// lost mount, and a device backed by a file of another name is not
+		// asked for its identity, which stats that file and would hang on a
+		// hung network mount. A deleted file's name carries a suffix, and its
+		// device cannot match anyway.
+		got, err := sysfs.ReadAttr(m.Sys, blockClass, name, backingAttr)
+		if err != nil || filepath.Base(got) != base {
 			continue
 		}
 		path := filepath.Join(m.Dev, name)
-		got, err := m.Kernel.Backing(path)
+		id, err := m.Kernel.Backing(path)
 		if errors.Is(err, syscall.ENXIO) {
 			// Detached since the attribute was read.
 			continue
@@ -164,7 +170,7 @@ func (m *Manager) Find(backing string) (device string, found bool, err error) {
 		if err != nil {
 			return "", false, fmt.Errorf("read the backing file of %s: %w", path, err)
 		}
-		if got == want {
+		if id == want {
 			return path, true, nil
 		}
 	}
