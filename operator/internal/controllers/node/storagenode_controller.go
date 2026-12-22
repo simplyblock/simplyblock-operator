@@ -1469,6 +1469,8 @@ func (r *StorageNodeReconciler) teardown(
 		if err := r.releaseSlot(ctx, node); err != nil {
 			return ctrl.Result{}, err
 		}
+		// The object goes: it is no backend node any more (observeNodeInfo).
+		observeNodeInfo(node.Spec.ClusterRef, node.Name, "")
 		controllerutil.RemoveFinalizer(node, NodeFinalizer)
 		return ctrl.Result{}, r.Update(ctx, node)
 	}
@@ -1483,6 +1485,8 @@ func (r *StorageNodeReconciler) teardown(
 	switch {
 	case apierrors.IsNotFound(err):
 		r.unregister(node)
+		// The object goes: it is no backend node any more (observeNodeInfo).
+		observeNodeInfo(node.Spec.ClusterRef, node.Name, "")
 		controllerutil.RemoveFinalizer(node, NodeFinalizer)
 		return ctrl.Result{}, r.Update(ctx, node)
 	case err != nil:
@@ -1521,6 +1525,8 @@ func (r *StorageNodeReconciler) teardown(
 	}
 
 	r.unregister(node)
+	// The object goes: it is no backend node any more (observeNodeInfo).
+	observeNodeInfo(node.Spec.ClusterRef, node.Name, "")
 	controllerutil.RemoveFinalizer(node, NodeFinalizer)
 	return ctrl.Result{}, r.Update(ctx, node)
 }
@@ -2030,6 +2036,7 @@ func (r *StorageNodeReconciler) observePhase(node *simplyblockv1alpha2.StorageNo
 		}
 		nodePhaseState.WithLabelValues(node.Spec.ClusterRef, node.Name, string(phase)).Set(value)
 	}
+	observeNodeInfo(node.Spec.ClusterRef, node.Name, node.Status.UUID)
 }
 
 // equalNodeStatus compares two statuses for the purpose of deciding whether to

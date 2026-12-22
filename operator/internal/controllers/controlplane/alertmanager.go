@@ -74,6 +74,10 @@ const (
 type inhibition struct {
 	sources, targets []string
 	equal            []string
+	// targetKinds narrows the targets to the alerts of the control plane's
+	// feed with one of these kinds (alert_feed.go). Empty means every alert
+	// of targets.
+	targetKinds []string
 }
 
 // inhibitions are the symptoms the default configuration mutes. Each names
@@ -108,6 +112,51 @@ var inhibitions = []inhibition{
 		targets: []string{"SimplyblockStorageClusterDegraded"},
 		equal:   []string{"cluster"},
 	},
+	// The states the control plane's alert feed has and the operator alerts
+	// on too: the operator's alert mutes the feed's for the same object, by
+	// the names the feed's rule takes from the info gauges, or by the
+	// cluster's id where both read the management API.
+	{
+		sources: []string{"SimplyblockStorageNodeOffline"},
+		targets: []string{feedAlertName}, targetKinds: []string{"node_offline"},
+		equal: []string{"node"},
+	},
+	// The control plane's unreachable and down are the Failed phase.
+	{
+		sources: []string{"SimplyblockStorageNodeFailed"},
+		targets: []string{feedAlertName}, targetKinds: []string{"node_down", "node_unavailable"},
+		equal: []string{"node"},
+	},
+	{
+		sources: []string{"SimplyblockStorageDeviceFailed", "SimplyblockStorageDeviceDegraded"},
+		targets: []string{feedAlertName}, targetKinds: []string{"device_unavailable"},
+		equal: []string{"node", "device"},
+	},
+	{
+		sources: []string{"SimplyblockStorageDeviceSlow"},
+		targets: []string{feedAlertName}, targetKinds: []string{"device_slow"},
+		equal: []string{"node", "device"},
+	},
+	{
+		sources: []string{"SimplyblockStorageDeviceSMARTFailing", "SimplyblockStorageDeviceSMARTWarning"},
+		targets: []string{feedAlertName}, targetKinds: []string{"device_unhealthy"},
+		equal: []string{"node", "device"},
+	},
+	{
+		sources: []string{"SimplyblockStorageClusterDegraded"},
+		targets: []string{feedAlertName}, targetKinds: []string{"cluster_degraded"},
+		equal: []string{"cluster"},
+	},
+	{
+		sources: []string{"SimplyblockStorageClusterSuspended"},
+		targets: []string{feedAlertName}, targetKinds: []string{"cluster_suspended"},
+		equal: []string{"cluster"},
+	},
+	{
+		sources: []string{"SimplyblockClusterCapacityCritical"},
+		targets: []string{feedAlertName}, targetKinds: []string{"cluster_capacity_critical"},
+		equal: []string{"cluster"},
+	},
 	// The operator's reconciles wait on a control plane that does not answer,
 	// and the requests it still took on its way down were slow or failed.
 	{
@@ -122,10 +171,15 @@ var inhibitions = []inhibition{
 
 // alertnameMatcher matches any of names.
 func alertnameMatcher(names []string) string {
-	if len(names) == 1 {
-		return fmt.Sprintf("alertname=%q", names[0])
+	return labelMatcher("alertname", names)
+}
+
+// labelMatcher matches label being any of values.
+func labelMatcher(label string, values []string) string {
+	if len(values) == 1 {
+		return fmt.Sprintf("%s=%q", label, values[0])
 	}
-	return fmt.Sprintf("alertname=~%q", strings.Join(names, "|"))
+	return fmt.Sprintf("%s=~%q", label, strings.Join(values, "|"))
 }
 
 // defaultAlertmanagerConfiguration routes every alert to nullReceiver, grouped
@@ -146,7 +200,11 @@ inhibit_rules:
 `)
 	for _, in := range inhibitions {
 		fmt.Fprintf(&b, "- source_matchers: [%s]\n", quoteYAML(alertnameMatcher(in.sources)))
-		fmt.Fprintf(&b, "  target_matchers: [%s]\n", quoteYAML(alertnameMatcher(in.targets)))
+		targets := quoteYAML(alertnameMatcher(in.targets))
+		if len(in.targetKinds) > 0 {
+			targets += ", " + quoteYAML(labelMatcher("kind", in.targetKinds))
+		}
+		fmt.Fprintf(&b, "  target_matchers: [%s]\n", targets)
 		fmt.Fprintf(&b, "  equal: [%s]\n", strings.Join(in.equal, ", "))
 	}
 	return b.String()

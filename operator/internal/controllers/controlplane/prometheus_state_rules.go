@@ -79,6 +79,7 @@ var controlPlaneMetrics = []string{
 	"simplyblock_cluster_capacity_warning_threshold_ratio",
 	"simplyblock_pool_status",
 	"simplyblock_replication_rpo_violation",
+	"simplyblock_alert_firing",
 }
 
 // isOne is a one-per-value gauge's series for any of values.
@@ -472,6 +473,7 @@ func stateRules(namespace string) *unstructured.Unstructured {
 			group("simplyblock-api", apiRequestAlerts()),
 			group("simplyblock-data-protection", dataProtectionAlerts()),
 			group("simplyblock-fencing", fencingAlerts()),
+			group("simplyblock-control-plane-alerts", feedAlerts()),
 		},
 	})
 }

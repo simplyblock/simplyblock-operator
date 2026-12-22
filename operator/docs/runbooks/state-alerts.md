@@ -155,12 +155,68 @@ operator restart.
 [Two-node clusters: Kubernetes follows the storage fence](two-node-storage-fencing.md)
 describes what each state means and what to do when a node stays fenced.
 
+### The control plane's own alerts
+
+| Alert                          | Severity            | Fires when                                              | For |
+|--------------------------------|---------------------|---------------------------------------------------------|-----|
+| `SimplyblockControlPlaneAlert` | the alert's own     | the control plane reports an alert as firing            | 1m  |
+
+The control plane works out what somebody has to act on and leaves out what was
+done on purpose: a node an operator shut down, a device they removed, a node
+that is down only while a peer restarts. The management API exports each alert
+that fires (`simplyblock_alert_firing`), and this one alert fires for each,
+with the alert's `kind` and `severity` as labels. Route and silence by them.
+The alert's message and details are in the control plane's alert list
+(`GET /api/v2/clusters/<cluster id>/alerts`).
+
+Some kinds are states an alert above covers too. That alert mutes this one for
+the same object, so a state is announced once and the muted one still shows in
+the Alertmanager as inhibited. The other kinds have no other alert.
+
+| Kind                                    | Severity | Means                                                              | Muted by, for the same object                                               |
+|-----------------------------------------|----------|--------------------------------------------------------------------|-----------------------------------------------------------------------------|
+| `node_offline`                          | critical | a node is offline and nobody shut it down                          | `SimplyblockStorageNodeOffline`                                             |
+| `node_down`                             | critical | a node has been down for more than a minute, with no peer restart  | `SimplyblockStorageNodeFailed`                                              |
+| `node_unavailable`                      | critical | a node is unreachable                                              | `SimplyblockStorageNodeFailed`                                              |
+| `node_restart_hung`                     | critical | a node has been restarting for more than 3 minutes                 | nothing                                                                     |
+| `node_restart_refused`                  | critical | a node is offline and its restart was refused for good             | nothing                                                                     |
+| `node_unrecoverable_io_error`           | critical | a node reported an I/O error it could not recover, in the last hour | nothing                                                                     |
+| `node_unrecoverable_jc_error`           | critical | a node reported a journal error, in the last hour                  | nothing                                                                     |
+| `node_jc_compression_error`             | critical | a node reported a journal compression error, in the last hour      | nothing                                                                     |
+| `device_unavailable`                    | critical | a device of an online node is unavailable, failed or gone          | `SimplyblockStorageDeviceFailed`, `SimplyblockStorageDeviceDegraded`        |
+| `device_shrunk`                         | critical | a device's block device is smaller than the device                 | nothing                                                                     |
+| `device_slow`                           | warning  | a device is slow against the others                                | `SimplyblockStorageDeviceSlow`                                              |
+| `device_unhealthy`                      | either   | a device's health log says it fails (critical) or wears out (warning) | `SimplyblockStorageDeviceSMARTFailing`, `SimplyblockStorageDeviceSMARTWarning` |
+| `cluster_degraded`                      | critical | a cluster is degraded and no operator shut a node down             | `SimplyblockStorageClusterDegraded`                                         |
+| `cluster_suspended`                     | critical | a cluster is suspended                                             | `SimplyblockStorageClusterSuspended`                                        |
+| `cluster_capacity_critical`             | warning  | a cluster reached its critical capacity threshold, in the last hour | `SimplyblockClusterCapacityCritical`                                        |
+| `cluster_provisioned_capacity_critical` | warning  | a cluster reached its provisioned capacity limit, in the last hour | nothing                                                                     |
+
+The control plane rates a degraded cluster critical, where
+`SimplyblockStorageClusterDegraded` is a warning. While that one fires it
+mutes this one, so a degraded cluster notifies as a warning, as before.
+
+A removed device is `device_unavailable` with no alert to mute it: the
+operator's device alerts cover the Failed and Degraded phases only.
+
+The control plane names a node and a device by its own ids, and the alerts
+above by their objects. The rule takes the object names from
+`simplyblock_storagenode_info` and `simplyblock_storagedevice_info`, which the
+operator exports, so this alert carries `node` and `device` like the others,
+and the control plane's ids as `snode` and `device_id`. An alert on a node or
+device the operator has no object for fires without the names, and nothing
+mutes it.
+
+The control plane's alert on its own API latency is not exported: the
+`SimplyblockAPI*` alerts read every API pod's request metrics.
+
 ## What is not covered yet
 
 - **Lasting problems the control plane only logs.** A degraded journal, a
   failing lvstore member, a blocked migration and the management node's own
-  load or API latency have no state field or gauge in the management API yet
-  (design-control-plane-event-bridge.md §4.1).
+  load have no state field or gauge in the management API yet
+  (design-control-plane-event-bridge.md §4.1). A journal error the control
+  plane does log fires as the `node_unrecoverable_jc_error` kind above.
 - **The Kustomize install's cluster Prometheus.** The reconcile-lag rules have a
   copy in `config/prometheus` for a Prometheus outside the install. These rules
   do not, because half of them read the management API, which only the
