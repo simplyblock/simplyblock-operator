@@ -161,6 +161,7 @@ describes what each state means and what to do when a node stays fenced.
 |---------------------------------------------|-----------------|--------------------------------------------------------------------|-----|
 | `SimplyblockControlPlaneAlert`              | the alert's own | the control plane reports an alert as firing                       | 1m  |
 | `SimplyblockControlPlaneAlertsNotEvaluated` | warning         | the control plane cannot evaluate a cluster's alerts, so reports none | 5m  |
+| `SimplyblockControlPlaneAlertEventsTruncated` | warning       | a cluster logs more events in an hour than its alerts are worked out from | 5m  |
 
 The control plane works out what somebody has to act on and leaves out what was
 done on purpose: a node an operator shut down, a device they removed, a node
@@ -215,7 +216,19 @@ wrong. A record it cannot read (an event with a bad date, a device field of
 another type) stops the evaluation for that cluster, and it then exports no
 alert for it. The alerts on node, device and cluster state still fire. The
 management API's log names the record and the error, once for as long as it
-lasts. Nothing mutes this alert.
+lasts. Nothing mutes this alert. A store that fails the read of the cluster's
+events does the same.
+
+`SimplyblockControlPlaneAlertEventsTruncated` is the feed being short, not
+blind. The control plane works the alerts out from the newest events of the
+last hour, up to 5000, so that a storm is not read whole on every scrape. A
+cluster that logs more is in an event storm, and the alert above may be
+missing, or resolve early, for a kind that comes from an older event of the
+hour: `node_unrecoverable_io_error`, `node_unrecoverable_jc_error`,
+`node_jc_compression_error`, `cluster_provisioned_capacity_critical`. The
+kinds that are states, and the alerts on node, device and cluster state, are
+not affected. Look at what floods the cluster's event log; a node that keeps
+reconnecting is the usual cause. Nothing mutes this alert either.
 
 The control plane's alert on its own API latency is not exported: the
 `SimplyblockAPI*` alerts read every API pod's request metrics.
