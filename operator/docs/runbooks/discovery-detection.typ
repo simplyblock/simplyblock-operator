@@ -344,7 +344,9 @@ The probe lists every block device in `/sys/class/block`. Hidden NVMe multipath 
   [Rotational], [`queue/rotational`], [True for a spinning disk.], [Review.],
   [Read-only, removable], [`ro`, `removable`], [Either one refuses the device (`ReadOnly`, `Removable`).], [Availability.],
   [NUMA node], [The device's PCI parent], [The memory node, or unknown.], [NUMA placement.],
-  [Subsystem NQN], [`subsysnqn` of the NVMe subsystem], [Empty for non-NVMe devices.], [Recognizes simplyblock volumes (section 8.6).],
+  [Subsystem NQN], [`subsysnqn` of the NVMe subsystem], [Empty for non-NVMe devices.], [Recognizes simplyblock volumes (section 8.7).],
+  [Host driver], [`scsi_host/host<n>/proc_name` of the nearest SCSI host in the device path], [For example `ahci`, `mpt3sas`, `megaraid_sas`. Empty for NVMe and virtio-blk.], [Review. Selects the hardware RAID rule below.],
+  [Hardware RAID], [The host driver's own per-device attributes, see "Hardware RAID controllers"], [`Volume`, `Passthrough`, `SuspectedVolume`, or nothing, with the level and the evidence.], [Review only. No device is refused for it.],
 )
 
 == Device kinds
@@ -375,6 +377,24 @@ The bus is read from the directories the device's sysfs path passes through. The
   [`SCSI`], [`host<n>` and none of the above.], [Logical block device mode.],
   [(unknown)], [None of the above.], [Refused (`UnknownTransport`).],
 )
+
+== Hardware RAID controllers
+
+A RAID controller in RAID mode presents a volume as one disk and hides the physical disks it is built from.
+No attribute common to every driver says so, so the probe asks the driver of the SCSI host. The rules follow
+what each driver writes in the kernel source. The report carries the finding and touches no rejection.
+
+#grid((1fr, 3fr, 2.2fr), ([Host driver], [Rule], [Finding]),
+  [`hpsa`, `smartpqi`], [`raid_level` of the SCSI device: `N/A` for a physical disk, the level otherwise (`RAID 5`, `RAID-1(1+0)`).], [`Passthrough` or `Volume` with the level.],
+  [`aacraid`], [`level` of the SCSI device: `JBOD` for a passed-through disk, the container type otherwise.], [`Passthrough` or `Volume` with the level.],
+  [`mpt3sas`, `mpt2sas`], [SCSI channel 1 holds the volumes of IR firmware. The level is read from `raid_devices/<H:C:T:L>/level`.], [`Volume` on channel 1, `Passthrough` on every other channel.],
+  [`megaraid_sas`], [SCSI channel 2 and above hold logical drives, channels 0 and 1 physical ones. The driver reports no level.], [`Volume` or `Passthrough`.],
+  [Any other driver], [The model names a volume: `LOGICAL VOLUME`, `Virtual Disk`, `PERC`, `MegaRAID`, `ServeRAID`. The vendor is not evidence, because HPE and Dell sell physical disks under their own name.], [`SuspectedVolume`, or nothing.],
+  [None (NVMe, virtio-blk)], [No rule.], [Nothing.],
+)
+
+QEMU's `megasas` and `megasas-gen2` devices drive the real `megaraid_sas` driver: `use_jbod=off` presents
+every disk as a logical drive on channel 2, `use_jbod=on` as a physical disk on channel 0.
 
 == Usage on the host
 

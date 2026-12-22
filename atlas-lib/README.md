@@ -59,6 +59,7 @@ atlas/
 │   ├── content.go          Content, Reading, Reader/Opener seam, Prober.Read
 │   ├── signatures.go       The signature catalog and the offsets each format writes to
 │   ├── scan.go             Scan: enumerate class/block; Disk, Kind, Transport, ScanConfig
+│   ├── hwraid.go           HardwareRAID: is a SCSI disk a RAID controller's volume, per host driver
 │   ├── usage.go            Usage: who already uses a device (mounts, swap, holders, O_EXCL)
 │   │                       ScanConfig.MountinfoPath: in a pod, point it at the host's table
 │   ├── candidate.go        Inspector.Candidates: may this device be handed over, and why not
