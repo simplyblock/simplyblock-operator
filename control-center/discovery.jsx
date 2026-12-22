@@ -167,6 +167,48 @@ const joinServerError = url => {
   try { u = new URL(url); } catch (e) { /* not a URL: reported below */ }
   return u && u.protocol === "https:" && u.hostname ? null : "An https URL the joining cluster reaches, for example https://dr.example.com:6443.";
 };
+// The commands that point a joined cluster's klusterlet at this stack after a
+// takeover, run against that cluster (dr-hub activate -join-kubeconfig): a
+// new bootstrap kubeconfig, and the credential for the old stack deleted, so
+// the cluster registers again under its name.
+function rejoinCommands({apiserver, token, caData}) {
+  const cluster = caData ? [`        server: ${apiserver}`, `        certificate-authority-data: ${caData}`] : [`        server: ${apiserver}`];
+  return ["kubectl apply -f - <<'EOF'",
+    "apiVersion: v1",
+    "kind: Secret",
+    "metadata:",
+    "  name: bootstrap-hub-kubeconfig",
+    "  namespace: open-cluster-management-agent",
+    "  annotations: {dr.simplyblock.io/joined-by: activation}",
+    "stringData:",
+    "  kubeconfig: |",
+    "    apiVersion: v1",
+    "    kind: Config",
+    "    clusters:",
+    "    - name: hub",
+    "      cluster:",
+    ...cluster,
+    "    users:",
+    "    - name: bootstrap",
+    "      user:",
+    `        token: ${token}`,
+    "    contexts:",
+    "    - name: bootstrap",
+    "      context: {cluster: hub, user: bootstrap}",
+    "    current-context: bootstrap",
+    "EOF",
+    "kubectl -n open-cluster-management-agent delete secret hub-kubeconfig-secret --ignore-not-found"].join("\n");
+}
+// The clusters the plans name, as sites or storage hosts, that are not
+// available on this stack: after a takeover, those still to re-join.
+function rejoinCandidates(disc, plans) {
+  const named = {};
+  (plans || []).filter(p => !p.sync).forEach(p => p.sites.forEach(s => [s.cluster, s.storageHost].filter(Boolean).forEach(c => {
+    (named[c] = named[c] || []).includes(p.name) || named[c].push(p.name);
+  })));
+  return Object.keys(named).sort().filter(c => { const d = discOf(disc, c); return !(d && d.managed && d.available === true); })
+    .map(c => ({cluster: c, plans: named[c]}));
+}
 // How far a joining cluster has come: registered with the stack, its dr-agent
 // reporting, and its storage placed on a host.
 function joinProgress(disc, name) {
@@ -716,7 +758,7 @@ function gateRowError(disc, cluster, namespaces, g, tierNames) {
 }
 
 Object.assign(window, {uniqSorted, nadRef, AGENT_VIEW, DEFAULT_SC_SELECTOR, DEFAULT_SC_NAME, DNS_LABEL_RE, TEST_ID_RE, DURATION_RE, QUANTITY_RE,
-  agentStatusOf, loadDiscovery, discoveredCluster, discOf, storageHostOf, siteStorageCheck, joinCommand, joinNameError, joinServerError, joinProgress, clusterOptions, zoneOptions, regionOptions, siteRowError, veleroProposal, labelsMatch, scMatches,
+  agentStatusOf, loadDiscovery, discoveredCluster, discOf, storageHostOf, siteStorageCheck, joinCommand, joinNameError, joinServerError, joinProgress, rejoinCommands, rejoinCandidates, clusterOptions, zoneOptions, regionOptions, siteRowError, veleroProposal, labelsMatch, scMatches,
   parseSelector, selectorText, selectorMatchesLabels, namespaceOptions, pvcPairs, pvcMatches, tierKindsOf, objectsOf, objectPairs,
   tierSelectorCheck, gateSelectorCheck, isolatedNadOf, proposePaths, pathError, bubbleNamespace, proposeTestID, testIDError,
   parseCidr, cidrContains, hostIdOf, inferCidr, nadAddresses, nadSubnet, dhcpServersOn, testDHCPChoice, dhcpServerName, proposedReserved, guestRowError, proposeRoles,
