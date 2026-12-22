@@ -154,14 +154,15 @@ func TestTheRequestMetricsJobFollowsTheAPIsTLS(t *testing.T) {
 				t.Errorf("cert_file %s is of no mounted Secret (%v)", cert, mounted)
 			}
 			// What it has in TLS, it has as the storage metrics job has it.
-			if got, want := job["tls_config"], jobs["simplyblock_metrics"]["tls_config"]; tc.wantCA && !equalMaps(got, want) {
+			if got, want := job["tls_config"], jobs["simplyblock_metrics"]["tls_config"]; tc.wantCA && !sameTLSConfig(got, want) {
 				t.Errorf("tls_config %v differs from the storage metrics job's %v", got, want)
 			}
 		})
 	}
 }
 
-func equalMaps(a, b any) bool {
+// sameTLSConfig is whether two scrape jobs carry the same tls_config.
+func sameTLSConfig(a, b any) bool {
 	am, _ := a.(map[string]any)
 	bm, _ := b.(map[string]any)
 	if len(am) != len(bm) {
