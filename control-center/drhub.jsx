@@ -971,6 +971,13 @@ const qpPlan = (plans, v, disc) => {
   };
   return v.src && v.dst ? {name: (v.planName || "").trim(), sites: [site(v.src), site(v.dst)], methods: [], created: true} : null;
 };
+// Whether either cluster of a pair runs KubeVirt VMs: their test failovers
+// need an isolated network, or the test VMs would come up on production
+// addresses. A target has no VMs before the first failover, so both count.
+const qpRunsVMs = (disc, clusters) => clusters.some(c => ((discOf(disc, c) || {}).vms || []).length > 0);
+// The actions of a Quick protect path between clusters: Test with a test
+// network, or without one between clusters that run no VMs.
+const qpPathActions = (disc, clusters, nad) => ["Failover", "Relocate"].concat(nad || !qpRunsVMs(disc, clusters) ? ["Test"] : []);
 // Where the two clusters' storage lives: a row per cluster, whether either is
 // a guest, and the reason a host cannot be told, which blocks the setup.
 const qpStorage = (disc, src, dst) => {
@@ -1076,6 +1083,8 @@ const quickSetupDialog = plans => {
     const have = qpPlans(plans, v.src, v.dst);
     const plan = qpPlan(plans, v, disc);
     const storage = disc && v.src && v.dst ? qpStorage(disc, v.src, v.dst) : null;
+    // the VM-only fields, for a pair that runs VMs (or not chosen yet)
+    const vms = !disc || !v.src || !v.dst || qpRunsVMs(disc, [v.src, v.dst]);
     const siteOf = c => qpSite(plan, c);
     const {fwd, rev} = qpPathsOf(v, prep || {}, plan);
     const nets = v.src && v.dst && prep ? qpNetsOf(v, prep) : [];
@@ -1087,7 +1096,7 @@ const quickSetupDialog = plans => {
       {k: "sApp", type: "section", label: "Application", summary: `${nss.join(", ") || "no namespace"} on ${v.src || "—"}`},
       {k: "src", label: "Source cluster", type: "select", required: true, options: clusters, empty: "No managed cluster reported."},
       {k: "namespaces", label: "Namespaces", type: "chips", required: true, def: [], options: namespaceOptions(disc, v.src, v.src), addLabel: "— add a namespace —",
-        desc: "The networks of their VMs are mapped in this step; the application is protected in step 2.",
+        desc: vms ? "The networks of their VMs are mapped in this step; the application is protected in step 2." : "The application is protected in step 2.",
         empty: v.src ? `dr-agent on ${v.src} has not reported its namespaces` : "choose the source cluster first"},
 
       {k: "sTo", type: "section", label: "Protect to", summary: !v.dst ? "choose the target" : `${v.dst} · ${plan && !plan.created ? `plan ${plan.name}` : `new plan, every ${v.interval || "5m"}`}${!fwd || !rev ? ` · ${[fwd, rev].filter(x => !x).length} new path${!fwd && !rev ? "s" : ""}` : ""}`},
@@ -1109,11 +1118,11 @@ const quickSetupDialog = plans => {
         sync: x => syncStores(x, [v.src, v.dst].filter(Boolean)), rowAction: S3_ROW_TEST, rowsBlock: true,
         rowError: r => !nb(r.bucket) ? "Bucket required." : !nb(r.endpoint) ? "Endpoint required." : !nb(r.region) ? "Region required." : null,
         hint: "One per site, for the application's Kubernetes objects."},
-      plan && !fwd && v.dst && qpTestNad(disc, paths, v.dst, `Test failover network on ${v.dst}`, "testFwd"),
-      plan && !rev && v.src && qpTestNad(disc, paths, v.src, `Test failover network on ${v.src}`, "testRev"),
+      vms && plan && !fwd && v.dst && qpTestNad(disc, paths, v.dst, `Test failover network on ${v.dst}`, "testFwd"),
+      vms && plan && !rev && v.src && qpTestNad(disc, paths, v.src, `Test failover network on ${v.src}`, "testRev"),
 
-      {k: "sNet", type: "section", label: "VM networks", summary: !nets.length ? "no VMs" : nets.map(n => n.bound ? `${n.role}: bound` : `${n.role}: ${(v[n.k] || []).map(r => r.nad || "?").join(" → ")}`).join(" · ")},
-      !nets.length && {k: "nNoVM", type: "note", icon: "check", label: nss.length && v.dst ? `No VMs in ${nss.join(", ")}: nothing to map.` : "Choose the namespaces and the target cluster first."},
+      vms && {k: "sNet", type: "section", label: "VM networks", summary: !nets.length ? "no VMs" : nets.map(n => n.bound ? `${n.role}: bound` : `${n.role}: ${(v[n.k] || []).map(r => r.nad || "?").join(" → ")}`).join(" · ")},
+      vms && !nets.length && {k: "nNoVM", type: "note", icon: "check", label: nss.length && v.dst ? `No VMs in ${nss.join(", ")}: nothing to map.` : "Choose the namespaces and the target cluster first."},
       ...nets.map(n => n.bound
         ? {k: `n${n.k}`, type: "note", icon: "check", label: `Role ${n.role}: bound on ${v.src} and ${v.dst}.`}
         : {k: n.k, label: `Role ${n.role} (${n.nad} on ${v.src})`, type: "rows", fixed: true,
@@ -1204,7 +1213,7 @@ const quickSetupDialog = plans => {
     const path = async (a, b, nad) => {
       const from = qpSite(plan, a), to = qpSite(plan, b), name = qpPathName(plan, a, b);
       const dhcp = nad ? testDHCPChoice(disc, servers, b, nad).recommended : "";
-      await step(`path ${name}`, () => drhub.createPath({name, spec: pathBody(plan, {from, to, actions: ["Failover", "Relocate"].concat(nad ? ["Test"] : []), nad, dhcp, recent: "720h"})}));
+      await step(`path ${name}`, () => drhub.createPath({name, spec: pathBody(plan, {from, to, actions: qpPathActions(disc, [v.src, v.dst], nad), nad, dhcp, recent: "720h"})}));
     };
     if (!fwd) await path(v.src, v.dst, v.testFwd);
     if (!rev) await path(v.dst, v.src, v.testRev);
@@ -2695,7 +2704,7 @@ function DrHubHome({nav}) {
 
 // shared with discover.jsx (AI-assisted discovery)
 Object.assign(window, {DrTable: Table, DrMono: Mono, DrCheckTable: CheckTable, DrConditions: Conditions, VerdictBadge});
-Object.assign(window, {QuickProtectPage, qpPlan, qpStorage, DrHubHome, DRConfigView, PPlanTile, DRPathTile, PAppTile, RPlanTile, RActionTile, TBubbleTile, TSchedTile, RestoreTile, SiteProfileTile, DHCPServerTile, SiteDeployTile, SiteDeployDetail, deploySiteDialog,
+Object.assign(window, {QuickProtectPage, qpPlan, qpStorage, qpRunsVMs, qpPathActions, DrHubHome, DRConfigView, PPlanTile, DRPathTile, PAppTile, RPlanTile, RActionTile, TBubbleTile, TSchedTile, RestoreTile, SiteProfileTile, DHCPServerTile, SiteDeployTile, SiteDeployDetail, deploySiteDialog,
   PPlanDetail, DRPathDetail, PAppDetail, RPlanDetail, RActionDetail, TBubbleDetail, TSchedDetail, RestoreDetail, SiteProfileDetail, DHCPServerDetail, MappingPanel,
   runActionDialog, runTestDialog, restoreDialog, newPPlanDialog: newPlanDialog, newPathDialog, proposePathsDialog, protectAppDialogDR, quickSetupDialog, quickAppDialog, ProtectProgress, newRPlanDialog, editRPlanDialog, editTiersDialog, editPlanS3Dialog, newScheduleDialog, newDHCPServerDialog, ACTION_KIND_META, KIND_LABEL_DR,
   editPlanS3Dialog, editTiersDialog, editBindingsDialog, sitesSpec, sitesError, overrideError, missingServers});

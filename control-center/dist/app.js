@@ -36381,6 +36381,13 @@ const qpPlan = (plans, v, disc) => {
     created: true
   } : null;
 };
+// Whether either cluster of a pair runs KubeVirt VMs: their test failovers
+// need an isolated network, or the test VMs would come up on production
+// addresses. A target has no VMs before the first failover, so both count.
+const qpRunsVMs = (disc, clusters) => clusters.some(c => ((discOf(disc, c) || {}).vms || []).length > 0);
+// The actions of a Quick protect path between clusters: Test with a test
+// network, or without one between clusters that run no VMs.
+const qpPathActions = (disc, clusters, nad) => ["Failover", "Relocate"].concat(nad || !qpRunsVMs(disc, clusters) ? ["Test"] : []);
 // Where the two clusters' storage lives: a row per cluster, whether either is
 // a guest, and the reason a host cannot be told, which blocks the setup.
 const qpStorage = (disc, src, dst) => {
@@ -36549,6 +36556,8 @@ const quickSetupDialog = plans => {
       const have = qpPlans(plans, v.src, v.dst);
       const plan = qpPlan(plans, v, disc);
       const storage = disc && v.src && v.dst ? qpStorage(disc, v.src, v.dst) : null;
+      // the VM-only fields, for a pair that runs VMs (or not chosen yet)
+      const vms = !disc || !v.src || !v.dst || qpRunsVMs(disc, [v.src, v.dst]);
       const siteOf = c => qpSite(plan, c);
       const {
         fwd,
@@ -36578,7 +36587,7 @@ const quickSetupDialog = plans => {
         def: [],
         options: namespaceOptions(disc, v.src, v.src),
         addLabel: "— add a namespace —",
-        desc: "The networks of their VMs are mapped in this step; the application is protected in step 2.",
+        desc: vms ? "The networks of their VMs are mapped in this step; the application is protected in step 2." : "The application is protected in step 2.",
         empty: v.src ? `dr-agent on ${v.src} has not reported its namespaces` : "choose the source cluster first"
       }, {
         k: "sTo",
@@ -36649,12 +36658,12 @@ const quickSetupDialog = plans => {
         rowsBlock: true,
         rowError: r => !nb(r.bucket) ? "Bucket required." : !nb(r.endpoint) ? "Endpoint required." : !nb(r.region) ? "Region required." : null,
         hint: "One per site, for the application's Kubernetes objects."
-      }, plan && !fwd && v.dst && qpTestNad(disc, paths, v.dst, `Test failover network on ${v.dst}`, "testFwd"), plan && !rev && v.src && qpTestNad(disc, paths, v.src, `Test failover network on ${v.src}`, "testRev"), {
+      }, vms && plan && !fwd && v.dst && qpTestNad(disc, paths, v.dst, `Test failover network on ${v.dst}`, "testFwd"), vms && plan && !rev && v.src && qpTestNad(disc, paths, v.src, `Test failover network on ${v.src}`, "testRev"), vms && {
         k: "sNet",
         type: "section",
         label: "VM networks",
         summary: !nets.length ? "no VMs" : nets.map(n => n.bound ? `${n.role}: bound` : `${n.role}: ${(v[n.k] || []).map(r => r.nad || "?").join(" → ")}`).join(" · ")
-      }, !nets.length && {
+      }, vms && !nets.length && {
         k: "nNoVM",
         type: "note",
         icon: "check",
@@ -36867,7 +36876,7 @@ const quickSetupDialog = plans => {
           spec: pathBody(plan, {
             from,
             to,
-            actions: ["Failover", "Relocate"].concat(nad ? ["Test"] : []),
+            actions: qpPathActions(disc, [v.src, v.dst], nad),
             nad,
             dhcp,
             recent: "720h"
@@ -41329,6 +41338,8 @@ Object.assign(window, {
   QuickProtectPage,
   qpPlan,
   qpStorage,
+  qpRunsVMs,
+  qpPathActions,
   DrHubHome,
   DRConfigView,
   PPlanTile,
