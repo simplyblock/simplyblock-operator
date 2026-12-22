@@ -35,6 +35,9 @@ const (
 
 	// dirMode is a directory volume's mode before the pod's fsGroup applies.
 	dirMode = 0o750
+	// rootMode and imageMode keep the root and the images to root.
+	rootMode  = 0o700
+	imageMode = 0o600
 )
 
 // volumeName is what a volume ID may be: the provisioner passes the name of
@@ -167,6 +170,37 @@ func (s *ControllerServer) CreateVolume(
 	return d.volumeResponse(m), nil
 }
 
+// PrepareRoot creates the root directory the volumes live in, and closes it to
+// every user but root. MkdirAll leaves the mode of a directory that exists
+// alone, and the kubelet creates a hostPath directory with mode 0755.
+func PrepareRoot(root string) error {
+	if err := os.MkdirAll(root, rootMode); err != nil {
+		return err
+	}
+	return os.Chmod(root, rootMode)
+}
+
+// allocateImage creates the image readable by its owner only, then reserves
+// its blocks. fallocate would create the file with the umask's mode, which
+// lets any user on the node read an unencrypted volume. Mode 0 of fallocate
+// reserves the blocks, so the space is taken from the filesystem now and a
+// full root cannot fail the volume's writes later.
+func (d *Driver) allocateImage(ctx context.Context, img string, size int64) error {
+	f, err := os.OpenFile(img, os.O_WRONLY|os.O_CREATE, imageMode)
+	if err != nil {
+		return status.Errorf(codes.Internal, "create %s: %v", img, err)
+	}
+	// The file may be left from an attempt that failed, with another mode.
+	err = f.Chmod(imageMode)
+	if cerr := f.Close(); err == nil {
+		err = cerr
+	}
+	if err != nil {
+		return status.Errorf(codes.Internal, "create %s: %v", img, err)
+	}
+	return d.run(ctx, "fallocate", "-l", strconv.FormatInt(size, 10), img)
+}
+
 // createData allocates and formats an image, or creates a directory.
 func (d *Driver) createData(ctx context.Context, m volumeMeta) error {
 	if m.Backing == BackingDirectory {
@@ -176,9 +210,7 @@ func (d *Driver) createData(ctx context.Context, m volumeMeta) error {
 		return d.labelForSELinux(ctx, d.dirPath(m.Name))
 	}
 	img := d.imagePath(m.Name)
-	// Mode 0 of fallocate reserves the blocks, so the space is taken from the
-	// filesystem now and a full root cannot fail the volume's writes later.
-	if err := d.run(ctx, "fallocate", "-l", strconv.FormatInt(m.Size, 10), img); err != nil {
+	if err := d.allocateImage(ctx, img, m.Size); err != nil {
 		return err
 	}
 	// -m 0 keeps no blocks for root: the volume belongs to one workload.

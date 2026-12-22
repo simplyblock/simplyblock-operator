@@ -495,3 +495,45 @@ func TestAVolumeIDThatIsNotAPlainNameIsRefused(t *testing.T) {
 		}
 	}
 }
+
+// U-224. Any user on the node can reach the root, so a readable image would
+// expose an unencrypted volume's content.
+func TestImagesAreReadableOnlyByTheirOwner(t *testing.T) {
+	h := newHarness(t, 100*gib)
+	h.create(t, createReq("pvc-a", gib))
+	e := newHarness(t, 100*gib)
+	e.encrypt(t, &fakeKeyStore{})
+	e.create(t, createReq("pvc-a", gib))
+
+	for _, img := range []string{h.d.imagePath("pvc-a"), e.d.imagePath("pvc-a")} {
+		fi, err := os.Stat(img)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := fi.Mode().Perm(); got != 0o600 {
+			t.Errorf("%s has mode %#o, want 0600", img, got)
+		}
+	}
+}
+
+// U-225. The kubelet creates the hostPath root with mode 0755, and the plugin
+// closes it at start.
+func TestPrepareRootClosesTheRootToOtherUsers(t *testing.T) {
+	existing := t.TempDir()
+	if err := os.Chmod(existing, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	created := filepath.Join(t.TempDir(), "controlplane-storage")
+	for _, root := range []string{existing, created} {
+		if err := PrepareRoot(root); err != nil {
+			t.Fatalf("PrepareRoot(%s): %v", root, err)
+		}
+		fi, err := os.Stat(root)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := fi.Mode().Perm(); got != 0o700 {
+			t.Errorf("%s has mode %#o, want 0700", root, got)
+		}
+	}
+}

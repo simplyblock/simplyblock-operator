@@ -379,6 +379,8 @@ File: `operator/internal/controllers/controlplane/controlplane_storage_test.go`,
 | U-221 | The store accepts a host name or an address with a port from 1 to 65535, an IPv6 address in brackets, refuses at start any endpoint the CRD refuses, an IPv6 zone and a bracketed host name included, and reaches a server at `[::1]`                  | Boundary   | `TestKMIPEndpointIsHostAndPort`                  |
 | U-222 | With no activation date reported, as PyKMIP reports none, the newest of the active keys `"9"` and `"10"` is `"10"`                                                                                                                                     | Regression | `TestKMIPNewestKeyWithoutActivationDates`        |
 | U-223 | A TLS 1.2 server, whose key exchange the client cannot see when it checks the connection, is named by its version in the classical key exchange event, never as `CurveID(0)`                                                                           | Regression | `TestKMIPClassicalKeyExchangeOverTLS12`          |
+| U-224 | A plain and an encrypted volume's images are created with mode 0600                                                                                                                                                                                    | Regression | `TestImagesAreReadableOnlyByTheirOwner`          |
+| U-225 | At start the plugin sets an existing root of mode 0755 to 0700, and creates a missing one with 0700                                                                                                                                                    | Regression | `TestPrepareRootClosesTheRootToOtherUsers`       |
 
 ### KMIP Configuration (design §4.6, §6.10)
 
@@ -606,7 +608,7 @@ Run against a live cluster with the operator installed from this branch. Data-pa
 
 | Class       | Scenarios | Covered | Not covered              |
 |-------------|-----------|---------|--------------------------|
-| Unit (`U-`) | 218       | 218     | none                     |
+| Unit (`U-`) | 220       | 220     | none                     |
 | Unit (`L-`) | 17        | 17      | none                     |
 | Integration | 18        | 18      | none                     |
 | E2E         | 19        | 0       | E-01 … E-09, E-11 … E-20 |

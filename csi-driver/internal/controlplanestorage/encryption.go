@@ -12,7 +12,6 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"strconv"
 
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -92,7 +91,7 @@ func (d *Driver) createEncrypted(ctx context.Context, ks KeyStore, m *volumeMeta
 		m.Recovery = &sealed
 	}
 	img := d.imagePath(m.Name)
-	if err := d.run(ctx, "fallocate", "-l", strconv.FormatInt(imageSize(*m), 10), img); err != nil {
+	if err := d.allocateImage(ctx, img, imageSize(*m)); err != nil {
 		return err
 	}
 	if err := d.deps.Crypt.Format(ctx, img, key); err != nil {

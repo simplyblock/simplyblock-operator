@@ -98,8 +98,8 @@ func main() {
 			os.Exit(2)
 		}
 	}
-	if err := os.MkdirAll(cfg.Root, 0o700); err != nil {
-		klog.Exitf("create %s: %v", cfg.Root, err)
+	if err := controlplanestorage.PrepareRoot(cfg.Root); err != nil {
+		klog.Exitf("prepare %s: %v", cfg.Root, err)
 	}
 
 	deps := controlplanestorage.Deps{
