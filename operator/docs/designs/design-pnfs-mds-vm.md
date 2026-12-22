@@ -136,7 +136,7 @@ The primitives this design builds on are the `NFSExport` kind and its phases, th
 
 The runner is the csi-link peer. It dials the operator with the pod's bound ServiceAccount token, exactly as a node plugin does, and relays the `ExportService` calls to the guest agent over a private bridge. The guest agent is the assembler. The guest holds no Kubernetes credential and no control-plane credential.
 
-**Where the export logic runs.** The assembler package runs in one place, the guest agent. The node plugin uses only its attach half, to connect a client's namespace.
+**Where the export logic runs.** The assembler package runs in one place, the guest agent. The node plugin does not use it: a client attaches the same namespace through its own volume stack, the fabric layer alone.
 
 ---
 

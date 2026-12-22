@@ -825,7 +825,12 @@ Changes in `internal/csi/node` and initiator reuse in `internal/initiator/initia
 
 Detect the pNFS path from `VolumeContext` (`access_protocol=nfs`). Then:
 
-1. **Attach the namespace:** through atlas-lib's `nvmeof` (`nfsexport.Attach`), the connect path the guest's agent uses too, as the node's host NQN.
+1. **Attach the namespace:** as a volume stack of its own, atlas-lib's `volstack`
+   RawBlock plan (the fabric layer alone), under the node's host NQN. The stack
+   is what makes the attach healable: a publish heals it, the layout primer
+   heals it in the background when the namespace is gone, and the guardian
+   tracks the volume like a published block volume. The client never mounts the
+   device, so a reattach needs no restage.
 2. **Device identity:** resolve the namespace's NGUID and publish the `nvme-eui.`
    alias the client kernel looks for. This is a sysfs read, not a subprocess: `atlas-lib`'s
    `nvme` package already surfaces it as `Namespace.NGUID` (`sysfs_scan.go`), and

@@ -27,7 +27,6 @@ import (
 	k8smount "k8s.io/mount-utils"
 
 	"github.com/simplyblock/atlas/blockdev"
-	export "github.com/simplyblock/atlas/nfsexport"
 	"github.com/simplyblock/atlas/nvme"
 	"github.com/simplyblock/atlas/volstack"
 	"github.com/simplyblock/atlas/volstack/layers"
@@ -424,7 +423,7 @@ func TestPNFSUnstageUsesCleanupContextAndRemovesStagedState(t *testing.T) {
 	}
 
 	var teardownContextWasCanceled bool
-	ns.unstagePNFSFn = func(ctx context.Context, gotTarget string, _ export.Spec) error {
+	ns.unstagePNFSFn = func(ctx context.Context, _, gotTarget string, _ map[string]string) error {
 		teardownContextWasCanceled = ctx.Err() != nil
 		if gotTarget != target {
 			t.Errorf("staging target = %q, want %q", gotTarget, target)
@@ -457,7 +456,7 @@ func TestPNFSUnstageFailureRetainsStagedStateForRetry(t *testing.T) {
 	vc := stagedContext()
 	vc[csicommon.CtxAccessProtocol] = csicommon.AccessProtocolNFS
 	parent := stashedAt(t, vc)
-	ns.unstagePNFSFn = func(context.Context, string, export.Spec) error {
+	ns.unstagePNFSFn = func(context.Context, string, string, map[string]string) error {
 		return errors.New("detach failed")
 	}
 
