@@ -63,7 +63,7 @@ func ErrorDetail(body []byte) string {
 			}
 		}
 	}
-	return bounded(oneLine(text))
+	return bounded(oneLine(maskSecrets(text)))
 }
 
 // messageOf is a message field as text. A string is the message. An object is
@@ -74,7 +74,7 @@ func ErrorDetail(body []byte) string {
 func messageOf(v any) string {
 	switch v := v.(type) {
 	case string:
-		return strings.TrimSpace(v)
+		return strings.TrimSpace(maskSecrets(v))
 	case map[string]any:
 		var parts []string
 		for _, key := range messageKeys {
@@ -106,7 +106,7 @@ func validationProblem(item any) string {
 		return ""
 	}
 	msg, _ := problem["msg"].(string)
-	if msg = strings.TrimSpace(msg); msg == "" {
+	if msg = strings.TrimSpace(maskSecrets(msg)); msg == "" {
 		return ""
 	}
 	loc, _ := problem["loc"].([]any)
