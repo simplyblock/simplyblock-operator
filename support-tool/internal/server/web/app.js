@@ -54,6 +54,22 @@ function blockGeometry(d) {
   return el("span", {}, bytes(d.logicalBlockSize), el("br"),
     el("span", { class: "muted" }, `atomic ${bytes(d.atomicWriteUnitMinBytes || d.logicalBlockSize)} to ${bytes(max)}`));
 }
+// transportCell is the bus, the driver of the SCSI host the device sits behind,
+// and what a RAID controller said about it. A volume is a warning: the cluster
+// would see one disk and none of the physical disks the controller built it
+// from. A passed-through disk is the case a cluster wants, and says so quietly.
+function transportCell(d) {
+  const raid = d.hardwareRAID;
+  const finding = raid && {
+    Volume: badge(raid.level ? `RAID volume, ${raid.level}` : "RAID volume", "warn"),
+    SuspectedVolume: badge("RAID volume?", "warn"),
+    Passthrough: badge("passthrough", "muted"),
+  }[raid.finding];
+  if (!d.hostDriver && !finding) return d.transport || "";
+  return el("span", { title: raid?.evidence }, d.transport || "",
+    d.hostDriver ? [el("br"), el("span", { class: "muted" }, d.hostDriver)] : null,
+    finding ? [el("br"), finding] : null);
+}
 function facts(pairs) {
   return el("dl", { class: "facts" }, pairs.filter(([, v]) => v !== undefined && v !== null && v !== "")
     .map(([k, v]) => [el("dt", {}, k), el("dd", {}, v)]));
@@ -366,7 +382,7 @@ function workerDetail(w) {
     table(["Device", "Kind", "Transport", "Size", "Block size", "Model", "NUMA", "CDC name", "Status"],
       devices.map((d) => [
         el("span", {}, el("strong", {}, d.name), el("br"), el("span", { class: "muted" }, d.stablePath || d.path)),
-        d.kind, d.transport || "", bytes(d.sizeBytes), blockGeometry(d), d.model || "", numa(d.numaNode),
+        d.kind, transportCell(d), bytes(d.sizeBytes), blockGeometry(d), d.model || "", numa(d.numaNode),
         d.kind === "Disk" ? el("code", {}, d.nvmeID || d.blockID || "") : "",
         d.available ? badge(d.content || "available", "ok")
           : el("div", {}, (d.rejections || []).map((x) => el("div", {}, badge(x.reason, "err"), " ", el("span", { class: "muted" }, x.detail || "")))),

@@ -238,6 +238,8 @@ func devicesOf(candidates []blockdev.Candidate) []Device {
 			AtomicWriteUnitMinBytes: c.AtomicWriteUnitMinBytes,
 			NUMANode:                c.NUMANode,
 			SubsystemNQN:            c.SubsystemNQN,
+			HostDriver:              c.HostDriver,
+			HardwareRAID:            hardwareRAIDOf(c.HardwareRAID),
 			Available:               c.Available(),
 			ContentType:             c.Reading.Type,
 		}
@@ -257,6 +259,15 @@ func devicesOf(candidates []blockdev.Candidate) []Device {
 		out = append(out, device)
 	}
 	return out
+}
+
+// hardwareRAIDOf renders a RAID controller's finding, and nothing for a device
+// no controller said anything about.
+func hardwareRAIDOf(raid blockdev.HardwareRAID) *HardwareRAID {
+	if raid.Finding == blockdev.HardwareRAIDNone {
+		return nil
+	}
+	return &HardwareRAID{Finding: string(raid.Finding), Level: raid.Level, Evidence: raid.Evidence}
 }
 
 // controllersOf renders the controllers, each with the LBA formats read from

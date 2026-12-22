@@ -294,6 +294,16 @@ type Disk struct {
 	// of array took it: a RAID-0 is striped and every member is unrecoverable
 	// data, which is a different finding from a mirror a member could leave.
 	RAIDLevel string
+
+	// HostDriver is the driver of the SCSI host the device sits behind, as
+	// the host's proc_name reports it: ahci, mpt3sas, megaraid_sas, smartpqi.
+	// It is empty for a device behind no SCSI host, which includes every NVMe
+	// namespace and every virtio-blk disk.
+	HostDriver string
+
+	// HardwareRAID is what the device's RAID controller, if it has one, says
+	// about it. See hwraid.go.
+	HardwareRAID HardwareRAID
 }
 
 // Scan reports every block device the host presents, ordered by kernel name so
@@ -388,6 +398,7 @@ func scanOne(cfg ScanConfig, dir, name string) (Disk, error) {
 	} else {
 		disk.Transport = transportOf(resolved)
 	}
+	disk.HostDriver = hostDriverOf(resolved)
 
 	device, err := filepath.EvalSymlinks(filepath.Join(dir, "device"))
 	if err != nil {
@@ -396,6 +407,7 @@ func scanOne(cfg ScanConfig, dir, name string) (Disk, error) {
 	disk.Vendor = strings.TrimSpace(sysfs.String(device, "vendor"))
 	disk.Model = strings.TrimSpace(sysfs.String(device, "model"))
 	disk.Serial = strings.TrimSpace(sysfs.String(device, "serial"))
+	disk.HardwareRAID = hardwareRAIDOf(disk.HostDriver, device, disk.Model)
 	return disk, nil
 }
 

@@ -530,6 +530,7 @@ data:
           "atomicWriteUnitMaxBytes": 0,
           "atomicWriteUnitMinBytes": 0,
           "numaNode": -1,
+          "hostDriver": "virtio_scsi",
           "available": false,
           "content": "Blank",
           "rejections": [
@@ -548,6 +549,7 @@ data:
           "transport": "Virtio",
           "parent": "sda",
           "numaNode": -1,
+          "hostDriver": "virtio_scsi",
           "available": false,
           "rejections": [
             {
@@ -569,6 +571,7 @@ data:
           "transport": "Virtio",
           "parent": "sda",
           "numaNode": -1,
+          "hostDriver": "virtio_scsi",
           "available": false,
           "rejections": [
             {
