@@ -19,6 +19,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/container-storage-interface/spec/lib/go/csi"
 	"google.golang.org/grpc/codes"
@@ -48,6 +49,9 @@ type recordingRunner struct {
 	// healBlocks makes a heal wait until its context ends, as a fabric heal
 	// waiting for a namespace that never appears does.
 	healBlocks bool
+	// healDeadline is how long the last heal's context had left when the heal
+	// started, and zero when it had no deadline.
+	healDeadline time.Duration
 
 	upErr      error
 	downErr    error
@@ -89,6 +93,10 @@ func (r *recordingRunner) Down(_ context.Context, _ string, plan volstack.Plan) 
 
 func (r *recordingRunner) Heal(ctx context.Context, _ string, plan volstack.Plan) error {
 	r.note("heal", plan)
+	r.healDeadline = 0
+	if deadline, ok := ctx.Deadline(); ok {
+		r.healDeadline = time.Until(deadline)
+	}
 	if r.healBlocks {
 		<-ctx.Done()
 		return ctx.Err()

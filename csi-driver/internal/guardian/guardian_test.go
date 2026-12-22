@@ -616,8 +616,9 @@ func TestRegisterPublishStriped_TracksEveryMember(t *testing.T) {
 			t.Errorf("member %s: pods=%v cluster=%q", id, st.PodUIDs, st.ClusterID)
 		}
 	}
-	if g.lvols["m0"].StripeOf != "" || g.lvols["m1"].StripeOf != "m0" || g.lvols["m2"].StripeOf != "m0" {
-		t.Errorf("StripeOf: m0=%q m1=%q m2=%q", g.lvols["m0"].StripeOf, g.lvols["m1"].StripeOf, g.lvols["m2"].StripeOf)
+	if g.lvols["m0"].ReleasedWith != "" || g.lvols["m1"].ReleasedWith != "m0" || g.lvols["m2"].ReleasedWith != "m0" {
+		t.Errorf("ReleasedWith: m0=%q m1=%q m2=%q",
+			g.lvols["m0"].ReleasedWith, g.lvols["m1"].ReleasedWith, g.lvols["m2"].ReleasedWith)
 	}
 
 	g.MarkBrokenLvol("m2")
@@ -667,7 +668,7 @@ func TestStripeMembershipIsPersisted(t *testing.T) {
 	g2 := newTestGuardian(fake.NewSimpleClientset())
 	g2.cfg.StatePath = state
 	g2.loadState()
-	if st := g2.lvols["m1"]; st == nil || st.StripeOf != "m0" {
+	if st := g2.lvols["m1"]; st == nil || st.ReleasedWith != "m0" {
 		t.Fatalf("member link not restored: %+v", st)
 	}
 	g2.RegisterUnpublish("m0", tp)

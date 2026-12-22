@@ -271,7 +271,7 @@ func newConnector(subs nvme.SubsystemResolver, opts ...Option) connector {
 		hostNQN:     readTrim("/etc/nvme/hostnqn"),
 		hostID:      readTrim("/etc/nvme/hostid"),
 		poll:        defaultPoll,
-		pathTimeout: defaultPathTimeout,
+		pathTimeout: DefaultPathTimeout,
 	}
 	for _, opt := range opts {
 		opt(&c)
