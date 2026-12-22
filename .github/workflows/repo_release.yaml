@@ -15,6 +15,7 @@ name: "Repo: Release"
 #
 #   build-operator ─ release-control-center (Control Center image; nothing waits on it)
 #   build-atlas ─ release-upgrade-tool (simplyblock-upgrade binaries; nothing waits on it)
+#   setup ─ release-recovery-tool (simplyblock-recovery binaries; nothing waits on it)
 #   build-atlas ─ build-fleet (fleet manager + agent image; nothing waits on it)
 
 on:
@@ -119,6 +120,17 @@ jobs:
     name: Release upgrade tool
     needs: [setup, build-atlas]
     uses: ./.github/workflows/operator_upgrade_tool.yaml
+    with:
+      version: ${{ needs.setup.outputs.version }}
+    secrets: inherit
+
+  # The simplyblock-recovery binaries for every platform, uploaded to the GitHub
+  # release. The tool imports the standard library only, so it waits on
+  # nothing but the release.
+  release-recovery-tool:
+    name: Release recovery tool
+    needs: [setup]
+    uses: ./.github/workflows/csi_recovery_tool.yaml
     with:
       version: ${{ needs.setup.outputs.version }}
     secrets: inherit

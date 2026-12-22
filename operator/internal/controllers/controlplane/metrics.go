@@ -171,6 +171,38 @@ var (
 	)
 )
 
+var (
+	// localStorageVolumes counts the control plane's volumes per node and
+	// backing. Above zero with backing Directory is a volume that can fill
+	// its node.
+	localStorageVolumes = prometheus.NewGaugeVec(
+		prometheus.GaugeOpts{
+			Name: "simplyblock_controlplane_storage_volumes_count",
+			Help: "The control plane's local storage volumes per node, by backing.",
+		},
+		[]string{"namespace", "node", "backing"},
+	)
+
+	// localStorageAvailable is the capacity each node publishes for the
+	// control plane's class. Below one FoundationDB volume on every eligible
+	// node means the next process replacement will not be placed.
+	localStorageAvailable = prometheus.NewGaugeVec(
+		prometheus.GaugeOpts{
+			Name: "simplyblock_controlplane_storage_available_bytes",
+			Help: "The capacity a node publishes for the control plane's local storage class.",
+		},
+		[]string{"namespace", "node"},
+	)
+
+	localStorageOrphansRemoved = prometheus.NewCounterVec(
+		prometheus.CounterOpts{
+			Name: "simplyblock_controlplane_storage_orphans_removed_total",
+			Help: "PersistentVolumes of the control plane removed because their node was gone.",
+		},
+		[]string{"namespace"},
+	)
+)
+
 func init() {
 	ctrlmetrics.Registry.MustRegister(
 		controlPlaneReadyState,
@@ -186,6 +218,9 @@ func init() {
 		fdbHoldingWindows,
 		fdbCommandDurationSeconds,
 		fdbCoordinatorMovesTotal,
+		localStorageVolumes,
+		localStorageAvailable,
+		localStorageOrphansRemoved,
 	)
 }
 

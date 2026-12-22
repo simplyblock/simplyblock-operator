@@ -757,8 +757,9 @@ controlplane:
       # -- Installs cert-manager when `cert-manager.io/v1` is not served and TLS is issued by cert-manager.
       # The chart renders without cert-manager only when this is on.
       installCertManager: true
-      # -- Installs local-path-provisioner when no StorageClass uses `rancher.io/local-path` and
-      # `controlplane.storageclass.name` is empty.
+      # -- Deprecated. local-path-provisioner is never installed again: the control plane's own
+      # local storage driver serves its volumes. While true, a local-path-provisioner the operator
+      # installed earlier is kept upgraded as long as a PersistentVolume of it exists.
       installLocalPathProvisioner: true
       # -- Installs the CSI snapshot CRDs and snapshot-controller when `snapshot.storage.k8s.io/v1` is
       # not served.
@@ -1032,6 +1033,48 @@ controlplane:
     # -- StorageClass for the FoundationDB volumes and the observability database. Should not be a
     # simplyblock StorageClass.
     name:
+
+  localStorage:
+    # -- Share of each node's root filesystem, in percent (0 to 90), that the
+    # control plane's own storage driver never hands out. It applies only where
+    # the control plane's volumes use simplyblock-controlplane-storage, which
+    # the operator chooses where the platform provides no block-storage driver.
+    # The default is the kubelet's default eviction threshold plus five points.
+    reservePercent: 15
+    encryption:
+      # -- Where the key-encryption key of encrypted control-plane volumes is
+      # kept. Secret encrypts every volume of simplyblock-controlplane-storage
+      # created from then on, under a key in the Secret
+      # simplyblock-controlplane-storage-kek, which the operator creates and
+      # never deletes: back it up with the namespace. Empty leaves new volumes
+      # unencrypted. Encrypted volumes need loop devices and dm_crypt on the
+      # node, and the API server should encrypt Secrets at rest.
+      keyStore: ""
+      # -- The public half of a recovery key, in base64, as
+      # `simplyblock-recovery keygen` prints it. Every volume key is
+      # also sealed under it, so a volume whose key-encryption key is lost is
+      # recovered with the private half, which stays outside the cluster.
+      # Needs keyStore. Empty adds no recovery copies and keeps existing ones.
+      recoveryKey: ""
+      # -- The KMIP key store, which keyStore KMIP uses and which keeps the
+      # key-encryption key on a KMIP server that wraps every volume key
+      # itself. Kept set beside keyStore Secret, it lets the volumes it wrapped
+      # stage, and removing it leaves them unable to stage until restored.
+      kmip:
+        # -- The KMIP server, host:port.
+        endpoint: ""
+        # -- The KMIP Name of the key-encryption key, an active AES-256 key
+        # created on the server. Empty is simplyblock-controlplane-storage.
+        keyName: ""
+        credentialsSecretRef:
+          # -- A Secret in the release namespace with the client certificate
+          # as tls.crt and tls.key, and optionally the server's CA as ca.crt.
+          name: ""
+        # -- The TLS key exchange with the server. Empty is
+        # PostQuantumPreferred, which offers X25519MLKEM768 and accepts a
+        # classical exchange with a Warning event on the node.
+        # PostQuantumRequired refuses a server without X25519MLKEM768.
+        keyExchange: ""
 
   foundationdb:
     # Whether the chart applies the FoundationDB CRDs it carries. They are the

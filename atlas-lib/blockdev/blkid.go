@@ -45,6 +45,13 @@ func execRunner(ctx context.Context, name string, args ...string) ([]byte, int, 
 	return out, 0, nil
 }
 
+// Exec is the default Runner, for a consumer that runs its own commands
+// through one: os/exec on the local host, respecting ctx's deadline. A non-zero
+// exit is returned as the exit code with a nil error.
+func Exec(ctx context.Context, name string, args ...string) ([]byte, int, error) {
+	return execRunner(ctx, name, args...)
+}
+
 // BlkidProber reads the on-disk format of block devices through a Runner.
 type BlkidProber struct {
 	run Runner
