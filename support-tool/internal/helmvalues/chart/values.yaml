@@ -729,6 +729,19 @@ controlplane:
     # remote cluster with the `managed` profile names the same token in
     # `controlplane.managed.credentialsSecretRef`. Empty grants no additional credential.
     adminTokenSecretRef: ""
+    # Publishes the management API to the control plane of another site, for
+    # disaster recovery between two sites that each run their own. The other
+    # site's address, certificate authority, and credential reach it through
+    # the active DR stack, so nothing is copied between the sites by hand.
+    peerAPI:
+      # -- Publishes the management API to another site's control plane: `LoadBalancer` or `NodePort`.
+      # Empty publishes nothing.
+      expose: ""
+      # -- Port of the load balancer. Cannot be 5000, the storage nodes' own API port.
+      port: 15000
+      # -- Host, or host:port, the other site connects to when it is not the load balancer's
+      # address (NAT, a DNS name, or `NodePort`). Required with `NodePort`.
+      advertisedAddress: ""
     # Cluster add-ons the operator installs from its embedded manifests when
     # the cluster lacks them. One set to false is only checked for: when it is
     # missing, the install holds and the ControlPlane status names it (the

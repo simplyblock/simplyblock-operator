@@ -82,6 +82,9 @@ func managementAPIObjects(cp *simplyblockv1alpha2.ControlPlane) []client.Object 
 	// the API server refuses stops the step at that object, and it must not
 	// take the management API down with it.
 	objects = append(objects, servingCertificateObjects(cp)...)
+	if svc := peerAPIService(cp); svc != nil {
+		objects = append(objects, svc)
+	}
 	objects = append(objects, prometheusObjects(cp)...)
 	stampEKSRole(cp, objects)
 	return objects

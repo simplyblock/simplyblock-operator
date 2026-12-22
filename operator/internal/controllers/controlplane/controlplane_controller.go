@@ -430,6 +430,11 @@ func (r *ControlPlaneReconciler) steadyState(
 	phase, reason := derivePhase(ok, message, components)
 	r.announce(cp, phase, reason)
 
+	peer, err := r.peerAPIReport(ctx, cp)
+	if err != nil {
+		return ctrl.Result{}, err
+	}
+
 	return ctrl.Result{RequeueAfter: steadyStateInterval}, r.publish(ctx, cp, statusUpdate{
 		phase:      phase,
 		message:    reason,
@@ -438,6 +443,7 @@ func (r *ControlPlaneReconciler) steadyState(
 		components: components,
 		probed:     true,
 		installed:  true,
+		peerAPI:    peer,
 		conditions: scaleConditions(cp, scale),
 	})
 }
@@ -465,7 +471,11 @@ func (r *ControlPlaneReconciler) applySized(
 	if err := applyAll(ctx, r.Client, cp, r.Scheme, sizedFoundationDBObjects(cp, spread, processes)); err != nil {
 		return err
 	}
-	if err := r.applyManagementAPI(ctx, cp); err != nil {
+	api, err := r.applyManagementAPIObjects(ctx, cp)
+	if err != nil {
+		return err
+	}
+	if err := r.removePeerObjects(ctx, cp, api); err != nil {
 		return err
 	}
 	if err := r.removeObjectStore(ctx, cp.Namespace); err != nil {
@@ -536,6 +546,9 @@ type statusUpdate struct {
 	// in steady state is.
 	installed bool
 
+	// peerAPI is status.peerAPI, nil when the control plane publishes none.
+	peerAPI *simplyblockv1alpha2.ControlPlanePeerAPIStatus
+
 	// conditions are set on the status, each replacing the one of its type and
 	// keeping its transition time where nothing but the time changed. A pass
 	// that computed none leaves the conditions as they are.
@@ -551,6 +564,7 @@ func (r *ControlPlaneReconciler) publish(
 		status.Message = update.message
 		status.Endpoint = update.endpoint
 		status.Components = update.components
+		status.PeerAPI = update.peerAPI
 		if update.version != "" {
 			status.Version = update.version
 		}

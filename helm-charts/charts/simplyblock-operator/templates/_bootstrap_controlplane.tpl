@@ -189,6 +189,16 @@ spec:
       adminTokenSecretRef:
         name: {{ .Values.controlplane.local.adminTokenSecretRef | quote }}
       {{- end }}
+      {{- with .Values.controlplane.local.peerAPI }}
+      {{- if .expose }}
+      peerAPI:
+        expose: {{ .expose | quote }}
+        port: {{ .port | default 15000 }}
+        {{- if .advertisedAddress }}
+        advertisedAddress: {{ .advertisedAddress | quote }}
+        {{- end }}
+      {{- end }}
+      {{- end }}
       {{- if .Values.controlplane.local.eksRoleARN }}
       eksRoleARN: {{ .Values.controlplane.local.eksRoleARN | quote }}
       {{- end }}
