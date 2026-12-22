@@ -18,3 +18,7 @@ var errUnsupported = errors.New("loop devices exist only on Linux")
 func (hostKernel) FreeIndex(string) (int, error) { return 0, errUnsupported }
 
 func (hostKernel) Open(string) (Handle, error) { return nil, errUnsupported }
+
+func (hostKernel) Stat(string) (FileID, error) { return FileID{}, errUnsupported }
+
+func (hostKernel) Backing(string) (FileID, error) { return FileID{}, errUnsupported }

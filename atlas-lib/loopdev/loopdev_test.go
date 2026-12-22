@@ -23,6 +23,30 @@ type fakeKernel struct {
 	freeErr    error
 	busy       map[string]bool
 	directIOFn func() error
+	// files and devices give the identities Stat and Backing report. A file
+	// missing from files does not exist.
+	files      map[string]FileID
+	devices    map[string]FileID
+	backingErr error
+}
+
+func (k *fakeKernel) Stat(path string) (FileID, error) {
+	id, ok := k.files[filepath.Clean(path)]
+	if !ok {
+		return FileID{}, &os.PathError{Op: "stat", Path: path, Err: syscall.ENOENT}
+	}
+	return id, nil
+}
+
+func (k *fakeKernel) Backing(device string) (FileID, error) {
+	if k.backingErr != nil {
+		return FileID{}, k.backingErr
+	}
+	id, ok := k.devices[filepath.Base(device)]
+	if !ok {
+		return FileID{}, syscall.ENXIO
+	}
+	return id, nil
 }
 
 func (k *fakeKernel) FreeIndex(control string) (int, error) {
@@ -96,7 +120,15 @@ func TestFindReturnsTheDeviceAFileIsAttachedTo(t *testing.T) { // L-01
 		"loop1": "/var/lib/simplyblock/controlplane-storage/pvc-b.img",
 		"sda":   "/not/a/loop/device",
 	}, "loop2")
-	m := &Manager{Sys: sys, Dev: "/dev", Kernel: &fakeKernel{}}
+	k := &fakeKernel{
+		files: map[string]FileID{"/var/lib/simplyblock/controlplane-storage/pvc-b.img": {Device: 2049, Inode: 12}},
+		devices: map[string]FileID{
+			"loop0": {Device: 2049, Inode: 11},
+			"loop1": {Device: 2049, Inode: 12},
+			"sda":   {Device: 2049, Inode: 12},
+		},
+	}
+	m := &Manager{Sys: sys, Dev: "/dev", Kernel: k}
 
 	device, found, err := m.Find("/var/lib/simplyblock/controlplane-storage//pvc-b.img")
 	if err != nil || !found || device != "/dev/loop1" {
@@ -106,7 +138,11 @@ func TestFindReturnsTheDeviceAFileIsAttachedTo(t *testing.T) { // L-01
 
 func TestFindReportsAnUnattachedFileAsNotFound(t *testing.T) { // L-02
 	sys := sysTree(t, map[string]string{"loop0": "/elsewhere.img"}, "loop1")
-	m := &Manager{Sys: sys, Dev: "/dev", Kernel: &fakeKernel{}}
+	k := &fakeKernel{
+		files:   map[string]FileID{"/var/lib/simplyblock/controlplane-storage/pvc-a.img": {Device: 2049, Inode: 5}},
+		devices: map[string]FileID{"loop0": {Device: 2049, Inode: 6}},
+	}
+	m := &Manager{Sys: sys, Dev: "/dev", Kernel: k}
 
 	device, found, err := m.Find("/var/lib/simplyblock/controlplane-storage/pvc-a.img")
 	if err != nil || found || device != "" {
@@ -115,12 +151,52 @@ func TestFindReportsAnUnattachedFileAsNotFound(t *testing.T) { // L-02
 }
 
 func TestFindDoesNotMatchADeletedBackingFile(t *testing.T) { // L-03
+	// The device still holds the deleted file's inode, and a new file at the
+	// same path has another one.
 	path := "/var/lib/simplyblock/controlplane-storage/pvc-a.img"
 	sys := sysTree(t, map[string]string{"loop0": path + " (deleted)"})
-	m := &Manager{Sys: sys, Dev: "/dev", Kernel: &fakeKernel{}}
+	k := &fakeKernel{
+		files:   map[string]FileID{path: {Device: 2049, Inode: 90}},
+		devices: map[string]FileID{"loop0": {Device: 2049, Inode: 41}},
+	}
+	m := &Manager{Sys: sys, Dev: "/dev", Kernel: k}
 
 	if device, found, err := m.Find(path); err != nil || found {
 		t.Fatalf("Find = %q, %v, %v; want not found", device, found, err)
+	}
+}
+
+func TestFindMatchesByIdentityWhenTheKernelReportsAnotherPath(t *testing.T) { // L-16
+	// After the plugin restarts, the mount the file was opened through is
+	// gone, and the kernel reports the backing file relative to that mount.
+	path := "/var/lib/simplyblock/controlplane-storage/pvc-a.img"
+	sys := sysTree(t, map[string]string{"loop0": "/pvc-b.img", "loop1": "/pvc-a.img"}, "loop2")
+	k := &fakeKernel{
+		files:   map[string]FileID{path: {Device: 2049, Inode: 77}},
+		devices: map[string]FileID{"loop0": {Device: 2049, Inode: 78}, "loop1": {Device: 2049, Inode: 77}},
+	}
+	m := &Manager{Sys: sys, Dev: "/dev", Kernel: k}
+
+	device, found, err := m.Find(path)
+	if err != nil || !found || device != "/dev/loop1" {
+		t.Fatalf("Find = %q, %v, %v; want /dev/loop1, true, nil", device, found, err)
+	}
+}
+
+func TestFindFailsWhenADeviceCannotBeRead(t *testing.T) { // L-17
+	// Not found lets the caller delete the image, so a device whose backing
+	// file is unknown fails the lookup. One detached meanwhile is skipped.
+	path := "/var/lib/simplyblock/controlplane-storage/pvc-a.img"
+	sys := sysTree(t, map[string]string{"loop0": "/pvc-b.img", "loop1": "/pvc-a.img"})
+	k := &fakeKernel{files: map[string]FileID{path: {Device: 2049, Inode: 77}}}
+	m := &Manager{Sys: sys, Dev: "/dev", Kernel: k}
+
+	if _, found, err := m.Find(path); err != nil || found {
+		t.Fatalf("Find with both detached meanwhile = %v, %v; want not found and no error", found, err)
+	}
+	k.backingErr = syscall.EACCES
+	if _, found, err := m.Find(path); !errors.Is(err, syscall.EACCES) || found {
+		t.Fatalf("Find = %v, %v; want EACCES", found, err)
 	}
 }
 

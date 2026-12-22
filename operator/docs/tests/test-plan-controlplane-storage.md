@@ -397,14 +397,17 @@ File: `operator/internal/controllers/controlplane/controlplane_storage_test.go`,
 
 File: `atlas-lib/loopdev/loopdev_test.go` (planned)
 
-| #    | Scenario                                                                                              | Type     | Test                                                      |
-|------|-------------------------------------------------------------------------------------------------------|----------|-----------------------------------------------------------|
-| L-01 | The device attached to a file is found through `loop/backing_file`                                    | Positive | `TestFindReturnsTheDeviceAFileIsAttachedTo`               |
-| L-02 | No device is attached to the file: not found, and no error                                            | Negative | `TestFindReportsAnUnattachedFileAsNotFound`               |
-| L-03 | A device whose backing file reads `<path> (deleted)` does not match `<path>`                          | Boundary | `TestFindDoesNotMatchADeletedBackingFile`                 |
-| L-04 | Attach requests direct I/O and autoclear, and the recorded flags carry both                           | Positive | `TestAttachSetsAutoclearAndDirectIOAndKeepsTheDeviceOpen` |
-| L-05 | `/dev/loop-control` missing: the probe returns an error the driver classifies as "no loop devices"    | Negative | `TestProbeWithoutAControlDeviceReportsNoLoopDevices`      |
-| L-06 | Attaching succeeds but enabling direct I/O fails: the device is detached again and the error returned | Negative | `TestAttachDetachesAgainWhenDirectIOFails`                |
+| #    | Scenario                                                                                                             | Type       | Test                                                       |
+|------|----------------------------------------------------------------------------------------------------------------------|------------|------------------------------------------------------------|
+| L-01 | The device attached to a file is found by the file's device and inode                                                | Positive   | `TestFindReturnsTheDeviceAFileIsAttachedTo`                |
+| L-02 | No device is attached to the file: not found, and no error                                                           | Negative   | `TestFindReportsAnUnattachedFileAsNotFound`                |
+| L-03 | A device holding a deleted file does not match a new file at the same path                                           | Boundary   | `TestFindDoesNotMatchADeletedBackingFile`                  |
+| L-04 | Attach requests direct I/O and autoclear, and the recorded flags carry both                                          | Positive   | `TestAttachSetsAutoclearAndDirectIOAndKeepsTheDeviceOpen`  |
+| L-05 | `/dev/loop-control` missing: the probe returns an error the driver classifies as "no loop devices"                   | Negative   | `TestProbeWithoutAControlDeviceReportsNoLoopDevices`       |
+| L-06 | Attaching succeeds but enabling direct I/O fails: the device is detached again and the error returned                | Negative   | `TestAttachDetachesAgainWhenDirectIOFails`                 |
+| L-16 | The kernel reports the backing file as `/pvc-a.img`, as after a plugin restart: the device still matches by identity | Regression | `TestFindMatchesByIdentityWhenTheKernelReportsAnotherPath` |
+| L-17 | A device whose backing file cannot be read fails the lookup, and one detached meanwhile is skipped                   | Negative   | `TestFindFailsWhenADeviceCannotBeRead`                     |
+
 ### Provider Detection (design §6.6)
 
 File: `atlas-lib/inventory/environment_test.go`
@@ -604,7 +607,7 @@ Run against a live cluster with the operator installed from this branch. Data-pa
 | Class       | Scenarios | Covered | Not covered              |
 |-------------|-----------|---------|--------------------------|
 | Unit (`U-`) | 218       | 218     | none                     |
-| Unit (`L-`) | 15        | 15      | none                     |
+| Unit (`L-`) | 17        | 17      | none                     |
 | Integration | 18        | 18      | none                     |
 | E2E         | 19        | 0       | E-01 … E-09, E-11 … E-20 |
 | Manual      | 4         | 0       | M-01 … M-04              |

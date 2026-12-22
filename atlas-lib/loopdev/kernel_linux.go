@@ -40,6 +40,30 @@ func (hostKernel) Open(device string) (Handle, error) {
 	return &hostHandle{f: f}, nil
 }
 
+func (hostKernel) Stat(path string) (FileID, error) {
+	var st unix.Stat_t
+	if err := unix.Stat(path, &st); err != nil {
+		return FileID{}, &os.PathError{Op: "stat", Path: path, Err: err}
+	}
+	return FileID{Device: st.Dev, Inode: st.Ino}, nil
+}
+
+// Backing reads the identity the loop driver recorded when the file was
+// attached. The kernel encodes lo_device as stat encodes st_dev, so the two
+// compare directly.
+func (hostKernel) Backing(device string) (FileID, error) {
+	f, err := os.OpenFile(device, os.O_RDONLY|unix.O_CLOEXEC, 0)
+	if err != nil {
+		return FileID{}, err
+	}
+	defer func() { _ = f.Close() }()
+	info, err := unix.IoctlLoopGetStatus64(int(f.Fd()))
+	if err != nil {
+		return FileID{}, fmt.Errorf("LOOP_GET_STATUS64: %w", err)
+	}
+	return FileID{Device: info.Device, Inode: info.Inode}, nil
+}
+
 // hostHandle is one open loop device.
 type hostHandle struct {
 	f *os.File

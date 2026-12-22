@@ -20,6 +20,7 @@ package loopdev
 import (
 	"errors"
 	"fmt"
+	"io/fs"
 	"path/filepath"
 	"strings"
 	"syscall"
@@ -59,6 +60,13 @@ type Handle interface {
 	Close() error
 }
 
+// FileID identifies a file by the device its filesystem is on and its inode
+// number, which hold however the file is reached.
+type FileID struct {
+	Device uint64
+	Inode  uint64
+}
+
 // Kernel is the ioctl layer: the Linux implementation talks to the kernel, and
 // tests replace it with a recording fake.
 type Kernel interface {
@@ -67,6 +75,11 @@ type Kernel interface {
 	FreeIndex(control string) (int, error)
 	// Open opens a loop device read-write.
 	Open(device string) (Handle, error)
+	// Stat returns the identity of the file at path.
+	Stat(path string) (FileID, error)
+	// Backing returns the identity of the file attached to a loop device
+	// (LOOP_GET_STATUS64).
+	Backing(device string) (FileID, error)
 }
 
 // Manager attaches and finds loop devices under one sysfs and one /dev root.
@@ -113,11 +126,22 @@ func (m *Manager) Probe() error {
 }
 
 // Find returns the loop device the file at backing is attached to. A file
-// attached to no device is not an error: found is false. The comparison is on
-// the cleaned path, so a device whose backing file was deleted, which the
-// kernel reports with a " (deleted)" suffix on the path, does not match.
+// attached to no device is not an error: found is false.
+//
+// A device matches by the identity of its file, the filesystem's device and
+// the inode, and not by the path in loop/backing_file. The kernel renders that
+// path through the mount the file was opened by, and once that mount is gone,
+// as it is after a containerized caller restarts, the path loses everything
+// above the mount's root. A file deleted while attached is still held by the
+// device, so its inode cannot be reused by a file now at the same path.
 func (m *Manager) Find(backing string) (device string, found bool, err error) {
-	want := filepath.Clean(backing)
+	want, err := m.Kernel.Stat(backing)
+	if errors.Is(err, fs.ErrNotExist) {
+		return "", false, nil
+	}
+	if err != nil {
+		return "", false, err
+	}
 	names, err := sysfs.List(m.Sys, blockClass)
 	if err != nil {
 		return "", false, fmt.Errorf("list %s: %w", filepath.Join(m.Sys, blockClass), err)
@@ -128,12 +152,20 @@ func (m *Manager) Find(backing string) (device string, found bool, err error) {
 		}
 		// A device without a backing file has no attribute, which reads as
 		// an error and means the device is free.
-		got, err := sysfs.ReadAttr(m.Sys, blockClass, name, backingAttr)
-		if err != nil {
+		if _, err := sysfs.ReadAttr(m.Sys, blockClass, name, backingAttr); err != nil {
 			continue
 		}
+		path := filepath.Join(m.Dev, name)
+		got, err := m.Kernel.Backing(path)
+		if errors.Is(err, syscall.ENXIO) {
+			// Detached since the attribute was read.
+			continue
+		}
+		if err != nil {
+			return "", false, fmt.Errorf("read the backing file of %s: %w", path, err)
+		}
 		if got == want {
-			return filepath.Join(m.Dev, name), true, nil
+			return path, true, nil
 		}
 	}
 	return "", false, nil
