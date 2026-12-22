@@ -74,6 +74,45 @@ test("a cluster that names no storage cluster says so", async () => {
   assert.match(r.reason, /guest-4/);
 });
 
+// checkSite compares a plan site's declared storage host with the one found.
+const checkSite = site => page.evaluate(([statuses, site]) => {
+  const clusters = Object.entries(statuses).map(([name, st]) => discoveredCluster(name, null, null, st));
+  const disc = {clusters, byName: Object.fromEntries(clusters.map(c => [c.name, c]))};
+  return siteStorageCheck(disc, site);
+}, [statuses, site]);
+
+test("a site whose declared storage host is the one found checks out", async () => {
+  const r = await checkSite({name: "riyadh", cluster: "guest-1", storageHost: "riyadh-host"});
+  assert.equal(r.state, "ok");
+  assert.equal(r.host, "riyadh-host");
+});
+
+test("a site without a storage host on a cluster with its own storage checks out", async () => {
+  const r = await checkSite({name: "jeddah", cluster: "jeddah-host"});
+  assert.equal(r.state, "ok");
+  assert.equal(r.host, "jeddah-host");
+});
+
+test("a declared storage host other than the one found is a mismatch that names both", async () => {
+  const r = await checkSite({name: "riyadh", cluster: "guest-1", storageHost: "jeddah-host"});
+  assert.equal(r.state, "mismatch");
+  assert.match(r.message, /riyadh-host/);
+  assert.match(r.message, /jeddah-host/);
+});
+
+test("a guest site that declares no storage host is a mismatch that names the host found", async () => {
+  const r = await checkSite({name: "riyadh", cluster: "guest-1"});
+  assert.equal(r.state, "mismatch");
+  assert.equal(r.host, "guest-1");
+  assert.match(r.message, /riyadh-host/);
+});
+
+test("a site whose host cannot be found is unknown, with the reason", async () => {
+  const r = await checkSite({name: "x", cluster: "guest-3", storageHost: "riyadh-host"});
+  assert.equal(r.state, "unknown");
+  assert.match(r.message, /u-gone/);
+});
+
 test("a cluster the hub does not know says so", async () => {
   const r = await hostOf("nowhere");
   assert.equal(r.host, "");
