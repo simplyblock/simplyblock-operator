@@ -960,11 +960,23 @@ const QP_INTERVALS = ["1m", "2m", "5m", "10m", "15m", "30m", "1h"].map(x => ({v:
 const QP_FOUND = "found:";
 const qpPlans = (plans, src, dst) => (plans || []).filter(p => !p.sync && p.sites.some(s => s.cluster === src) && p.sites.some(s => s.cluster === dst));
 // The plan the form works with: an existing one of the two clusters, else
-// the one it creates (sites named after their clusters).
-const qpPlan = (plans, v) => {
+// the one it creates (sites named after their clusters, a guest's with the
+// storage host the agents report).
+const qpPlan = (plans, v, disc) => {
   const have = qpPlans(plans, v.src, v.dst);
   if (have.length) return have.find(p => p.name === v.plan) || have[0];
-  return v.src && v.dst ? {name: (v.planName || "").trim(), sites: [{name: v.src, cluster: v.src}, {name: v.dst, cluster: v.dst}], methods: [], created: true} : null;
+  const site = c => {
+    const h = disc ? storageHostOf(disc, c) : null;
+    return h && h.host && !h.own ? {name: c, cluster: c, storageHost: h.host} : {name: c, cluster: c};
+  };
+  return v.src && v.dst ? {name: (v.planName || "").trim(), sites: [site(v.src), site(v.dst)], methods: [], created: true} : null;
+};
+// Where the two clusters' storage lives: a row per cluster, whether either is
+// a guest, and the reason a host cannot be told, which blocks the setup.
+const qpStorage = (disc, src, dst) => {
+  const rows = [src, dst].filter(Boolean).map(c => Object.assign({cluster: c}, storageHostOf(disc, c)));
+  const bad = rows.find(r => !r.host);
+  return {rows, guests: rows.some(r => r.host && !r.own), blocking: bad ? bad.reason : ""};
 };
 const qpSite = (plan, cluster) => ((plan && plan.sites.find(s => s.cluster === cluster)) || {}).name || cluster;
 const qpProfile = (profiles, cluster) => (profiles || []).find(p => p.name === cluster);
@@ -1062,7 +1074,8 @@ const quickSetupDialog = plans => {
     const nss = v.namespaces || [];
     const clusters = clusterOptions(disc);
     const have = qpPlans(plans, v.src, v.dst);
-    const plan = qpPlan(plans, v);
+    const plan = qpPlan(plans, v, disc);
+    const storage = disc && v.src && v.dst ? qpStorage(disc, v.src, v.dst) : null;
     const siteOf = c => qpSite(plan, c);
     const {fwd, rev} = qpPathsOf(v, prep || {}, plan);
     const nets = v.src && v.dst && prep ? qpNetsOf(v, prep) : [];
@@ -1079,6 +1092,9 @@ const quickSetupDialog = plans => {
 
       {k: "sTo", type: "section", label: "Protect to", summary: !v.dst ? "choose the target" : `${v.dst} · ${plan && !plan.created ? `plan ${plan.name}` : `new plan, every ${v.interval || "5m"}`}${!fwd || !rev ? ` · ${[fwd, rev].filter(x => !x).length} new path${!fwd && !rev ? "s" : ""}` : ""}`},
       {k: "dst", label: "Target cluster", type: "select", required: true, options: clusters.filter(o => o.v !== v.src), empty: "No other managed cluster reported."},
+      storage && storage.blocking && {k: "nStorage", type: "note", icon: "alert", label: storage.blocking},
+      storage && !storage.blocking && storage.guests && {k: "nStorage", type: "note", icon: "check",
+        label: `Storage: ${storage.rows.map(r => r.own ? `${r.cluster} runs its own` : `${r.cluster} on ${r.host}, pool ${r.cluster}`).join(" · ")}.`},
       have.length > 0 && {k: "plan", label: "Plan", type: "select", required: true,
         options: have.map(p => ({v: p.name, l: `${p.name} · ${p.methods.map(m => m.interval ? `${m.type} ${m.interval}` : m.type).join(", ")} · ${p.status}`}))},
       !have.length && {k: "planName", label: "Plan name", type: "text", required: true,
@@ -1126,11 +1142,13 @@ const quickSetupDialog = plans => {
   },
   run: async v => {
     const {disc, profiles = [], servers = []} = P;
-    const plan = qpPlan(plans, v);
+    const plan = qpPlan(plans, v, disc);
     if (!plan) throw new Error("Choose the source and target clusters.");
+    const storage = qpStorage(disc, v.src, v.dst);
+    if (storage.blocking) throw new Error(storage.blocking);
     const {step, done} = qpStepper();
     if (plan.created) {
-      const sites = plan.sites.map(s => ({name: s.name, cluster: s.cluster}));
+      const sites = plan.sites.map(s => Object.assign({name: s.name, cluster: s.cluster}, s.storageHost ? {storageHost: s.storageHost} : {}));
       const vel = veleroProposal(disc, sites.map(s => s.cluster));
       const stores = s3Profiles(v.s3);
       checkStores(sites, stores);
@@ -2677,7 +2695,7 @@ function DrHubHome({nav}) {
 
 // shared with discover.jsx (AI-assisted discovery)
 Object.assign(window, {DrTable: Table, DrMono: Mono, DrCheckTable: CheckTable, DrConditions: Conditions, VerdictBadge});
-Object.assign(window, {QuickProtectPage, DrHubHome, DRConfigView, PPlanTile, DRPathTile, PAppTile, RPlanTile, RActionTile, TBubbleTile, TSchedTile, RestoreTile, SiteProfileTile, DHCPServerTile, SiteDeployTile, SiteDeployDetail, deploySiteDialog,
+Object.assign(window, {QuickProtectPage, qpPlan, qpStorage, DrHubHome, DRConfigView, PPlanTile, DRPathTile, PAppTile, RPlanTile, RActionTile, TBubbleTile, TSchedTile, RestoreTile, SiteProfileTile, DHCPServerTile, SiteDeployTile, SiteDeployDetail, deploySiteDialog,
   PPlanDetail, DRPathDetail, PAppDetail, RPlanDetail, RActionDetail, TBubbleDetail, TSchedDetail, RestoreDetail, SiteProfileDetail, DHCPServerDetail, MappingPanel,
   runActionDialog, runTestDialog, restoreDialog, newPPlanDialog: newPlanDialog, newPathDialog, proposePathsDialog, protectAppDialogDR, quickSetupDialog, quickAppDialog, ProtectProgress, newRPlanDialog, editRPlanDialog, editTiersDialog, editPlanS3Dialog, newScheduleDialog, newDHCPServerDialog, ACTION_KIND_META, KIND_LABEL_DR,
   editPlanS3Dialog, editTiersDialog, editBindingsDialog, sitesSpec, sitesError, overrideError, missingServers});
