@@ -2054,8 +2054,16 @@ function MappingPanel({a}) {
 function PPlanDetail({o: p, nav}) {
   const paths = useResource("pplan.paths|" + p.id, () => drhub.planPaths(p.id), 10000);
   const apps = useResource("pplan.apps|" + p.id, () => drhub.planApps(p.id), 10000);
+  const disc = useResource("drhub.discovery", () => drhub.discovery(), 30000);
   const ps = paths.data || [], as = apps.data || [];
   const sp = p.storageProfile || {};
+  // the site's storage host, checked against what the agents report
+  const storageCell = s => {
+    if (!disc.data) return <Mono dim>{s.storageHost || s.cluster}</Mono>;
+    const r = siteStorageCheck(disc.data, s);
+    const color = r.state === "ok" ? null : r.state === "mismatch" ? "var(--warn)" : "var(--dim)";
+    return <span title={r.message}><Mono style={color ? {color} : null}>{r.host}</Mono>{r.state === "mismatch" && <span style={{color: "var(--warn)", marginLeft: 6}}>{r.message}</span>}</span>;
+  };
   return (
     <div>
       <DetailHead obj={p} title={p.name} sub={<span className="mono" style={{color: "var(--dim)"}}>ProtectionPlan · {p.sync ? "stretch cluster (sync)" : "cross-cluster"}</span>} badge={<span className="badge">plan</span>} />
@@ -2076,11 +2084,11 @@ function PPlanDetail({o: p, nav}) {
       </div>
       <div className="sech"><h2>Sites</h2><span className="ln"></span></div>
       <div className="card"><div className="bd">
-        <Table cols={["Site", "Cluster", "Zone", "Region", "DRCluster", "Classes applied", "dr-agent"]} rows={p.sites.map(s => [<b>{s.name}</b>, <Mono>{s.cluster}</Mono>, <Mono>{s.zone}</Mono>, <Mono>{s.region}</Mono>,
+        <Table cols={["Site", "Cluster", "Storage host", "Zone", "Region", "DRCluster", "Classes applied", "dr-agent"]} rows={p.sites.map(s => [<b>{s.name}</b>, <Mono>{s.cluster}</Mono>, storageCell(s), <Mono>{s.zone}</Mono>, <Mono>{s.region}</Mono>,
           <Mono dim>{s.drCluster}</Mono>, s.classesApplied ? <span style={{color: "var(--ok)"}}>yes</span> : <span style={{color: "var(--dim)"}}>pending</span>,
           s.agentAvailable === true ? <span style={{color: "var(--ok)"}}>available</span> : s.agentAvailable === false ? <span style={{color: "var(--bad)"}}>unavailable</span> : <span style={{color: "var(--dim)"}}>unknown</span>])} />
         <p className="mdesc" style={{margin: "9px 0 0"}}>{p.sync ? "A sync plan is a stretch cluster: all sites name the same Kubernetes cluster split by zone. No Ramen DRCluster or DRPolicy is derived; dr-agent moves applications between zones and the achieved RPO is 0."
-          : "Each site is an OCM ManagedCluster. The hub derives one DRCluster per site and one DRPolicy per pair a DR path uses; Ramen's peerClasses resolve from the storage IDs the hub stamps on the classes."}</p>
+          : "Each site is an OCM ManagedCluster. The hub derives one DRCluster per site and one DRPolicy per pair a DR path uses; Ramen's peerClasses resolve from the storage IDs the hub stamps on the classes. The storage host is the cluster that runs the site's simplyblock storage: the site's own cluster, or for a guest cluster the host its CSI driver connects to, where the storage is paired and fenced."}</p>
       </div></div>
       <div className="dcols">
         <div className="card"><h3>Methods</h3><div className="bd">

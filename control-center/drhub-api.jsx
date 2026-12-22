@@ -130,7 +130,7 @@ function normPPlan(o) {
     s3Backup: m.s3Backup || null, parameters: m.replicationParameters || {}}));
   const ready = drCondOK(o, "Ready");
   const siteStatus = Object.fromEntries((st.sites || []).map(s => [s.name, s]));
-  const sites = (sp.sites || []).map(s => Object.assign({name: s.name, cluster: s.cluster, zone: s.zone || "", region: s.region || "", veleroNamespace: s.veleroNamespace || ""},
+  const sites = (sp.sites || []).map(s => Object.assign({name: s.name, cluster: s.cluster, storageHost: s.storageHost || "", zone: s.zone || "", region: s.region || "", veleroNamespace: s.veleroNamespace || ""},
     {drCluster: (siteStatus[s.name] || {}).drCluster || "", classesApplied: !!(siteStatus[s.name] || {}).classesApplied, agentAvailable: (siteStatus[s.name] || {}).agentAvailable}));
   const pairs = (st.pairs || []).map(p => ({sites: p.sites || [], paths: p.paths || [], drPolicies: p.drPolicies || [], peerClassesResolved: !!p.peerClassesResolved}));
   return reg(Object.assign(base(o, "pplan"), {

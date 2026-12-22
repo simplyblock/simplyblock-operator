@@ -5441,6 +5441,7 @@ function normPPlan(o) {
   const sites = (sp.sites || []).map(s => Object.assign({
     name: s.name,
     cluster: s.cluster,
+    storageHost: s.storageHost || "",
     zone: s.zone || "",
     region: s.region || "",
     veleroNamespace: s.veleroNamespace || ""
@@ -6683,6 +6684,30 @@ function storageHostOf(disc, cluster) {
   };
 }
 
+// A plan site's storage host as declared (spec.sites[].storageHost; unset is
+// the site's own cluster), checked against the one found: state is "ok",
+// "mismatch", or "unknown" when the host cannot be told, and message says what
+// was found.
+function siteStorageCheck(disc, site) {
+  const host = site.storageHost || site.cluster;
+  const found = storageHostOf(disc, site.cluster);
+  if (!found.host) return {
+    host,
+    state: "unknown",
+    message: found.reason
+  };
+  if (found.host === host) return {
+    host,
+    state: "ok",
+    message: found.own ? `Storage runs in ${host}.` : `Storage cluster ${found.clusterID} on ${host}.`
+  };
+  return {
+    host,
+    state: "mismatch",
+    message: site.storageHost ? `${site.cluster}'s storage is on ${found.host}, not ${host}.` : `${site.cluster}'s storage is on ${found.host}: set it as the site's storage host.`
+  };
+}
+
 // ---- Velero ------------------------------------------------------------------------
 // The namespace the sites' agents found Velero in: the plan's value when they
 // agree, and per site when they do not.
@@ -7548,6 +7573,7 @@ Object.assign(window, {
   discoveredCluster,
   discOf,
   storageHostOf,
+  siteStorageCheck,
   clusterOptions,
   zoneOptions,
   regionOptions,
@@ -39103,9 +39129,30 @@ function PPlanDetail({
 }) {
   const paths = useResource("pplan.paths|" + p.id, () => drhub.planPaths(p.id), 10000);
   const apps = useResource("pplan.apps|" + p.id, () => drhub.planApps(p.id), 10000);
+  const disc = useResource("drhub.discovery", () => drhub.discovery(), 30000);
   const ps = paths.data || [],
     as = apps.data || [];
   const sp = p.storageProfile || {};
+  // the site's storage host, checked against what the agents report
+  const storageCell = s => {
+    if (!disc.data) return /*#__PURE__*/React.createElement(Mono, {
+      dim: true
+    }, s.storageHost || s.cluster);
+    const r = siteStorageCheck(disc.data, s);
+    const color = r.state === "ok" ? null : r.state === "mismatch" ? "var(--warn)" : "var(--dim)";
+    return /*#__PURE__*/React.createElement("span", {
+      title: r.message
+    }, /*#__PURE__*/React.createElement(Mono, {
+      style: color ? {
+        color
+      } : null
+    }, r.host), r.state === "mismatch" && /*#__PURE__*/React.createElement("span", {
+      style: {
+        color: "var(--warn)",
+        marginLeft: 6
+      }
+    }, r.message));
+  };
   return /*#__PURE__*/React.createElement("div", null, /*#__PURE__*/React.createElement(DetailHead, {
     obj: p,
     title: p.name,
@@ -39181,8 +39228,8 @@ function PPlanDetail({
   }, /*#__PURE__*/React.createElement("div", {
     className: "bd"
   }, /*#__PURE__*/React.createElement(Table, {
-    cols: ["Site", "Cluster", "Zone", "Region", "DRCluster", "Classes applied", "dr-agent"],
-    rows: p.sites.map(s => [/*#__PURE__*/React.createElement("b", null, s.name), /*#__PURE__*/React.createElement(Mono, null, s.cluster), /*#__PURE__*/React.createElement(Mono, null, s.zone), /*#__PURE__*/React.createElement(Mono, null, s.region), /*#__PURE__*/React.createElement(Mono, {
+    cols: ["Site", "Cluster", "Storage host", "Zone", "Region", "DRCluster", "Classes applied", "dr-agent"],
+    rows: p.sites.map(s => [/*#__PURE__*/React.createElement("b", null, s.name), /*#__PURE__*/React.createElement(Mono, null, s.cluster), storageCell(s), /*#__PURE__*/React.createElement(Mono, null, s.zone), /*#__PURE__*/React.createElement(Mono, null, s.region), /*#__PURE__*/React.createElement(Mono, {
       dim: true
     }, s.drCluster), s.classesApplied ? /*#__PURE__*/React.createElement("span", {
       style: {
@@ -39210,7 +39257,7 @@ function PPlanDetail({
     style: {
       margin: "9px 0 0"
     }
-  }, p.sync ? "A sync plan is a stretch cluster: all sites name the same Kubernetes cluster split by zone. No Ramen DRCluster or DRPolicy is derived; dr-agent moves applications between zones and the achieved RPO is 0." : "Each site is an OCM ManagedCluster. The hub derives one DRCluster per site and one DRPolicy per pair a DR path uses; Ramen's peerClasses resolve from the storage IDs the hub stamps on the classes."))), /*#__PURE__*/React.createElement("div", {
+  }, p.sync ? "A sync plan is a stretch cluster: all sites name the same Kubernetes cluster split by zone. No Ramen DRCluster or DRPolicy is derived; dr-agent moves applications between zones and the achieved RPO is 0." : "Each site is an OCM ManagedCluster. The hub derives one DRCluster per site and one DRPolicy per pair a DR path uses; Ramen's peerClasses resolve from the storage IDs the hub stamps on the classes. The storage host is the cluster that runs the site's simplyblock storage: the site's own cluster, or for a guest cluster the host its CSI driver connects to, where the storage is paired and fenced."))), /*#__PURE__*/React.createElement("div", {
     className: "dcols"
   }, /*#__PURE__*/React.createElement("div", {
     className: "card"

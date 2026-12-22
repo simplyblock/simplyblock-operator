@@ -130,6 +130,20 @@ function storageHostOf(disc, cluster) {
   return {host: hosts[0], clusterID: id, own: false, reason: ""};
 }
 
+// A plan site's storage host as declared (spec.sites[].storageHost; unset is
+// the site's own cluster), checked against the one found: state is "ok",
+// "mismatch", or "unknown" when the host cannot be told, and message says what
+// was found.
+function siteStorageCheck(disc, site) {
+  const host = site.storageHost || site.cluster;
+  const found = storageHostOf(disc, site.cluster);
+  if (!found.host) return {host, state: "unknown", message: found.reason};
+  if (found.host === host) return {host, state: "ok", message: found.own ? `Storage runs in ${host}.` : `Storage cluster ${found.clusterID} on ${host}.`};
+  return {host, state: "mismatch", message: site.storageHost
+    ? `${site.cluster}'s storage is on ${found.host}, not ${host}.`
+    : `${site.cluster}'s storage is on ${found.host}: set it as the site's storage host.`};
+}
+
 // ---- Velero ------------------------------------------------------------------------
 // The namespace the sites' agents found Velero in: the plan's value when they
 // agree, and per site when they do not.
@@ -669,7 +683,7 @@ function gateRowError(disc, cluster, namespaces, g, tierNames) {
 }
 
 Object.assign(window, {uniqSorted, nadRef, AGENT_VIEW, DEFAULT_SC_SELECTOR, DEFAULT_SC_NAME, DNS_LABEL_RE, TEST_ID_RE, DURATION_RE, QUANTITY_RE,
-  agentStatusOf, loadDiscovery, discoveredCluster, discOf, storageHostOf, clusterOptions, zoneOptions, regionOptions, siteRowError, veleroProposal, labelsMatch, scMatches,
+  agentStatusOf, loadDiscovery, discoveredCluster, discOf, storageHostOf, siteStorageCheck, clusterOptions, zoneOptions, regionOptions, siteRowError, veleroProposal, labelsMatch, scMatches,
   parseSelector, selectorText, selectorMatchesLabels, namespaceOptions, pvcPairs, pvcMatches, tierKindsOf, objectsOf, objectPairs,
   tierSelectorCheck, gateSelectorCheck, isolatedNadOf, proposePaths, pathError, bubbleNamespace, proposeTestID, testIDError,
   parseCidr, cidrContains, hostIdOf, inferCidr, nadAddresses, nadSubnet, dhcpServersOn, testDHCPChoice, dhcpServerName, proposedReserved, guestRowError, proposeRoles,

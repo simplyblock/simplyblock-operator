@@ -27,6 +27,16 @@
   const api = (kind, group) => ({apiVersion: group || "dr.simplyblock.io/v1alpha1", kind});
 
   // ---- plans ---------------------------------------------------------------
+  // guest clusters on storage hosts: each site names the host its storage runs on
+  store.ProtectionPlan.push(Object.assign(api("ProtectionPlan"), {
+    metadata: meta("riyadh-jeddah"),
+    spec: {sites: [{name: "riyadh", cluster: "guest-1", storageHost: "riyadh-host", region: "me-central-1"}, {name: "jeddah", cluster: "guest-3", storageHost: "jeddah-host", region: "me-central-1"}],
+      storageProfile: {storageClassSelector: {matchLabels: {"simplyblock.io/replicated": "true"}}, consistencyGroups: "Enabled"},
+      methods: [{name: "async-5m", type: "async", schedulingInterval: "5m"}],
+      autoRestart: {enabled: true, stableFor: "1m"}},
+    status: {observedGeneration: 1, sites: [{name: "riyadh", drCluster: "guest-1", classesApplied: true, agentAvailable: true}, {name: "jeddah", drCluster: "guest-3", classesApplied: true, agentAvailable: true}],
+      pairs: [], conditions: [cond("Derived", true, "Derived", "DRClusters, DRPolicies and classes applied"), cond("Ready", true, "Ready", "")]}
+  }));
   store.ProtectionPlan.push(Object.assign(api("ProtectionPlan"), {
     metadata: meta("fra"),
     spec: {sites: [{name: "fra-a", cluster: "cluster-a", region: "eu-central"}, {name: "fra-b", cluster: "cluster-b", region: "eu-central"}],
@@ -251,7 +261,8 @@
   const mc = (name, region, zone, available) => Object.assign(api("ManagedCluster", "cluster.open-cluster-management.io/v1"), {metadata: meta(name, null, {labels: {name, cloud: "Amazon"}}),
     spec: {hubAcceptsClient: true}, status: {clusterClaims: [{name: "region.open-cluster-management.io", value: region}].concat(zone ? [{name: "topology.kubernetes.io/zone", value: zone}] : []),
       conditions: [cond("ManagedClusterConditionAvailable", available !== false, available !== false ? "ManagedClusterAvailable" : "ManagedClusterLeaseUpdateStopped", "")]}});
-  store.ManagedCluster.push(mc("cluster-a", "eu-central-1"), mc("cluster-b", "eu-central-1"), mc("stretch", "eu-central-1"), mc("cluster-c", "eu-west-1", null, false));
+  store.ManagedCluster.push(mc("cluster-a", "eu-central-1"), mc("cluster-b", "eu-central-1"), mc("stretch", "eu-central-1"), mc("cluster-c", "eu-west-1", null, false),
+    mc("riyadh-host", "me-central-1"), mc("guest-1", "me-central-1"), mc("jeddah-host", "me-central-1"), mc("guest-3", "me-central-1"));
   const wl = (kind, name, labels, objectLabels) => ({kind, name, labels, objectLabels});
   const pvc = (name, labels) => ({name, labels, storageClass: "sb-dr"});
   const svc = (name, ...ports) => ({name, ports: ports.map(p => ({name: p[0], port: p[1], protocol: "TCP"}))});
@@ -259,9 +270,12 @@
   const tierL = t => ({"dr.simplyblock.io/tier": t});
   const agentStatus = (cluster, o) => ({cluster, version: "c4395f0", heartbeat: agoIso(1), veleroNamespace: o.velero,
     inventory: {storageClasses: o.classes, site: {zones: o.zones, regions: ["eu-central-1"], nodes: o.zones.map((z, i) => ({name: `${cluster}-w${i}`, zone: z, region: "eu-central-1", ready: true})), nads: o.nads}},
-    workloads: o.workloads, virtualMachines: o.vms || [], dhcpServers: o.dhcp || []});
+    workloads: o.workloads, virtualMachines: o.vms || [], dhcpServers: o.dhcp || [],
+    // a storage host reports its storage cluster; a guest the one its CSI credentials name
+    storageClusters: o.storage ? [{name: "simplyblock/sb", uuid: o.storage, phase: "Online", pools: (o.pools || []).map(name => ({name}))}] : undefined,
+    storageHost: o.storageHost ? {clusterID: o.storageHost, endpoint: `https://${o.storageHost}.mgmt:8080`} : undefined});
   const STATUS = {
-    "cluster-a": agentStatus("cluster-a", {velero: "velero", zones: ["eu-central-1a"],
+    "cluster-a": agentStatus("cluster-a", {velero: "velero", zones: ["eu-central-1a"], storage: "4f1c0a2e-sb-a",
       classes: [{name: "sb-dr", driver: "csi.simplyblock.io", labels: {"simplyblock.io/dr": "true", "simplyblock.io/replicated": "true"}}, {name: "sb-fast", driver: "csi.simplyblock.io"}],
       nads: [{namespace: "apps", name: "backend", type: "macvlan", master: "bond0.120", vlan: 120}, {namespace: "apps", name: "mgmt", type: "macvlan", master: "bond0.130", vlan: 130},
         {namespace: "dr-test", name: "isolated", type: "bridge", bridge: "br-test", ipamType: "static"}],
@@ -284,7 +298,7 @@
         ranges: ["192.168.110.100,192.168.110.199,255.255.255.0,1h"], hostsConfigMap: "sitemap-hosts", hostsKey: "sitemap.hosts", configMaps: ["dnsmasq-config", "sitemap-hosts"]},
         {namespace: "dhcp-mgmt", pod: "dnsmasq-mgmt-0", owner: "StatefulSet/dnsmasq-mgmt", software: "dnsmasq", nads: [{nad: "apps/mgmt", interface: "net1", ips: ["10.130.0.2"]}],
           ranges: ["10.130.0.100,10.130.0.200,12h"], hostsConfigMap: "mgmt-hosts", hostsKey: "hosts", configMaps: ["mgmt-hosts"]}]}),
-    "cluster-b": agentStatus("cluster-b", {velero: "velero", zones: ["eu-central-1b"],
+    "cluster-b": agentStatus("cluster-b", {velero: "velero", zones: ["eu-central-1b"], storage: "9b27d6c1-sb-b",
       classes: [{name: "sb-dr", driver: "csi.simplyblock.io", labels: {"simplyblock.io/dr": "true"}}],
       nads: [{namespace: "apps", name: "vlan210-backend", type: "macvlan", master: "bond0.210", vlan: 210, ipamType: "whereabouts", ipamRanges: ["192.168.210.0/24"]},
         {namespace: "apps", name: "vlan220-mgmt", type: "macvlan", master: "bond0.220", vlan: 220}, {namespace: "dr-test", name: "isolated", type: "bridge", bridge: "br-test", ipamType: "static"}],
@@ -292,8 +306,16 @@
       dhcp: [{namespace: "dhcp", pod: "dnsmasq-drtest-0", owner: "Deployment/dnsmasq-drtest", software: "dnsmasq", nads: [{nad: "dr-test/isolated", interface: "app0", ips: ["192.168.210.2"]}],
         ranges: ["192.168.210.100,192.168.210.199,255.255.255.0,1h"], hostsConfigMap: "drtest-hosts", hostsKey: "sitemap.hosts", configMaps: ["drtest-hosts"]}],
       vms: [{namespace: "erp", name: "erp-db", running: false, networks: [{name: "backend", index: 1, networkName: "apps/vlan210-backend", nad: "apps/vlan210-backend", ips: []}]}]}),
-    "stretch": agentStatus("stretch", {velero: "openshift-adp", zones: ["eu-central-1a", "eu-central-1c"], classes: [{name: "sb-stretch", driver: "csi.simplyblock.io", labels: {"simplyblock.io/stretch": "true"}}],
-      nads: [], workloads: [nsw("erp", true, [], [], [pvc("erp-disk", {"kubevirt.io/domain": "erp"})])]})
+    "stretch": agentStatus("stretch", {velero: "openshift-adp", zones: ["eu-central-1a", "eu-central-1c"], storage: "c3e85b10-sb-stretch", classes: [{name: "sb-stretch", driver: "csi.simplyblock.io", labels: {"simplyblock.io/stretch": "true"}}],
+      nads: [], workloads: [nsw("erp", true, [], [], [pvc("erp-disk", {"kubevirt.io/domain": "erp"})])]}),
+    // guest clusters on storage hosts: each host runs the storage, each guest only the CSI driver
+    "riyadh-host": agentStatus("riyadh-host", {velero: "velero", zones: ["me-central-1a"], storage: "7a51e0c4-sb-riyadh", pools: ["guest-1"], classes: [], nads: [], workloads: []}),
+    "jeddah-host": agentStatus("jeddah-host", {velero: "velero", zones: ["me-central-1b"], storage: "e08d3f92-sb-jeddah", pools: ["guest-3"], classes: [], nads: [], workloads: []}),
+    "guest-1": agentStatus("guest-1", {velero: "velero", zones: ["me-central-1a"], storageHost: "7a51e0c4-sb-riyadh",
+      classes: [{name: "simplyblock-dr", driver: "csi.simplyblock.io", clusterID: "7a51e0c4-sb-riyadh", pool: "guest-1", labels: {"simplyblock.io/replicated": "true"}}], nads: [],
+      workloads: [nsw("orders", true, [wl("Deployment", "orders", {app: "orders"}, {app: "orders"})], [svc("orders", ["http", 8080])], [pvc("orders-data", {app: "orders"})])]}),
+    "guest-3": agentStatus("guest-3", {velero: "velero", zones: ["me-central-1b"], storageHost: "e08d3f92-sb-jeddah",
+      classes: [{name: "simplyblock-dr", driver: "csi.simplyblock.io", clusterID: "e08d3f92-sb-jeddah", pool: "guest-3", labels: {"simplyblock.io/replicated": "true"}}], nads: [], workloads: []})
   };
   Object.entries(STATUS).forEach(([cluster, st]) => store.ManagedClusterView.push(Object.assign(api("ManagedClusterView", "view.open-cluster-management.io/v1beta1"),
     {metadata: meta("dr-agent-status", cluster), spec: {scope: {kind: "ConfigMap", name: "dr-agent-status", namespace: "dr-agent"}},
