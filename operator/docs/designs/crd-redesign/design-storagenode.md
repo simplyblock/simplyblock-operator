@@ -1685,6 +1685,18 @@ nothing reached the control plane from there, and an accepted transition runs th
 step's unwind. A `Remove` is abortable only in `Validating`, which has changed
 nothing, so its abort has no unwind (§8.3).
 
+**A step is abortable unless the operation still owes something nothing else
+will do.** That a call has been issued does not make a step unabortable: a step
+that only waits for the control plane to finish a call owes nothing, and an
+abort there ends the watching (§7.3). A step past which the operator still has
+work to do, such as a removal's own watch or the re-pointing after a promotion,
+refuses the abort with `AbortRefused`.
+
+**An operation aborted before it was admitted ends where it waits.** A `Pending`
+operation that has no step yet has issued nothing and holds nothing but its
+place in the queue, so `spec.abort` ends it `Aborted` without taking the node's
+lock, rather than after the operation ahead of it releases the lock.
+
 ### 7.3 The four single-step actions
 
 `Shutdown`, `Restart`, `Suspend`, and `Resume` are one call and one wait.
@@ -1751,6 +1763,31 @@ decision and ends the operation. A 5xx or no answer is retried. The removal's
 own shutdown is read the same way and holds with `RemovalDeferred`. A step that
 outlives its deadline keeps its last message in the failure, so the reason it
 held on survives into the final status.
+
+**Every step of the four is abortable, and none of them refuses a delete.** Once
+the call is made, the control plane carries it out whether or not the operation
+is still there, and the operation owes nothing afterward: the waits only watch.
+An abort at `Departing` or `Awaiting` therefore stops the watching and not the
+action, ends the operation `Aborted`, releases the node's lock, and says that the
+control plane may still carry the action out. For a `Restart` with
+`newSsdPcie`, it also says that the added devices are not listed in the node's
+`spec.config.deviceNames`, because that listing is what `Awaiting` does once the
+node is back. Refusing the abort and the delete there, as the operator did until
+2026-12-22, protected no work and held the node's lock to the step's deadline,
+half an hour for `Awaiting`, with every operation queued on the node behind it.
+
+**A restart that leaves the node offline holds with `RestartNotLanded`.** The
+control plane leaves a restart it gave up on with the node `offline`, and a node
+stays `offline` while the control plane holds a restart it has not started.
+`Awaiting` reads `offline` a minute after it was entered, which is past the
+moment the control plane takes to mark a restart `in_restart`, as a restart that
+has not landed. It neither fails nor restarts the node. An explicit restart is
+carried by a restart task of the control plane's own, which tries a failed
+restart again with a backoff, so a failure would report a restart that can still
+land as one that did not, and a restart from the operator would be a second
+restarter beside the control plane's. The step says what it reads and that
+`spec.abort` or a delete stops the wait, and fails at its deadline with that
+message kept.
 
 The endpoint column keeps the control plane's own lowercase paths, and the
 completion column the control plane's own status strings. A URL segment and a
@@ -2418,7 +2455,9 @@ what finishes the relocation (§9). The record is what carries the topology
 re-point that is still owed, so admission keeps it. A `Remove` past `Validating`
 is refused the same way: from `prepare-removal` on the control plane is taking
 the node out of the cluster, and the record is what watches the removal finish
-(§8.3).
+(§8.3). The waits of the four single-step actions are not refused: the operation
+owes nothing there, and a delete releases the node's lock through the finalizer
+like any other (§7.3).
 
 **The node lock and the cluster lock are independent, and neither implies the
 other.** A `StorageClusterOps` rolling restart walks every node of the cluster and
@@ -2494,41 +2533,42 @@ starts and the operation's name is not something they know yet.
 
 The phase-change events (`NodeOnline` to `BackendNodeMissing`) are raised once, when the phase read from the control plane changes, under the `SyncStatus` action, and name the node, its worker, the control plane's own status and the phase the node had before.
 
-| Event                                                           | Type      | Reason                      | On               |
-|-----------------------------------------------------------------|-----------|-----------------------------|------------------|
-| Provisioning is held because the cluster has no UUID yet        | `Normal`  | `ClusterNotReady`           | `StorageNode`    |
-| Provisioning is held because no fault group is declared         | `Warning` | `FailureDomainMissing`      | `StorageNode`    |
-| Provisioning is held because the worker's API does not answer   | `Warning` | `HostUnreachable`           | `StorageNode`    |
-| Provisioning is held because no node-add slot is free           | `Normal`  | `AwaitingSlot`              | `StorageNode`    |
-| The worker is not Ready or is cordoned, so the step is held     | `Warning` | `WorkerAway`                | `StorageNode`    |
-| The worker came back and provisioning starts again              | `Normal`  | `WorkerReturned`            | `StorageNode`    |
-| The node was adopted rather than added                          | `Normal`  | `NodeAdopted`               | `StorageNode`    |
-| The node came online, or came back from Degraded, Offline or Failed (the message names which) | `Normal`  | `NodeOnline` | `StorageNode`    |
-| The control plane reports fewer devices online than the node has | `Warning` | `NodeDegraded` | `StorageNode`    |
-| The control plane reports the node offline, suspended or shutting down | `Warning` | `NodeOffline` | `StorageNode`    |
-| The control plane reports the node unreachable, timed out, or in a state the operator does not know | `Warning` | `NodeFailed` | `StorageNode`    |
-| The control plane is restarting the node | `Normal`  | `NodeRestarting` | `StorageNode`    |
-| The control plane is removing the node, or has removed it | `Normal`  | `NodeRemoving`, `NodeRemoved` | `StorageNode`    |
-| The control plane no longer reports the node, and the object goes back to provisioning | `Warning` | `BackendNodeMissing` | `StorageNode`    |
-| The node's pod reported a scheduling failure                    | `Warning` | `PodSchedulingFailed`       | `StorageNode`    |
-| The operation is waiting for another to release the node's lock | `Normal`  | `OperationQueued`           | `StorageNodeOps` |
-| The operation is holding because the cluster is not ready       | `Warning` | `ClusterNotReady`           | `StorageNodeOps` |
-| The operation acquired the lock and started                     | `Normal`  | `OperationStarted`          | `StorageNodeOps` |
-| The operation finished successfully                             | `Normal`  | `OperationSucceeded`        | `StorageNodeOps` |
-| The operation failed                                            | `Warning` | `OperationFailed`           | `StorageNodeOps` |
-| The operation was canceled                                      | `Normal`  | `OperationAborted`          | `StorageNodeOps` |
-| `spec.abort` arrived at a step that cannot be stopped           | `Warning` | `AbortRefused`              | `StorageNodeOps` |
-| A step's deadline expired                                       | `Warning` | `StepDeadlineExceeded`      | `StorageNodeOps` |
-| A drain is blocked by pinned volumes                            | `Warning` | `DrainBlocked`              | `StorageNodeOps` |
-| A drain is blocked by unmanaged volumes                         | `Warning` | `DrainBlocked`              | `StorageNodeOps` |
-| A drain has no online peer to migrate to                        | `Warning` | `NoMigrationTarget`         | `StorageNodeOps` |
-| A volume migration failed and is being retried                  | `Warning` | `MigrationRetried`          | `StorageNodeOps` |
-| A removal call or its shutdown was refused for now              | `Warning` | `RemovalDeferred`           | `StorageNodeOps` |
-| An action's call was answered 409 and is asked again            | `Warning` | `ActionDeferred`            | `StorageNodeOps` |
-| The removal's admission refused the node while it still serves  | `Warning` | `RemovalNotAdmitted`        | `StorageNodeOps` |
-| The control plane offers no read-only admission check           | `Warning` | `RemovalAdmissionUnchecked` | `StorageNodeOps` |
-| Every volume has been migrated off the node                     | `Normal`  | `DrainCompleted`            | `StorageNodeOps` |
-| The maintenance window is holding for another worker            | `Normal`  | `MaintenanceQueued`         | `StorageNodeOps` |
+| Event                                                                                               | Type      | Reason                        | On               |
+|-----------------------------------------------------------------------------------------------------|-----------|-------------------------------|------------------|
+| Provisioning is held because the cluster has no UUID yet                                            | `Normal`  | `ClusterNotReady`             | `StorageNode`    |
+| Provisioning is held because no fault group is declared                                             | `Warning` | `FailureDomainMissing`        | `StorageNode`    |
+| Provisioning is held because the worker's API does not answer                                       | `Warning` | `HostUnreachable`             | `StorageNode`    |
+| Provisioning is held because no node-add slot is free                                               | `Normal`  | `AwaitingSlot`                | `StorageNode`    |
+| The worker is not Ready or is cordoned, so the step is held                                         | `Warning` | `WorkerAway`                  | `StorageNode`    |
+| The worker came back and provisioning starts again                                                  | `Normal`  | `WorkerReturned`              | `StorageNode`    |
+| The node was adopted rather than added                                                              | `Normal`  | `NodeAdopted`                 | `StorageNode`    |
+| The node came online, or came back from Degraded, Offline or Failed (the message names which)       | `Normal`  | `NodeOnline`                  | `StorageNode`    |
+| The control plane reports fewer devices online than the node has                                    | `Warning` | `NodeDegraded`                | `StorageNode`    |
+| The control plane reports the node offline, suspended or shutting down                              | `Warning` | `NodeOffline`                 | `StorageNode`    |
+| The control plane reports the node unreachable, timed out, or in a state the operator does not know | `Warning` | `NodeFailed`                  | `StorageNode`    |
+| The control plane is restarting the node                                                            | `Normal`  | `NodeRestarting`              | `StorageNode`    |
+| The control plane is removing the node, or has removed it                                           | `Normal`  | `NodeRemoving`, `NodeRemoved` | `StorageNode`    |
+| The control plane no longer reports the node, and the object goes back to provisioning              | `Warning` | `BackendNodeMissing`          | `StorageNode`    |
+| The node's pod reported a scheduling failure                                                        | `Warning` | `PodSchedulingFailed`         | `StorageNode`    |
+| The operation is waiting for another to release the node's lock                                     | `Normal`  | `OperationQueued`             | `StorageNodeOps` |
+| The operation is holding because the cluster is not ready                                           | `Warning` | `ClusterNotReady`             | `StorageNodeOps` |
+| The operation acquired the lock and started                                                         | `Normal`  | `OperationStarted`            | `StorageNodeOps` |
+| The operation finished successfully                                                                 | `Normal`  | `OperationSucceeded`          | `StorageNodeOps` |
+| The operation failed                                                                                | `Warning` | `OperationFailed`             | `StorageNodeOps` |
+| The operation was canceled                                                                          | `Normal`  | `OperationAborted`            | `StorageNodeOps` |
+| `spec.abort` arrived at a step that cannot be stopped                                               | `Warning` | `AbortRefused`                | `StorageNodeOps` |
+| A step's deadline expired                                                                           | `Warning` | `StepDeadlineExceeded`        | `StorageNodeOps` |
+| A drain is blocked by pinned volumes                                                                | `Warning` | `DrainBlocked`                | `StorageNodeOps` |
+| A drain is blocked by unmanaged volumes                                                             | `Warning` | `DrainBlocked`                | `StorageNodeOps` |
+| A drain has no online peer to migrate to                                                            | `Warning` | `NoMigrationTarget`           | `StorageNodeOps` |
+| A volume migration failed and is being retried                                                      | `Warning` | `MigrationRetried`            | `StorageNodeOps` |
+| A removal call or its shutdown was refused for now                                                  | `Warning` | `RemovalDeferred`             | `StorageNodeOps` |
+| An action's call was answered 409 and is asked again                                                | `Warning` | `ActionDeferred`              | `StorageNodeOps` |
+| A restart left the node offline, and the operation waits on                                         | `Warning` | `RestartNotLanded`            | `StorageNodeOps` |
+| The removal's admission refused the node while it still serves                                      | `Warning` | `RemovalNotAdmitted`          | `StorageNodeOps` |
+| The control plane offers no read-only admission check                                               | `Warning` | `RemovalAdmissionUnchecked`   | `StorageNodeOps` |
+| Every volume has been migrated off the node                                                         | `Normal`  | `DrainCompleted`              | `StorageNodeOps` |
+| The maintenance window is holding for another worker                                                | `Normal`  | `MaintenanceQueued`           | `StorageNodeOps` |
 
 **`OperationSucceeded` is one reason for all seven actions rather than one each.**
 The action is already in `spec.action` and on a print column, so encoding it in

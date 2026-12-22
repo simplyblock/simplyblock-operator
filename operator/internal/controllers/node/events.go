@@ -129,6 +129,12 @@ const (
 	// its restart failed, or something else brought it back where it was.
 	RelocationNotLanded = "RelocationNotLanded"
 
+	// RestartNotLanded says the node of a Restart is offline again after the
+	// restart: the control plane's restart failed, or it did not run one. The
+	// operation waits on, because the control plane may try the restart again,
+	// and the message says that spec.abort or a delete ends the wait sooner.
+	RestartNotLanded = "RestartNotLanded"
+
 	// StepDeadlineExceeded distinguishes an operation still working from one
 	// that stopped, which is the distinction status.message cannot express.
 	StepDeadlineExceeded = "StepDeadlineExceeded"

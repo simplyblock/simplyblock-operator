@@ -272,17 +272,18 @@ File: `operator/internal/webhook/storagenode_validator_test.go`
 
 File: `operator/internal/webhook/storagenodeops_validator_test.go`
 
-| #     | Scenario                                                                        | Type     | Test                                                         |
-|-------|---------------------------------------------------------------------------------|----------|--------------------------------------------------------------|
-| U-288 | A delete at a step the graph declares no abort edge from: refused               | Negative | `TestStorageNodeOpsDeleteIsRefusedWhereNoAbortEdgeExists`    |
-| U-289 | The refusal names what the record still owes, rather than only refusing         | Positive | `TestTheRefusalAtPromotingSaysWhatTheRecordStillOwes`        |
-| U-290 | A delete at a step with an abort edge: admitted                                 | Positive | `TestStorageNodeOpsDeleteIsAllowedWhereTheAbortEdgeExists`   |
-| U-291 | A delete of a terminal operation: admitted, since it is a record                | Positive | `TestStorageNodeOpsDeleteIsAllowedOnceTerminal`              |
-| U-292 | A delete before the operation started: admitted                                 | Boundary | `TestStorageNodeOpsDeleteIsAllowedBeforeTheOperationStarted` |
-| U-293 | A delete with no object to read: admitted rather than failing closed on nothing | Boundary | `TestStorageNodeOpsDeleteIsAllowedWithNoObjectToRead`        |
-| U-294 | A create is not this guard's business                                           | Negative | `TestStorageNodeOpsCreateIsNotThisGuardsBusiness`            |
-| U-295 | The refusal table and the graph's own unabortable steps agree                   | Positive | `TestTheNodeRefusalTableAndTheGraphAgree`                    |
-| U-296 | Every undeletable step states what it is doing, so a refusal is actionable      | Positive | `TestEveryUndeletableNodeStepStatesWhatItIsDoing`            |
+| #     | Scenario                                                                                    | Type       | Test                                                         |
+|-------|---------------------------------------------------------------------------------------------|------------|--------------------------------------------------------------|
+| U-288 | A delete at a step the graph declares no abort edge from: refused                           | Negative   | `TestStorageNodeOpsDeleteIsRefusedWhereNoAbortEdgeExists`    |
+| U-289 | The refusal names what the record still owes, rather than only refusing                     | Positive   | `TestTheRefusalAtPromotingSaysWhatTheRecordStillOwes`        |
+| U-290 | A delete at a step with an abort edge: admitted                                             | Positive   | `TestStorageNodeOpsDeleteIsAllowedWhereTheAbortEdgeExists`   |
+| U-291 | A delete of a terminal operation: admitted, since it is a record                            | Positive   | `TestStorageNodeOpsDeleteIsAllowedOnceTerminal`              |
+| U-292 | A delete before the operation started: admitted                                             | Boundary   | `TestStorageNodeOpsDeleteIsAllowedBeforeTheOperationStarted` |
+| U-293 | A delete with no object to read: admitted rather than failing closed on nothing             | Boundary   | `TestStorageNodeOpsDeleteIsAllowedWithNoObjectToRead`        |
+| U-294 | A create is not this guard's business                                                       | Negative   | `TestStorageNodeOpsCreateIsNotThisGuardsBusiness`            |
+| U-295 | The refusal table and the graph's own unabortable steps agree                               | Positive   | `TestTheNodeRefusalTableAndTheGraphAgree`                    |
+| U-296 | Every undeletable step states what it is doing, so a refusal is actionable                  | Positive   | `TestEveryUndeletableNodeStepStatesWhatItIsDoing`            |
+| U-678 | A Restart waiting at `Departing` or `Awaiting` can be deleted (2026-12-22-restart-cr-wedge) | Regression | `TestARestartOnlyWaitingOnTheControlPlaneCanBeDeleted`       |
 
 ### Entity: Conversion to and from `v1alpha1` (design §15.1)
 
@@ -417,7 +418,7 @@ Files: `operator/internal/controllers/node/rotation_test.go`, `migrate_test.go`,
 ### Operation: Lifecycle and Lock (design §7.1, §11)
 
 Files: `operator/internal/controllers/node/opslock_test.go`, `advance_test.go`,
-`watches_test.go`, `remove_deadlock_test.go`
+`watches_test.go`, `remove_deadlock_test.go`, `stuck_wait_test.go`
 
 | #     | Scenario                                                                                                | Type       | Test                                                       |
 |-------|---------------------------------------------------------------------------------------------------------|------------|------------------------------------------------------------|
@@ -453,33 +454,38 @@ Files: `operator/internal/controllers/node/opslock_test.go`, `advance_test.go`,
 | U-434 | The four single-step actions run whatever the cluster says (2026-09-28 deadlock)                        | Regression | `TestTheSingleStepActionsDoNotWaitOnTheCluster`            |
 | U-439 | An operation whose lock already names it is admitted, not gated again (2026-09-28, review)              | Regression | `TestAnOperationHoldingItsLockIsAdmittedAlready`           |
 | U-440 | A missing `StorageCluster` object holds the operation at admission with the reason (2026-09-28, review) | Regression | `TestAnOperationHoldsWhenItsClusterObjectIsMissing`        |
+| U-674 | An aborted operation still queued ends `Aborted` without taking the node (2026-12-22-restart-cr-wedge)  | Regression | `TestAnAbortedOperationInTheQueueEndsWithoutTakingTheNode` |
 
 ### Operation: The Single-Step Actions (design §7.3)
 
-File: `operator/internal/controllers/node/actions_test.go`
+Files: `operator/internal/controllers/node/actions_test.go`, `stuck_wait_test.go`
 
-| #         | Scenario                                                                                                                                        | Type       | Test                                                                                            |
-|-----------|-------------------------------------------------------------------------------------------------------------------------------------------------|------------|-------------------------------------------------------------------------------------------------|
-| U-125     | `Suspend`: the call is issued, and the step completes when the node is suspended                                                                | Positive   | `TestACallIsIssuedWhenTheNodeIsNotThereYet`                                                     |
-| U-126     | `Resume`: the step completes when the node is online                                                                                            | Positive   | `TestTheWaitIsOverWhenTheNodeReportsWhatTheActionWasFor`                                        |
-| U-127     | `Shutdown`: the step completes when the node is offline                                                                                         | Positive   | `TestTheWaitIsOverWhenTheNodeReportsWhatTheActionWasFor`                                        |
-| U-128     | `Restart`: `reattachVolume` and `force` are passed through when set                                                                             | Positive   | `TestOnlyTheFlagsTheOperationStatesAreSent`                                                     |
-| U-129     | The node is already at the target state: the call is not issued at all                                                                          | Negative   | `TestACallIsSkippedWhenTheNodeIsAlreadyThere`                                                   |
-| U-130     | The call returns 5xx: the step is retried and the phase does not advance                                                                        | Negative   | —                                                                                               |
-| ~~U-131~~ | The call returns 4xx: the step is retried, and the body reaches the event                                                                       | Negative   | Replaced by U-636 and U-637: a 409 holds with the reason, any other 4xx ends the operation      |
-| U-132     | The call is retried after a timeout: the endpoint is called at most once more                                                                   | Negative   | —                                                                                               |
-| U-133     | The node never reaches the target state: the step's deadline expires and fails                                                                  | Boundary   | `TestAStepThatOutlivedItsDeadlineFailsTheOperation`                                             |
-| U-134     | A late response after the deadline expired: ignored, no second commit                                                                           | Negative   | —                                                                                               |
-| ~~U-323~~ | A restart has no state to skip on, so it is issued against an online node                                                                       | Boundary   | Replaced by U-435: an unforced restart of an online node is a silent no-op in the control plane |
-| U-324     | An unstated flag is not sent, since not sending is not the same as sending false                                                                | Boundary   | `TestOnlyTheFlagsTheOperationStatesAreSent`                                                     |
-| U-325     | An operation against a node with no backend UUID: terminal, not retried                                                                         | Negative   | `TestAnUnprovisionedNodeEndsTheOperation`                                                       |
-| U-435     | An unforced restart of a node that is not offline is refused terminally, with the reason (2026-09-28)                                           | Regression | `TestARestartOfAnOnlineNodeIsRefusedUnlessForced`                                               |
-| U-436     | A restart is not issued into a node already `in_restart` (2026-09-28)                                                                           | Regression | `TestARestartIsNotIssuedIntoANodeAlreadyRestarting`                                             |
-| U-437     | A shutdown is not issued into a node already `in_shutdown` (2026-09-28)                                                                         | Regression | `TestAShutdownIsNotIssuedIntoANodeAlreadyShuttingDown`                                          |
-| U-438     | A restart waits for the node to leave online before it waits for it to return (2026-09-28)                                                      | Regression | `TestARestartWaitsForTheNodeToLeaveBeforeItWaitsForItToReturn`                                  |
-| U-636     | A 409 to any action's call holds with `ActionDeferred` and the reason; a Shutdown also names `spec.force` (2026-12-07-shutdown-409-unexplained) | Regression | `TestA409IsHeldWithItsReasonByEveryAction`, `TestAHeldShutdownPointsAtSpecForce`                |
-| U-637     | Any other 4xx to any action's call ends it; a 5xx or no answer is retried (2026-12-07-shutdown-409-unexplained)                                 | Regression | `TestARefusalEndsEveryActionAndNoAnswerIsRetried`                                               |
-| U-638     | A step that outlives its deadline keeps the reason it was held on in the final status (2026-12-07-shutdown-409-unexplained)                     | Regression | `TestAStepThatOutlivedItsDeadlineKeepsWhatItWasHeldOn`                                          |
+| #         | Scenario                                                                                                                                                                 | Type       | Test                                                                                            |
+|-----------|--------------------------------------------------------------------------------------------------------------------------------------------------------------------------|------------|-------------------------------------------------------------------------------------------------|
+| U-125     | `Suspend`: the call is issued, and the step completes when the node is suspended                                                                                         | Positive   | `TestACallIsIssuedWhenTheNodeIsNotThereYet`                                                     |
+| U-126     | `Resume`: the step completes when the node is online                                                                                                                     | Positive   | `TestTheWaitIsOverWhenTheNodeReportsWhatTheActionWasFor`                                        |
+| U-127     | `Shutdown`: the step completes when the node is offline                                                                                                                  | Positive   | `TestTheWaitIsOverWhenTheNodeReportsWhatTheActionWasFor`                                        |
+| U-128     | `Restart`: `reattachVolume` and `force` are passed through when set                                                                                                      | Positive   | `TestOnlyTheFlagsTheOperationStatesAreSent`                                                     |
+| U-129     | The node is already at the target state: the call is not issued at all                                                                                                   | Negative   | `TestACallIsSkippedWhenTheNodeIsAlreadyThere`                                                   |
+| U-130     | The call returns 5xx: the step is retried and the phase does not advance                                                                                                 | Negative   | —                                                                                               |
+| ~~U-131~~ | The call returns 4xx: the step is retried, and the body reaches the event                                                                                                | Negative   | Replaced by U-636 and U-637: a 409 holds with the reason, any other 4xx ends the operation      |
+| U-132     | The call is retried after a timeout: the endpoint is called at most once more                                                                                            | Negative   | —                                                                                               |
+| U-133     | The node never reaches the target state: the step's deadline expires and fails                                                                                           | Boundary   | `TestAStepThatOutlivedItsDeadlineFailsTheOperation`                                             |
+| U-134     | A late response after the deadline expired: ignored, no second commit                                                                                                    | Negative   | —                                                                                               |
+| ~~U-323~~ | A restart has no state to skip on, so it is issued against an online node                                                                                                | Boundary   | Replaced by U-435: an unforced restart of an online node is a silent no-op in the control plane |
+| U-324     | An unstated flag is not sent, since not sending is not the same as sending false                                                                                         | Boundary   | `TestOnlyTheFlagsTheOperationStatesAreSent`                                                     |
+| U-325     | An operation against a node with no backend UUID: terminal, not retried                                                                                                  | Negative   | `TestAnUnprovisionedNodeEndsTheOperation`                                                       |
+| U-435     | An unforced restart of a node that is not offline is refused terminally, with the reason (2026-09-28)                                                                    | Regression | `TestARestartOfAnOnlineNodeIsRefusedUnlessForced`                                               |
+| U-436     | A restart is not issued into a node already `in_restart` (2026-09-28)                                                                                                    | Regression | `TestARestartIsNotIssuedIntoANodeAlreadyRestarting`                                             |
+| U-437     | A shutdown is not issued into a node already `in_shutdown` (2026-09-28)                                                                                                  | Regression | `TestAShutdownIsNotIssuedIntoANodeAlreadyShuttingDown`                                          |
+| U-438     | A restart waits for the node to leave online before it waits for it to return (2026-09-28)                                                                               | Regression | `TestARestartWaitsForTheNodeToLeaveBeforeItWaitsForItToReturn`                                  |
+| U-636     | A 409 to any action's call holds with `ActionDeferred` and the reason; a Shutdown also names `spec.force` (2026-12-07-shutdown-409-unexplained)                          | Regression | `TestA409IsHeldWithItsReasonByEveryAction`, `TestAHeldShutdownPointsAtSpecForce`                |
+| U-637     | Any other 4xx to any action's call ends it; a 5xx or no answer is retried (2026-12-07-shutdown-409-unexplained)                                                          | Regression | `TestARefusalEndsEveryActionAndNoAnswerIsRetried`                                               |
+| U-638     | A step that outlives its deadline keeps the reason it was held on in the final status (2026-12-07-shutdown-409-unexplained)                                              | Regression | `TestAStepThatOutlivedItsDeadlineKeepsWhatItWasHeldOn`                                          |
+| U-673     | An abort at `Departing` or `Awaiting` of any of the four ends the operation `Aborted` and releases the lock, with no call (2026-12-22-restart-cr-wedge)                  | Regression | `TestAnAbortAtAWaitingStepEndsTheOperation`                                                     |
+| U-675     | A restart that left the node offline holds with `RestartNotLanded` and the way out, and finishes if the control plane brings the node back (2026-12-22-restart-cr-wedge) | Regression | `TestARestartThatLeftTheNodeOfflineSaysSoAndWaitsForTheControlPlane`                            |
+| U-676     | A restart that never came back fails at its deadline with what it read (2026-12-22-restart-cr-wedge)                                                                     | Regression | `TestARestartThatNeverCameBackFailsWithWhatItRead`                                              |
+| U-677     | A node offline seconds into the wait, or `in_restart`, is a restart starting or running, and is waited on without a warning                                              | Boundary   | `TestARestartStartingOrRunningIsWaitedOnQuietly`                                                |
 
 ### Operation: Volume Classification (design §8.1)
 
@@ -1101,17 +1107,17 @@ eviction, the kubelet, and the reboot.
 
 | Class       | Scenarios | Covered | Not covered |
 |-------------|-----------|---------|-------------|
-| Unit        | 433       | 328     | 105         |
+| Unit        | 439       | 334     | 105         |
 | Integration | 54        | 0       | 54          |
 | E2E         | 26        | 0       | 26          |
 | Manual      | 5         | 0       | 5           |
-| **Total**   | **517**   | **327** | **190**     |
+| **Total**   | **523**   | **333** | **190**     |
 
 Eight further scenarios are struck through: they describe a system this one no
 longer is, and each names the row that replaced it. They are excluded from the
 counts.
 
-Two hundred and forty-seven distinct test functions cover the three hundred and twenty-seven
+Two hundred and fifty-three distinct test functions cover the three hundred and thirty-three
 covered scenarios, because a table-driven test satisfies one identifier per
 subtest and several rows are two halves of one assertion.
 

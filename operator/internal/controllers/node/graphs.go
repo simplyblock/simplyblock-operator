@@ -183,6 +183,12 @@ func graphs() statemachine.MultiConfig[step] {
 	// function rather than a shared value because MultiConfig copies the graph
 	// when a machine is built and a shared map would be one graph under several
 	// keys.
+	//
+	// Both steps are abortable. Awaiting only watches: the call has been made,
+	// the control plane carries it out whether or not the operation is still
+	// there, and the operation owes nothing afterward. Refusing an abort there
+	// stopped nothing and kept the node's lock until the step's deadline, with
+	// every operation queued on the node waiting behind it.
 	requestAndWait := func() statemachine.Config[step] {
 		return statemachine.Config[step]{
 			Initial: stepRequesting,
@@ -192,7 +198,10 @@ func graphs() statemachine.MultiConfig[step] {
 					Abortable: true,
 					OnEnter:   deadline[step](requestingDeadline),
 				},
-				stepAwaiting: {OnEnter: deadline[step](awaitingDeadline)},
+				stepAwaiting: {
+					Abortable: true,
+					OnEnter:   deadline[step](awaitingDeadline),
+				},
 			},
 		}
 	}
@@ -201,8 +210,12 @@ func graphs() statemachine.MultiConfig[step] {
 	// started in. The control plane accepts the call and performs it on a
 	// thread, so a node keeps reporting online for a moment after the request,
 	// and a wait for online alone completes before the restart began. Departing
-	// is the observation that it has: the node has left online. Nothing from
-	// there on is abortable, since the restart is the control plane's to finish.
+	// is the observation that it has: the node has left online.
+	//
+	// Both waits are abortable, for the reason Awaiting is in requestAndWait.
+	// An abort does not stop the restart, which is the control plane's to finish
+	// or give up on, and it is reported as having stopped the watching only
+	// (unwind).
 	restart := statemachine.Config[step]{
 		Initial: stepRequesting,
 		States: map[step]statemachine.StateDef[step]{
@@ -212,10 +225,14 @@ func graphs() statemachine.MultiConfig[step] {
 				OnEnter:   deadline[step](requestingDeadline),
 			},
 			stepDeparting: {
-				To:      []step{stepAwaiting},
-				OnEnter: deadline[step](departingDeadline),
+				To:        []step{stepAwaiting},
+				Abortable: true,
+				OnEnter:   deadline[step](departingDeadline),
 			},
-			stepAwaiting: {OnEnter: deadline[step](awaitingDeadline)},
+			stepAwaiting: {
+				Abortable: true,
+				OnEnter:   deadline[step](awaitingDeadline),
+			},
 		},
 	}
 
@@ -428,7 +445,9 @@ var stepBudgets = map[step]time.Duration{
 
 // Which steps an abort stops cleanly is declared on the states above, because
 // the line it draws is a property of the step rather than of this kind: whether
-// anything is currently down or half-done. Promoting is the clearest refusal.
+// the operation still owes something nothing else will do. A step that only
+// waits for the control plane to finish a call owes nothing, and an abort there
+// ends the watching. Promoting is the clearest refusal.
 // The promote has activated the target host's devices, failed and migrated the
 // origin's, started a rebalance, and re-homed the logical volumes, so there is
 // nothing to unwind and the operation is what finishes the relocation (§9).

@@ -31,6 +31,7 @@ import (
 	"fmt"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/simplyblock/atlas/statemachine"
 
@@ -66,7 +67,7 @@ func (r *StorageNodeOpsReconciler) perform(
 	case stepDeparting:
 		return r.awaitDeparture(ctx, ops)
 	case stepAwaiting:
-		return r.await(ctx, ops)
+		return r.await(ctx, ops, machine)
 	default:
 		return false, fatalf("step %s belongs to no action this operator runs", current)
 	}
@@ -200,11 +201,35 @@ func answered(err error, held, what, hint string) error {
 	return fmt.Errorf("%s: %w", what, err)
 }
 
+// restartTakeUp is how long the control plane may take to begin a restart it
+// accepted. It marks the node in_restart seconds after it answers, so a
+// restart's wait that still reads the node offline a minute in is reading a
+// restart that failed or has not run.
+const restartTakeUp = time.Minute
+
 // await is the completion condition of the four single-step actions, read against
 // the control plane's current answer rather than against a transition it might
 // have missed.
+//
+// A restart has one more reading to report: the node offline once the control
+// plane has had time to take the restart up. That is where the control plane
+// leaves a restart it gave up on (its SPDK never answered, a device did not come
+// up), and where a node stays while the control plane holds a restart it has
+// not started (a peer restarting).
+//
+// The step neither fails there nor restarts the node itself. An explicit
+// restart is carried by a restart task of the control plane's own, which tries
+// a failed restart again with a backoff. Failing would report a restart that
+// can still land as one that did not, and release the node's lock while it may
+// yet restart, and a restart from here would be a second restarter beside the
+// control plane's. The step holds with RestartNotLanded until the node is back
+// or the deadline passes, and says what it reads and that spec.abort or a
+// delete stops the wait. A hold costs a warning where a restart is only slow to
+// start, which a failure at the same reading would not.
+//
+// Regression: 2026-12-22-restart-cr-wedge.
 func (r *StorageNodeOpsReconciler) await(
-	ctx context.Context, ops *simplyblockv1alpha2.StorageNodeOps,
+	ctx context.Context, ops *simplyblockv1alpha2.StorageNodeOps, machine *statemachine.Machine[step],
 ) (bool, error) {
 	clusterID, nodeID, err := r.target(ctx, ops)
 	if err != nil {
@@ -220,6 +245,15 @@ func (r *StorageNodeOpsReconciler) await(
 		return false, fatalf("action %s declares no completion condition", ops.Spec.Action)
 	}
 	if reading.Status != wanted {
+		if ops.Spec.Action == simplyblockv1alpha2.StorageNodeOpsActionRestart &&
+			reading.Status == nodeStatusOffline && inStepFor(machine) >= restartTakeUp {
+			return false, blockedf(RestartNotLanded,
+				"node %s is offline after its restart: the control plane's restart failed or "+
+					"has not run, and its log says why. The control plane may try the restart "+
+					"again, and this operation waits for the node until the step's deadline; "+
+					"set spec.abort or delete the operation to stop waiting and release the node",
+				ops.Spec.NodeRef)
+		}
 		return false, nil
 	}
 	// A restart back online took the devices it added: the control plane checks
@@ -246,6 +280,18 @@ func (r *StorageNodeOpsReconciler) await(
 		}
 	}
 	return true, nil
+}
+
+// inStepFor is how long the machine has been in its current step: the step's
+// deadline less the budget the graph gave it. It is zero for a step with no
+// deadline or no budget, which reads as just entered.
+func inStepFor(machine *statemachine.Machine[step]) time.Duration {
+	deadline, bounded := machine.Deadline()
+	budget, ok := stepBudgets[machine.CurrentState()]
+	if !bounded || !ok {
+		return 0
+	}
+	return time.Since(deadline.Add(-budget))
 }
 
 // awaitDeparture is the first of a restart's two waits: the node has left

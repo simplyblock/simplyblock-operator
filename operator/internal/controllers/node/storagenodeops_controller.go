@@ -33,6 +33,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	corev1 "k8s.io/api/core/v1"
@@ -324,6 +325,17 @@ func (r *StorageNodeOpsReconciler) Reconcile(
 		}
 	}
 
+	// An operation called off before it was admitted has done nothing and holds
+	// nothing but its place in the queue, so it ends where it waits. Taking the
+	// lock first would keep it waiting behind the operation it was queued on,
+	// only to give the lock straight back. One that took the lock and crashed
+	// before writing its phase is released by finish, which checks ownership.
+	//
+	// Regression: 2026-12-22-restart-cr-wedge.
+	if ops.Spec.Abort && !running(&ops) && ops.Status.Step.State == "" {
+		return r.unwind(ctx, &ops, "")
+	}
+
 	acquired, err := r.acquireLock(ctx, &ops)
 	if err != nil {
 		return ctrl.Result{}, err
@@ -529,16 +541,45 @@ func (r *StorageNodeOpsReconciler) refuseAbort(
 			"and cannot be stopped; the operation is running on", current))
 }
 
-// unwind ends an operation whose abort the graph allows at the current step.
+// unwind ends an operation whose abort the graph allows at the current step. An
+// empty step is an operation aborted before it was admitted.
 func (r *StorageNodeOpsReconciler) unwind(
 	ctx context.Context, ops *simplyblockv1alpha2.StorageNodeOps, current step,
 ) (ctrl.Result, error) {
 	r.clearMaintenanceMarkers(ctx, ops)
 
-	r.emit(ctx, ops, corev1.EventTypeNormal, OperationAborted,
-		fmt.Sprintf("The operation was aborted at step %s", current))
-	return r.finish(ctx, ops, simplyblockv1alpha2.StorageNodeOpsPhaseAborted,
-		fmt.Sprintf("aborted at step %s", current))
+	message := fmt.Sprintf("aborted at step %s", current)
+	if current == "" {
+		message = "aborted before it started"
+	}
+	if left := leftToTheControlPlane(ops, current); left != "" {
+		message += "; " + left
+	}
+	r.emit(ctx, ops, corev1.EventTypeNormal, OperationAborted, "The operation was "+message)
+	return r.finish(ctx, ops, simplyblockv1alpha2.StorageNodeOpsPhaseAborted, message)
+}
+
+// leftToTheControlPlane says what an abort at a waiting step leaves running.
+//
+// The single-step actions' waits are abortable because the call has been made
+// and the operation only watches it. The abort stops the watching, not the
+// call, so the record says that the action may still happen. A Restart that
+// adds devices lists them on the node once the node is back (await), which an
+// abort skips, so the record names them too.
+func leftToTheControlPlane(ops *simplyblockv1alpha2.StorageNodeOps, current step) string {
+	if current != stepDeparting && current != stepAwaiting {
+		return ""
+	}
+	left := fmt.Sprintf("the control plane may still carry out the %s it accepted, "+
+		"and nothing watches it now", ops.Spec.Action)
+	if ops.Spec.Action == simplyblockv1alpha2.StorageNodeOpsActionRestart {
+		if added := addedDevices(ops); len(added) > 0 {
+			left += fmt.Sprintf("; if the restart completes, %s are not in node %s's "+
+				"spec.config.deviceNames, so its next start does not configure them",
+				strings.Join(added, ", "), ops.Spec.NodeRef)
+		}
+	}
+	return left
 }
 
 // fail ends the operation, taking down what a maintenance window holds a worker
