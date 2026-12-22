@@ -834,8 +834,14 @@ Detect the pNFS path from `VolumeContext` (`access_protocol=nfs`). Then:
    back clears the guardian's broken mark: the volume's pods recovered without a
    restart. After a failover the volume is tracked under the clone's lvol, the
    one the path-loss watch reports, and released with the lvol its handle names.
-   A heal connects the paths one after another and allows each its connect
-   timeout, so a dead primary does not use up the time a live tertiary needs.
+   A heal forgets the device it replaced, which the path-loss watch would
+   otherwise report gone and mark the healed volume broken again, and the
+   guardian checks the mark again just before it restarts a pod. A heal
+   connects the paths one after another and allows each its connect timeout,
+   so a dead primary does not use up the time a live tertiary needs. A
+   publish's heal is capped at 45 seconds, because a publish may first wait
+   for a background heal and must stay within kubelet's deadline; the
+   background heal goes on to the paths it did not reach.
 2. **Device identity:** resolve the namespace's NGUID and publish the `nvme-eui.`
    alias the client kernel looks for. This is a sysfs read, not a subprocess: `atlas-lib`'s
    `nvme` package already surfaces it as `Namespace.NGUID` (`sysfs_scan.go`), and

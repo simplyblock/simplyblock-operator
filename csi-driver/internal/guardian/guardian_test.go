@@ -364,9 +364,11 @@ func TestRestartBrokenLvols_MultiLvol_PodRestartedOnce(t *testing.T) {
 	pod := controlledOptInPod("pod-a", "uid-1")
 	g := newTestGuardian(fake.NewSimpleClientset(&pod))
 
-	// Pod is tracked on two individual-subsystem lvols (simulates 2 PVCs).
-	g.lvols["lvol-a"] = &LvolState{ClusterID: "cid", PodUIDs: map[string]struct{}{"uid-1": {}}}
-	g.lvols["lvol-b"] = &LvolState{ClusterID: "cid", PodUIDs: map[string]struct{}{"uid-1": {}}}
+	// Pod is tracked on two individual-subsystem lvols (simulates 2 PVCs),
+	// both broken, as a tick finds them.
+	broken := time.Now().Add(-time.Hour)
+	g.lvols["lvol-a"] = &LvolState{ClusterID: "cid", PodUIDs: map[string]struct{}{"uid-1": {}}, BrokenAt: broken}
+	g.lvols["lvol-b"] = &LvolState{ClusterID: "cid", PodUIDs: map[string]struct{}{"uid-1": {}}, BrokenAt: broken}
 
 	podsByLvol := map[string][]string{
 		"lvol-a": {"uid-1"},
@@ -674,5 +676,31 @@ func TestStripeMembershipIsPersisted(t *testing.T) {
 	g2.RegisterUnpublish("m0", tp)
 	if len(g2.lvols) != 0 {
 		t.Errorf("lvols left after unpublish: %v", g2.lvols)
+	}
+}
+
+// Regression: SFAM-2850 (2026-12-22-pnfs-guardian-heal), review of #1288 — a
+// tick snapshots the broken lvols, then asks the control plane for each
+// cluster's status and lists the node's pods before it restarts any. A pNFS
+// heal that clears the mark in that window must still keep the pods.
+func TestAnLvolHealedDuringTheTickIsNotRestarted(t *testing.T) {
+	pod := controlledOptInPod("pod-a", "uid-1")
+	cs := fake.NewSimpleClientset(&pod)
+	g := newTestGuardian(cs)
+	g.lvols["lvol-a"] = &LvolState{
+		ClusterID: "cid",
+		PodUIDs:   map[string]struct{}{"uid-1": {}},
+		BrokenAt:  time.Now().Add(-time.Hour),
+	}
+	podsByLvol := map[string][]string{"lvol-a": {"uid-1"}}
+
+	g.MarkHealedLvol("lvol-a")
+	restarted := g.restartBrokenLvols(context.Background(), "cid", []string{"lvol-a"}, podsByLvol, buildUIDToPod(pod))
+
+	if restarted != 0 {
+		t.Errorf("restarted %d pods of an lvol healed after the tick's snapshot", restarted)
+	}
+	if _, err := cs.CoreV1().Pods(testNS).Get(context.Background(), "pod-a", metav1.GetOptions{}); err != nil {
+		t.Errorf("the pod of a healed lvol was deleted: %v", err)
 	}
 }

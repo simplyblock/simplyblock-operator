@@ -56,6 +56,12 @@ var (
 	pnfsHealSettleTimeout = 10 * time.Second
 )
 
+// pnfsPublishHealCap bounds a publish's heal as a whole. A publish may first
+// wait for a background heal holding the volume's lock, and the two together
+// must stay within kubelet's deadline whatever the namespace's paths. The
+// background heal goes on to the paths a capped publish heal did not reach.
+var pnfsPublishHealCap = 45 * time.Second
+
 // pnfsHealBudget is how long the heal of a namespace with the given number of
 // paths may take once its connection is known.
 func pnfsHealBudget(paths int) time.Duration {
@@ -515,6 +521,14 @@ func (ns *Server) healPNFSBacking(ctx context.Context, volumeID, stagingParentPa
 	if _, err := deviceAlias(nguid, devicePath); err != nil {
 		return fmt.Errorf("pnfs: refreshing the device alias of %s: %w", volumeID, err)
 	}
+	// The device the heal replaced, under a name the kernel did not give back,
+	// would be reported gone on the path-loss watch's next pass and mark the
+	// volume broken again. healStack recorded the current one in the stash.
+	keep := []string{devicePath}
+	if healed, err := lookupVolumeContext(stagingParentPath); err == nil && healed["devicePath"] != "" {
+		keep = append(keep, healed["devicePath"])
+	}
+	initiator.ForgetReplacedDevices([]string{stashedLvolID, deviceLvolID(vc)}, keep...)
 	if ns.guardian != nil {
 		// Under both IDs: the mark is wherever the volume was registered, and
 		// a heal after a failover finds it under another than it was.
@@ -522,6 +536,13 @@ func (ns *Server) healPNFSBacking(ctx context.Context, volumeID, stagingParentPa
 		ns.guardian.MarkHealedLvol(deviceLvolID(vc))
 	}
 	return nil
+}
+
+// healPNFSBackingWithin is a publish's heal, bounded by pnfsPublishHealCap.
+func (ns *Server) healPNFSBackingWithin(ctx context.Context, volumeID, stagingParentPath string) error {
+	hctx, cancel := context.WithTimeout(ctx, pnfsPublishHealCap)
+	defer cancel()
+	return ns.healPNFSBacking(hctx, volumeID, stagingParentPath)
 }
 
 // pnfsHealConnection refreshes vc and answers where the namespace is served
@@ -691,7 +712,7 @@ func (ns *Server) publishPNFSVolume(
 		if err := ns.restagePNFSVolume(ctx, req, stagingPath); err != nil {
 			return err
 		}
-	} else if err := ns.healPNFSBacking(ctx, req.GetVolumeId(), req.GetStagingTargetPath()); err != nil {
+	} else if err := ns.healPNFSBackingWithin(ctx, req.GetVolumeId(), req.GetStagingTargetPath()); err != nil {
 		// Not fatal: the export serves through the metadata server without the
 		// device, and the layout primer keeps healing it in the background. A
 		// refused publish would keep the pod from running at all.

@@ -36,6 +36,7 @@ import (
 	"github.com/simplyblock/csi-driver/internal/controlplane"
 	csicommon "github.com/simplyblock/csi-driver/internal/csi/common"
 	"github.com/simplyblock/csi-driver/internal/guardian"
+	"github.com/simplyblock/csi-driver/internal/initiator"
 	sbkube "github.com/simplyblock/csi-driver/internal/kubernetes"
 )
 
@@ -716,5 +717,55 @@ func TestThePrimerLeavesAHealItsOwnBudget(t *testing.T) {
 		}
 	case <-time.After(5 * time.Second):
 		t.Fatal("a staged pNFS mount whose namespace is gone was never healed")
+	}
+}
+
+// Regression: SFAM-2850 (2026-12-22-pnfs-guardian-heal), review of #1288 — the
+// heal reattached the namespace under a new device name and left the old one
+// recorded for the path-loss watch. Its next pass reported the old device gone
+// and marked the volume broken after the heal had cleared the mark, so the
+// guardian restarted pods that had recovered.
+func TestAHealForgetsTheDeviceItReplaced(t *testing.T) {
+	const gone, current = "/dev/nvme0n1", "/dev/nvme3n1"
+	namespaceIdentityReturning(t, map[string][2]string{pnfsTestHandle: {"deadbeef", current}})
+	deviceAliasRecording(t)
+	initiator.MarkDevicePresent(gone, pvcTestLvol)
+	t.Cleanup(func() { initiator.ForgetDevice(gone) })
+	ns := newPNFSServer(t, newRecordingRunner())
+	parent := stashedAt(t, pnfsStagedContext())
+
+	if err := ns.HealPNFSStagingMount(context.Background(), filepath.Join(parent, pnfsTestHandle)); err != nil {
+		t.Fatalf("heal: %v", err)
+	}
+
+	if watched, ok := initiator.WatchedLvol(gone); ok {
+		t.Errorf("the device %s the heal replaced is still watched for %s: its removal would mark the healed volume broken",
+			gone, watched)
+	}
+}
+
+// Regression: SFAM-2850 (2026-12-22-pnfs-guardian-heal), review of #1288 — a
+// publish waits for a background heal holding the volume's lock, then runs its
+// own. With one allowance per path, the two together passed kubelet's
+// two-minute deadline on a namespace with four paths or more.
+func TestAPublishHealIsCappedWhateverTheNamespacesPaths(t *testing.T) {
+	runner := newRecordingRunner()
+	ns := newPNFSServer(t, runner)
+	ns.pnfsConnectionFn = func(
+		ctx context.Context, volumeID string, vc map[string]string,
+	) (lvol.Connection, string, error) {
+		connection, host, err := pnfsThreePaths(ctx, volumeID, vc)
+		connection.Endpoints = append(connection.Endpoints, connection.Endpoints...)
+		return connection, host, err
+	}
+	parent := stashedAt(t, pnfsStagedContext())
+
+	if _, err := ns.NodePublishVolume(context.Background(), pnfsPublishRequest(t, parent)); err != nil {
+		t.Fatalf("publish: %v", err)
+	}
+
+	if runner.healDeadline == 0 || runner.healDeadline > pnfsPublishHealCap {
+		t.Errorf("a publish's heal of a namespace with six paths had %v, want at most %v",
+			runner.healDeadline, pnfsPublishHealCap)
 	}
 }

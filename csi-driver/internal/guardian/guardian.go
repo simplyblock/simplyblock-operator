@@ -789,6 +789,12 @@ func (g *Guardian) restartBrokenLvols(
 		if handledLvols[lvolID] {
 			continue
 		}
+		// The tick's snapshot was taken before its control-plane calls and
+		// its pod list, and a pNFS volume heals in place meanwhile.
+		if !g.stillBroken(lvolID) {
+			klog.Infof("Guardian: lvol=%s healed since the snapshot, not restarting its pods", lvolID)
+			continue
+		}
 
 		klog.Warningf("Guardian debug: lvol=%s podUIDs=%v", lvolID, podsByLvol[lvolID])
 
@@ -819,6 +825,15 @@ func (g *Guardian) restartBrokenLvols(
 	}
 
 	return restarted
+}
+
+// stillBroken reports whether lvolID is marked broken now.
+func (g *Guardian) stillBroken(lvolID string) bool {
+	broken, _ := locks.WithLockValue(&g.mu, func() (bool, error) {
+		st := g.lvols[lvolID]
+		return st != nil && !st.BrokenAt.IsZero(), nil
+	})
+	return broken
 }
 
 // isPodRestartable returns true when pod passes all shared preconditions for
