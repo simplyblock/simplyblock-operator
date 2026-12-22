@@ -1766,12 +1766,22 @@ reason, and asks again until its deadline; a held `Shutdown` also says that
 decision and ends the operation. A 5xx or no answer is retried. The removal's
 own shutdown is read the same way and holds with `RemovalDeferred`. A step that
 outlives its deadline keeps its last message in the failure, so the reason it
-held on survives into the final status.
+held on survives into the final status. A restart is the exception, because the
+control plane answers it with its own codes from sbcli#1924: 409 for a restart
+it refuses and 503 for one it cannot run yet, both having changed nothing. A 409
+to a restart ends the operation with the reason, and a 503 holds with
+`ActionDeferred` and asks again.
 
 **Every step of the four is abortable, and none of them refuses a delete.** Once
 the call is made, the control plane carries it out whether or not the operation
 is still there. An abort or a delete at `Departing` or `Awaiting` stops the
-watching and not the action, and releases the node's lock. What the operation
+watching and not the action, and releases the node's lock. The control plane
+runs a restart and a shutdown in the background after it answers the call, and
+suspends and resumes a node within the call (204), so only a `Restart` or a
+`Shutdown` can leave an action running. `Requesting` may have left one too, once
+it took the claim it takes right before its call: the call may have gone out
+with its answer unread. A step held on an answer that changed nothing, a 409 or
+a restart's 503, has none running. What the operation
 owes once the action lands is one thing: a `Restart` with `newSsdPcie` lists the
 added devices in the node's `spec.config.deviceNames`. So at `Awaiting` the node
 is read once first. A node that already reports what the action was for ends the
@@ -1792,25 +1802,51 @@ to every restart that stopped where nothing else carries it on, with the time
 (`last_restart_refusal`, `last_restart_refusal_at`). That covers a restart
 refused for good, a restart that cannot run yet, and a failed restart its own
 restart task does not redo, which includes every restart that asked for images
-or devices, as the operator's `Restart` does. An answer is this operation's when
-it is dated no earlier than 30 seconds before the operation started. The margin
-covers the skew between the control plane's clock and the operator's, and is far
-shorter than the time between two operations on one node. Both waits read it
-first. A refusal ends the operation with the control plane's reason. An answer
-that starts `not now: ` is the restart asked for again, once per claim lease,
-while no restart or shutdown of the node is under way, and the step holds with
-`ActionDeferred` and the answer until its deadline. No task carries such a
-restart on, so waiting alone does not bring the node back.
+or devices, as the operator's `Restart` does. The node keeps only the latest
+answer, to whichever caller restarted it: a rolling restart, a maintenance
+window, a relocation, or the CLI. So each restart call records in
+`status.restartCall`, in the same write as the step's claim and so before the
+call, the time of the answer the node carried just before it. An answer is this
+operation's when it is dated after that time, both times on the control plane's
+clock. A time read from the operator's clock, such as when the operation
+started, read a refusal of the `Restart` queued ahead of it as its own, since
+the next one is admitted seconds after. An answer recorded after the call to
+another caller's restart made after it is still misread; only an answer that
+names its call ends that (sbcli#1937).
+
+`Departing` reads the answer only while the node is still `online`, and a node
+that has left `online` has departed; `Awaiting` reads it while no restart or
+shutdown of the node is under way. A refusal ends the operation with the control
+plane's reason. An answer that starts `not now: ` is the restart asked for
+again, once per new answer, and the step holds with `ActionDeferred` and the
+answer. No task carries such a restart on, so waiting alone does not bring the
+node back. A restart that fails the same way each time, such as one whose SPDK
+pod cannot be scheduled, answers `not now: ` each time, and each run holds the
+cluster's one restart at a time. The calls made again back off, one minute after
+the latest call, then two, then four, and stop after three: the step then holds
+with `RestartNotLanded` and the latest answer until its deadline. A 503, a 5xx,
+or no answer to a call made again leaves the answer it was made on new again, so
+it is asked once more after the backoff, and the call still counts: a restart
+the call did start marks the node `in_restart`, which is waited on.
 
 **A restart that leaves the node offline with no answer holds with
 `RestartNotLanded`.** `Awaiting` reads `offline` a minute after it was entered,
 which is past the moment the control plane takes to mark a restart `in_restart`,
-as a restart that has not landed. With no answer recorded, the control plane
-left the restart to its own restart task; a control plane that records no
-answers cannot be told apart from one whose restart is still starting. The step
-neither fails nor restarts the node there. It says what it reads and that
-`spec.abort` or a delete stops the wait. At its deadline it fails with what it
-read, without what it told the reader to do while it waited.
+as a restart that has not landed. A restart its own restart task carries on
+records no answer, so a node with no answer since the call is left to that task.
+A control plane that records no answers, or a call that recorded no answer time,
+cannot be told apart from a restart that failed or has not run, and the step
+says so. It neither fails nor restarts the node there. It says what it reads
+and that `spec.abort` or a delete stops the wait. At its deadline it fails with
+what it read, without what it told the reader to do while it waited.
+
+**A `Restart` back on other images fails.** `status.restartCall` also keeps the
+images the call asked for. A node back `online` on another SPDK or SPDK proxy
+image is not reported `Succeeded`, since an upgrade reads that as done: the
+operation fails with both names, as a rolling restart's image check does. The
+control plane stores an image behind its registry prefix, which the operator
+does not know, so a running name that ends in `/` and the asked name is the
+same image, and a node that reports no image is not checked.
 
 **A `Restart` that finds the node shutting down holds.** A node `in_shutdown` is
 `offline` once the shutdown ends, and a restart of an offline node needs no
@@ -2593,9 +2629,9 @@ The phase-change events (`NodeOnline` to `BackendNodeMissing`) are raised once, 
 | A drain has no online peer to migrate to                                                            | `Warning` | `NoMigrationTarget`           | `StorageNodeOps` |
 | A volume migration failed and is being retried                                                      | `Warning` | `MigrationRetried`            | `StorageNodeOps` |
 | A removal call or its shutdown was refused for now                                                  | `Warning` | `RemovalDeferred`             | `StorageNodeOps` |
-| An action's call was answered 409 or `not now`, or waits for a shutdown, and is asked again         | `Warning` | `ActionDeferred`              | `StorageNodeOps` |
-| A restart left the node offline with no answer, and the operation waits on                          | `Warning` | `RestartNotLanded`            | `StorageNodeOps` |
-| The operation ended at a wait, and the control plane may still carry the action out                 | `Warning` | `ActionLeftRunning`           | `StorageNodeOps` |
+| A call was answered 409, a restart's 503 or `not now`, or waits for a shutdown, and is asked again  | `Warning` | `ActionDeferred`              | `StorageNodeOps` |
+| A restart left the node offline with no answer, or was asked again three times, and waits on        | `Warning` | `RestartNotLanded`            | `StorageNodeOps` |
+| A `Restart` or `Shutdown` ended after its call, and the control plane may still carry it out        | `Warning` | `ActionLeftRunning`           | `StorageNodeOps` |
 | The removal's admission refused the node while it still serves                                      | `Warning` | `RemovalNotAdmitted`          | `StorageNodeOps` |
 | The control plane offers no read-only admission check                                               | `Warning` | `RemovalAdmissionUnchecked`   | `StorageNodeOps` |
 | Every volume has been migrated off the node                                                         | `Normal`  | `DrainCompleted`              | `StorageNodeOps` |
@@ -3543,6 +3579,36 @@ type RemovalStatus struct {
 	LastPrepareTime *metav1.Time `json:"lastPrepareTime,omitempty"`
 }
 
+// RestartCallStatus is what a Restart records at each call of the control
+// plane's restart. The control plane answers a restart it does not carry out on
+// the node, with a time on its own clock, and records only the latest answer
+// from any caller. The time read just before a call is what tells an answer to
+// that call from one recorded before it.
+type RestartCallStatus struct {
+	// AnswerBefore is the node's last_restart_refusal_at as read just before
+	// the latest call, empty when the node had none. Only an answer dated
+	// after it answers this operation.
+	// +optional
+	AnswerBefore string `json:"answerBefore,omitempty"`
+
+	// CalledAt is when the latest call was made.
+	// +optional
+	CalledAt *metav1.Time `json:"calledAt,omitempty"`
+
+	// Reissues is how many times the restart was asked for again after the
+	// control plane answered "not now".
+	// +kubebuilder:validation:Minimum=0
+	// +optional
+	Reissues int32 `json:"reissues,omitempty"`
+
+	// SpdkImage and SpdkProxyImage are the images the latest call asked the
+	// node to start on, empty for one it named none for.
+	// +optional
+	SpdkImage string `json:"spdkImage,omitempty"`
+	// +optional
+	SpdkProxyImage string `json:"spdkProxyImage,omitempty"`
+}
+
 // StorageNodeOpsStatus is the observed state of one node operation.
 type StorageNodeOpsStatus struct {
 	// Phase is the operation's own progress.
@@ -3570,6 +3636,11 @@ type StorageNodeOpsStatus struct {
 	// a Remove while it waits in AwaitingRemoval.
 	// +optional
 	Removal *RemovalStatus `json:"removal,omitempty"`
+
+	// RestartCall is what a Restart's latest call of the control plane's
+	// restart left to read the answer by, written with the call.
+	// +optional
+	RestartCall *RestartCallStatus `json:"restartCall,omitempty"`
 
 	// ObservedGeneration is the generation the rest of this status was computed
 	// from, so a stale status can be told from a current one.

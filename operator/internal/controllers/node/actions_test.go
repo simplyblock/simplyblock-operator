@@ -437,9 +437,16 @@ var requestingActions = []simplyblockv1alpha2.StorageNodeOpsAction{
 // call it cannot run yet with 409 and the reason (a resource floor, a peer
 // restarting, a node in the wrong state). Every action read it as an unexplained
 // error, with no event, and the step ended with only its deadline expiry.
+//
+// A restart is the exception: the control plane answers a restart it refuses
+// with 409 and one it cannot run yet with 503 (sbcli#1924), which
+// TestARestartCallsAnswerIsReadAsTheControlPlaneMeansIt reads.
 func TestA409IsHeldWithItsReasonByEveryAction(t *testing.T) {
 	const reason = "Cannot shut down node: cluster would drop below the 2+2 node floor"
 	for _, action := range requestingActions {
+		if action == simplyblockv1alpha2.StorageNodeOpsActionRestart {
+			continue
+		}
 		t.Run(string(action), func(t *testing.T) {
 			done, err := answeredBy(t, action, &ControlPlaneError{
 				Status: http.StatusConflict, Body: `{"detail":"` + reason + `"}`,

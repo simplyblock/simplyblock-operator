@@ -302,6 +302,7 @@ Files: `operator/api/v1alpha1/storagenode_conversion_test.go`,
 | U-304 | The sizing block survives the trip down                                         | Positive   | `TestStorageNodeSizingSurvivesTheTripDown`                 |
 | U-305 | `config.spdkImagePullPolicy` survives the trip down, which has no field for it  | Positive   | `TestStorageNodeSpdkPullPolicySurvivesTheTripDown`         |
 | U-306 | `config.spdkProxyImagePullPolicy` survives it separately from its sibling       | Positive   | `TestStorageNodeSpdkProxyPullPolicySurvivesTheTripDown`    |
+| U-696 | `status.restartCall` survives a trip down to `v1alpha1` and back                | Positive   | `TestStorageNodeOpsKeepsTheRestartCallThroughV1Alpha1`     |
 
 ### Workload: DaemonSet, Services, and RBAC (design §5.1)
 
@@ -480,21 +481,29 @@ Files: `operator/internal/controllers/node/actions_test.go`, `stuck_wait_test.go
 | U-436     | A restart is not issued into a node already `in_restart` (2026-09-28)                                                                                                                             | Regression | `TestARestartIsNotIssuedIntoANodeAlreadyRestarting`                                             |
 | U-437     | A shutdown is not issued into a node already `in_shutdown` (2026-09-28)                                                                                                                           | Regression | `TestAShutdownIsNotIssuedIntoANodeAlreadyShuttingDown`                                          |
 | U-438     | A restart waits for the node to leave online before it waits for it to return (2026-09-28)                                                                                                        | Regression | `TestARestartWaitsForTheNodeToLeaveBeforeItWaitsForItToReturn`                                  |
-| U-636     | A 409 to any action's call holds with `ActionDeferred` and the reason; a Shutdown also names `spec.force` (2026-12-07-shutdown-409-unexplained)                                                   | Regression | `TestA409IsHeldWithItsReasonByEveryAction`, `TestAHeldShutdownPointsAtSpecForce`                |
+| U-636     | A 409 to the call of any action but a restart holds with `ActionDeferred` and the reason; a Shutdown also names `spec.force` (2026-12-07-shutdown-409-unexplained)                                | Regression | `TestA409IsHeldWithItsReasonByEveryAction`, `TestAHeldShutdownPointsAtSpecForce`                |
 | U-637     | Any other 4xx to any action's call ends it; a 5xx or no answer is retried (2026-12-07-shutdown-409-unexplained)                                                                                   | Regression | `TestARefusalEndsEveryActionAndNoAnswerIsRetried`                                               |
 | U-638     | A step that outlives its deadline keeps the reason it was held on in the final status (2026-12-07-shutdown-409-unexplained)                                                                       | Regression | `TestAStepThatOutlivedItsDeadlineKeepsWhatItWasHeldOn`                                          |
-| U-673     | An abort at `Departing` or `Awaiting` of any of the four ends the operation `Aborted`, releases the lock with no call, and warns with `ActionLeftRunning` (2026-12-22-restart-cr-wedge)           | Regression | `TestAnAbortAtAWaitingStepEndsTheOperation`                                                     |
-| U-675     | A restart that left the node offline with no answer holds with `RestartNotLanded`, says what it read without promising a retry, and finishes if the node comes back (2026-12-22-restart-cr-wedge) | Regression | `TestARestartThatLeftTheNodeOfflineSaysSo`                                                      |
+| U-673     | An abort at `Departing` or `Awaiting` ends the operation `Aborted` and releases its lock, with no call; a Restart or a Shutdown also warns with `ActionLeftRunning` (2026-12-22-restart-cr-wedge) | Regression | `TestAnAbortAtAWaitingStepEndsTheOperation`                                                     |
+| U-675     | A node offline after its restart with no answer since the call holds with `RestartNotLanded`, promises no retry, and finishes if the node comes back (2026-12-22-restart-cr-wedge)                | Regression | `TestARestartThatLeftTheNodeOfflineSaysSo`                                                      |
 | U-676     | A restart that never came back fails at its deadline with what it read and what it leaves running, without the way out of the wait (2026-12-22-restart-cr-wedge)                                  | Regression | `TestARestartThatNeverCameBackFailsWithWhatItRead`                                              |
 | U-677     | A node offline seconds into the wait, or `in_restart`, is a restart starting or running, and is waited on without a warning                                                                       | Boundary   | `TestARestartStartingOrRunningIsWaitedOnQuietly`                                                |
 | U-679     | An aborted `Restart` with `newSsdPcie` whose node is not back names the devices it leaves unlisted, in the record and the warning (2026-12-22-restart-cr-wedge, review)                           | Regression | `TestAnAbortedRestartNamesTheDevicesItLeavesUnlisted`                                           |
 | U-680     | An abort at `Awaiting` after the restart landed ends the operation `Succeeded` with the added devices listed (2026-12-22-restart-cr-wedge, review)                                                | Regression | `TestAnAbortAfterTheRestartLandedFinishesIt`                                                    |
 | U-681     | A deleted `Restart` lists its added devices when the node is back, and warns they are unlisted when it is not (2026-12-22-restart-cr-wedge, review)                                               | Regression | `TestADeletedRestartSettlesItsDevices`                                                          |
-| U-683     | A restart the control plane refused for good, answered after the operation started, fails at either wait with the reason (2026-12-22-restart-cr-wedge, review)                                    | Regression | `TestARestartTheControlPlaneRefusedFailsWithTheReason`                                          |
-| U-684     | A restart answered "not now" is asked for again once per claim lease and holds with `ActionDeferred` and the answer (2026-12-22-restart-cr-wedge, review)                                         | Regression | `TestARestartAnsweredNotNowIsAskedForAgain`                                                     |
-| U-685     | A restart answer from before the operation started, or a "not now" while a restart is under way, is left alone                                                                                    | Boundary   | `TestARestartAnswerThatIsNotThisOperationsIsLeftAlone`                                          |
+| U-683     | A restart the control plane refused for good, answered after the operation's call, fails at either wait with the reason (2026-12-22-restart-cr-wedge, review)                                     | Regression | `TestARestartTheControlPlaneRefusedFailsWithTheReason`                                          |
+| U-684     | A restart answered `not now` is asked for again once per new answer, not once per claim lease, and holds with `ActionDeferred` and the answer (2026-12-22-restart-cr-wedge, review)               | Regression | `TestARestartIsAskedForAgainOncePerNewAnswer`                                                   |
+| U-685     | A `not now` while a restart of the node is under way is not asked again into it                                                                                                                   | Boundary   | `TestANotNowWhileTheNodeRestartsIsLeftAlone`                                                    |
 | U-686     | The control plane's answer times are read with a `T` or a space, with or without a zone, and an unreadable one answers nothing                                                                    | Positive   | `TestControlPlaneTimesAreRead`                                                                  |
 | U-687     | A `Restart` that finds its node `in_shutdown` holds with `ActionDeferred` rather than failing (2026-12-22-restart-cr-wedge, review)                                                               | Regression | `TestARestartIntoANodeShuttingDownHolds`                                                        |
+| U-688     | A Restart queued behind one the control plane refused does not read that refusal as its own, and holds the node through its own restart (2026-12-22-restart-cr-wedge, review)                     | Regression | `TestARestartQueuedBehindARefusedOneDoesNotInheritItsRefusal`                                   |
+| U-689     | An answer recorded before the operation's call, a refusal or a `not now`, is not acted on, nor is any answer when the call recorded no answer time (2026-12-22-restart-cr-wedge, review)          | Regression | `TestAnAnswerRecordedBeforeTheCallIsNotTheOperations`                                           |
+| U-690     | `Departing` departs once the node has left `online`, and `Awaiting` reads the answer (2026-12-22-restart-cr-wedge, review)                                                                        | Regression | `TestADepartingRestartLeavesTheAnswerToAwaiting`                                                |
+| U-691     | A restart is asked for again one, two, then four minutes after the latest call, and after three such calls holds with `RestartNotLanded` (2026-12-22-restart-cr-wedge, review)                    | Regression | `TestARestartAskedForAgainBacksOffAndStops`                                                     |
+| U-692     | A 409 to a restart call ends the operation with the reason, and a 503 holds with `ActionDeferred` and the reason (2026-12-22-restart-cr-wedge, review)                                            | Regression | `TestARestartCallsAnswerIsReadAsTheControlPlaneMeansIt`                                         |
+| U-693     | A restart asked for again reads its own call's 409 and 503 the same way; after a 503 or a 5xx the answer it was made on is new again, and the call counts (2026-12-22-restart-cr-wedge, review)   | Regression | `TestARestartAskedForAgainReadsTheCallsAnswer`                                                  |
+| U-694     | A Restart ended at `Requesting` after it took the step's claim warns with `ActionLeftRunning`; one that took none, or holds on a 503, does not (2026-12-22-restart-cr-wedge, review)              | Regression | `TestARestartEndedAtRequestingAfterItsCallSaysItMayRun`                                         |
+| U-695     | A Restart back `online` on images other than it asked for fails with both; a name behind a registry prefix is the same, and none reported is not checked (2026-12-22-restart-cr-wedge, review)    | Regression | `TestARestartBackOnOtherImagesIsNotReportedAsDone`                                              |
 
 ### Operation: Volume Classification (design §8.1)
 
@@ -1116,17 +1125,17 @@ eviction, the kubelet, and the reboot.
 
 | Class       | Scenarios | Covered | Not covered |
 |-------------|-----------|---------|-------------|
-| Unit        | 448       | 343     | 105         |
+| Unit        | 457       | 352     | 105         |
 | Integration | 54        | 0       | 54          |
 | E2E         | 26        | 0       | 26          |
 | Manual      | 5         | 0       | 5           |
-| **Total**   | **532**   | **342** | **190**     |
+| **Total**   | **541**   | **351** | **190**     |
 
 Eight further scenarios are struck through: they describe a system this one no
 longer is, and each names the row that replaced it. They are excluded from the
 counts.
 
-Two hundred and sixty-two distinct test functions cover the three hundred and forty-two
+Two hundred and seventy-one distinct test functions cover the three hundred and fifty-one
 covered scenarios, because a table-driven test satisfies one identifier per
 subtest and several rows are two halves of one assertion.
 

@@ -600,7 +600,7 @@ func (r *StorageNodeOpsReconciler) landedAlready(
 	if err != nil || reading.Status != wanted {
 		return false, nil
 	}
-	if err := r.landed(ctx, ops); err != nil {
+	if err := r.landed(ctx, ops, reading); err != nil {
 		return false, err
 	}
 	return true, nil
@@ -657,22 +657,35 @@ func (r *StorageNodeOpsReconciler) abortQueued(
 	return ctrl.Result{}, r.releaseLock(ctx, ops)
 }
 
-// leftToTheControlPlane says what an operation that ends at one of the
-// single-step actions' waits, by an abort, a delete, or its deadline, leaves
-// running, and is empty at any other step.
+// leftToTheControlPlane says what a Restart or a Shutdown that ends after its
+// call, by an abort, a delete, or a deadline, leaves running, and is empty for
+// one that made no call and for any other action.
 //
-// The call has been made there, and the operation watches it. Ending stops the
-// watching and not the call, so the record says that the action may still
-// happen, and that an operation queued on the node may meet it under way. A
-// Restart that adds devices owes one thing more: it lists them on the node once
-// the node is back (landed). Ending first skips that, so the record names them.
+// The control plane runs a restart and a shutdown in the background after it
+// answers the call, and a suspend and a resume within it. Ending stops the
+// watching and not the background run, so the record says that the action may
+// still happen, and that an operation queued on the node may meet it under way.
+// The call has been made at Departing and Awaiting. At Requesting it may have
+// gone out (callMayHaveGoneOut). A Restart that adds devices
+// owes one thing more: it lists them on the node once the node is back
+// (landed). Ending first skips that, so the record names them.
 func leftToTheControlPlane(ops *simplyblockv1alpha2.StorageNodeOps, current step) string {
-	if current != stepDeparting && current != stepAwaiting {
+	if ops.Spec.Action != simplyblockv1alpha2.StorageNodeOpsActionRestart &&
+		ops.Spec.Action != simplyblockv1alpha2.StorageNodeOpsActionShutdown {
 		return ""
 	}
-	left := fmt.Sprintf("the control plane may still carry out the %s it accepted, "+
-		"nothing watches it now, and an operation queued on node %s may meet it under way",
-		ops.Spec.Action, ops.Spec.NodeRef)
+	var left string
+	switch {
+	case current == stepDeparting || current == stepAwaiting:
+		left = fmt.Sprintf("the control plane may still carry out the %s it accepted", ops.Spec.Action)
+	case current == stepRequesting && callMayHaveGoneOut(ops):
+		left = fmt.Sprintf("the control plane may have accepted the %s call and may still carry it out",
+			ops.Spec.Action)
+	default:
+		return ""
+	}
+	left += fmt.Sprintf(", nothing watches it now, and an operation queued on node %s may meet it under way",
+		ops.Spec.NodeRef)
 	if ops.Spec.Action == simplyblockv1alpha2.StorageNodeOpsActionRestart {
 		if added := addedDevices(ops); len(added) > 0 {
 			left += fmt.Sprintf("; if the restart completes, %s are not in node %s's "+
@@ -681,6 +694,18 @@ func leftToTheControlPlane(ops *simplyblockv1alpha2.StorageNodeOps, current step
 		}
 	}
 	return left
+}
+
+// callMayHaveGoneOut reports whether Requesting may have made a call the
+// control plane still carries out: it took the claim it takes right before the
+// call, and the step does not hold on an answer that changed nothing
+// (deferredCall). A call accepted with its answer unread, by a pass that ended
+// before it moved the step on, or one that got no answer, leaves the claim and
+// nothing else.
+func callMayHaveGoneOut(ops *simplyblockv1alpha2.StorageNodeOps) bool {
+	claim := ops.Status.Step.Claim
+	return claim != nil && claim.State == string(stepRequesting) &&
+		!strings.HasPrefix(ops.Status.Message, deferredCall)
 }
 
 // leaveTheAction is a delete's account of an operation it ends at one of the
@@ -703,8 +728,8 @@ func (r *StorageNodeOpsReconciler) leaveTheAction(
 	landed, err := r.landedAlready(ctx, ops, current)
 	switch {
 	case err != nil:
-		left += fmt.Sprintf("; node %s is back, and listing the devices its restart added failed: %v",
-			ops.Spec.NodeRef, err)
+		// The node is back, and what the operation owes on landing failed.
+		left += "; " + err.Error()
 	case landed:
 		r.emit(ctx, ops, corev1.EventTypeNormal, OperationSucceeded, fmt.Sprintf(
 			"The operation was deleted at step %s after node %s was back; %s",
@@ -1470,7 +1495,8 @@ func equalOpsStatus(a, b simplyblockv1alpha2.StorageNodeOpsStatus) bool {
 		!equalTime(a.CompletedAt, b.CompletedAt) {
 		return false
 	}
-	if !equality.Semantic.DeepEqual(a.Removal, b.Removal) {
+	if !equality.Semantic.DeepEqual(a.Removal, b.Removal) ||
+		!equality.Semantic.DeepEqual(a.RestartCall, b.RestartCall) {
 		return false
 	}
 	if (a.Drain == nil) != (b.Drain == nil) {

@@ -33,6 +33,8 @@ import (
 	"strings"
 	"time"
 
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+
 	"github.com/simplyblock/atlas/statemachine"
 
 	simplyblockv1alpha2 "github.com/simplyblock/simplyblock-operator/api/v1alpha2"
@@ -90,7 +92,10 @@ func (r *StorageNodeOpsReconciler) request(
 		return false, err
 	}
 
-	var call func() error
+	var (
+		call func() error
+		also []func()
+	)
 	switch ops.Spec.Action {
 	case simplyblockv1alpha2.StorageNodeOpsActionShutdown:
 		// A node in shutdown is one the call landed on: the control plane accepts
@@ -134,10 +139,12 @@ func (r *StorageNodeOpsReconciler) request(
 				"shut the node down first, or set spec.force",
 				ops.Spec.NodeRef, reading.Status)
 		}
-		call, err = r.restartCall(ctx, ops, clusterID, nodeID)
+		var record func()
+		call, record, err = r.restartCall(ctx, ops, clusterID, nodeID, reading, 0)
 		if err != nil {
 			return false, err
 		}
+		also = append(also, record)
 
 	case simplyblockv1alpha2.StorageNodeOpsActionSuspend:
 		if reading.Status == nodeStatusSuspended {
@@ -160,7 +167,7 @@ func (r *StorageNodeOpsReconciler) request(
 	default:
 		return false, fatalf("action %s does not issue a single request", ops.Spec.Action)
 	}
-	claimed, err := r.once(ctx, ops, call)
+	claimed, err := r.once(ctx, ops, call, also...)
 	if err != nil || !claimed {
 		return false, err
 	}
@@ -168,10 +175,21 @@ func (r *StorageNodeOpsReconciler) request(
 }
 
 // restartCall is the Restart's call to the control plane, made by Requesting and
-// made again when the control plane answers "not now" (restartAnswered).
+// made again when the control plane answers `not now` (restartAnswered), with
+// record, which writes status.restartCall in the claim's own patch before the
+// call. before is the node as read just before the call, and reissue counts the
+// calls made again, zero for the first.
+//
+// The record keeps the node's answer time as read before the call, so only an
+// answer the control plane records afterward is read as this call's
+// (restartAnswer), and the images the call asks for, so a node back on others
+// is not reported as restarted (imagesAsAsked).
+//
+// Regression: 2026-12-22-restart-cr-wedge.
 func (r *StorageNodeOpsReconciler) restartCall(
 	ctx context.Context, ops *simplyblockv1alpha2.StorageNodeOps, clusterID, nodeID string,
-) (func() error, error) {
+	before NodeReading, reissue int32,
+) (call func() error, record func(), err error) {
 	// The devices the restart adds are listed on the node once it is back
 	// (await), not here: the control plane may still refuse them.
 	params, err := r.withDesiredImages(ctx, ops, RestartParams{
@@ -180,9 +198,24 @@ func (r *StorageNodeOpsReconciler) restartCall(
 		NewSsdPcie:     addedDevices(ops),
 	})
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	return func() error {
+	answerBefore := ""
+	if at := before.LastRestartRefusalAt; at != nil {
+		answerBefore = *at
+	}
+	previous := ops.Status.RestartCall.DeepCopy()
+	record = func() {
+		now := metav1.Now()
+		ops.Status.RestartCall = &simplyblockv1alpha2.RestartCallStatus{
+			AnswerBefore:   answerBefore,
+			CalledAt:       &now,
+			Reissues:       reissue,
+			SpdkImage:      params.SpdkImage,
+			SpdkProxyImage: params.SpdkProxyImage,
+		}
+	}
+	call = func() error {
 		if added := params.NewSsdPcie; len(added) > 0 {
 			node, err := r.node(ctx, ops)
 			if err != nil {
@@ -194,10 +227,59 @@ func (r *StorageNodeOpsReconciler) restartCall(
 				return err
 			}
 		}
-		return answered(r.API.RestartNode(ctx, clusterID, nodeID, params),
-			ActionDeferred, "the restart of node "+ops.Spec.NodeRef, "")
-	}, nil
+		answer := restartCallAnswer(r.API.RestartNode(ctx, clusterID, nodeID, params), ops.Spec.NodeRef)
+		// A call made again on a `not now` that is itself answered `not now`
+		// changed nothing, and the answer it was made on is still the one to
+		// act on. So is one that got a 5xx or no answer: a restart it started
+		// marks the node in_restart, which is waited on, and one it did not
+		// start leaves nothing newer to read. The answer time is put back, so
+		// the next pass reads that answer as new again and asks once more after
+		// the backoff. The call still counts toward the backoff and the limit.
+		// Requesting needs none of this: its claim makes the call again.
+		var refused *terminalStepError
+		if reissue > 0 && previous != nil && answer != nil && !errors.As(answer, &refused) {
+			if err := r.writeStatus(ctx, ops, func(status *simplyblockv1alpha2.StorageNodeOpsStatus) {
+				if status.RestartCall != nil {
+					status.RestartCall.AnswerBefore = previous.AnswerBefore
+				}
+			}); err != nil {
+				return fmt.Errorf("put back the answer the restart of node %s was asked for again on: %w",
+					ops.Spec.NodeRef, err)
+			}
+		}
+		return answer
+	}
+	return call, record, nil
 }
+
+// restartCallAnswer maps the control plane's answer to a restart call. The
+// control plane checks a restart before it runs it in the background, and
+// answers what stops it there, having changed nothing: 409 is a refusal, which
+// ends the operation, and 503 is `not now`, on which the step holds with
+// ActionDeferred and the call is made again. Any other answer is read as for
+// every action (answered). A control plane older than sbcli#1924 answers 202
+// to every restart.
+//
+// Regression: 2026-12-22-restart-cr-wedge.
+func restartCallAnswer(err error, nodeRef string) error {
+	var answer *ControlPlaneError
+	if errors.As(err, &answer) {
+		switch answer.Status {
+		case http.StatusConflict:
+			return fatalf("the control plane refused the restart of node %s: %s",
+				nodeRef, refusalReason(answer.Body))
+		case http.StatusServiceUnavailable:
+			return blockedf(ActionDeferred, deferredCall+"the restart of node %s: %s; "+
+				"it is asked again", nodeRef, refusalReason(answer.Body))
+		}
+	}
+	return answered(err, ActionDeferred, "the restart of node "+nodeRef, "")
+}
+
+// deferredCall opens the message of a step held on an answer that changed
+// nothing: a 409, or a restart's 503. A step that holds on it made no call that
+// the control plane may still carry out (callMayHaveGoneOut).
+const deferredCall = "the control plane deferred "
 
 // answered maps a control-plane answer to the step's outcome. A 409 is a call the
 // control plane cannot run yet: the step holds with held and the reason, plus
@@ -209,7 +291,7 @@ func answered(err error, held, what, hint string) error {
 	case err == nil:
 		return nil
 	case errors.As(err, &answer) && answer.Status == http.StatusConflict:
-		message := fmt.Sprintf("the control plane deferred %s: %s; it is asked again",
+		message := fmt.Sprintf(deferredCall+"%s: %s; it is asked again",
 			what, refusalReason(answer.Body))
 		if hint != "" {
 			message += ", and " + hint
@@ -276,7 +358,7 @@ func (r *StorageNodeOpsReconciler) await(
 		return false, fatalf("action %s declares no completion condition", ops.Spec.Action)
 	}
 	if reading.Status == wanted {
-		if err := r.landed(ctx, ops); err != nil {
+		if err := r.landed(ctx, ops, reading); err != nil {
 			return false, err
 		}
 		return true, nil
@@ -299,8 +381,11 @@ func (r *StorageNodeOpsReconciler) await(
 // online took them, and only now are they listed, so the node's pod configures
 // them at its next start. A device listed before the call stayed on the list
 // whatever the control plane made of it. Listing is idempotent, so a pass that
-// crashed after it lists nothing new.
-func (r *StorageNodeOpsReconciler) landed(ctx context.Context, ops *simplyblockv1alpha2.StorageNodeOps) error {
+// crashed after it lists nothing new. The node must then run the images the
+// restart asked for (imagesAsAsked).
+func (r *StorageNodeOpsReconciler) landed(
+	ctx context.Context, ops *simplyblockv1alpha2.StorageNodeOps, reading NodeReading,
+) error {
 	if ops.Spec.Action != simplyblockv1alpha2.StorageNodeOpsActionRestart {
 		return nil
 	}
@@ -316,16 +401,58 @@ func (r *StorageNodeOpsReconciler) landed(ctx context.Context, ops *simplyblockv
 			return err
 		}
 	}
-	return r.listNodeDevices(ctx, ops, addedDevices(ops))
+	if err := r.listNodeDevices(ctx, ops, addedDevices(ops)); err != nil {
+		return err
+	}
+	return imagesAsAsked(ops, reading)
+}
+
+// imagesAsAsked ends a Restart whose node came back online on images other than
+// the ones its latest call asked for. A restart task of the control plane's own
+// that carried the restart on without them starts the node on what it ran
+// before, and reporting that as a finished restart is what an upgrade would
+// read as done. A control plane that reports no images cannot be checked.
+//
+// Regression: 2026-12-22-restart-cr-wedge.
+func imagesAsAsked(ops *simplyblockv1alpha2.StorageNodeOps, reading NodeReading) error {
+	call := ops.Status.RestartCall
+	if call == nil {
+		return nil
+	}
+	for _, pair := range [][2]string{
+		{call.SpdkImage, reading.SpdkImage},
+		{call.SpdkProxyImage, reading.SpdkProxyImage},
+	} {
+		if !sameImage(pair[0], pair[1]) {
+			return fatalf("node %s is back online on %s, and its restart asked for %s",
+				ops.Spec.NodeRef, pair[1], pair[0])
+		}
+	}
+	return nil
+}
+
+// sameImage reports whether the image a node runs is the image asked for.
+// The control plane stores an image behind its cluster's registry prefix, which
+// the operator does not know, so a running name that ends in "/" and the asked
+// name is the same image. That is the rule the control plane applies itself
+// where it does not read the prefix (restart_asks_only_back). An image not asked
+// for, or not reported, cannot differ.
+func sameImage(asked, running string) bool {
+	return asked == "" || running == "" || running == asked || strings.HasSuffix(running, "/"+asked)
 }
 
 // restartNotLanded is what a Restart's wait reads in a node that is offline after
 // its restart, with no answer from the control plane to the restart.
+//
+// Only a control plane that records answers (sbcli#1924), read against a call
+// that recorded the answer time before it, says by recording none that its own
+// restart task carries the restart on. Otherwise, the step cannot tell a restart
+// that failed from one that has not run.
 func restartNotLanded(ops *simplyblockv1alpha2.StorageNodeOps, reading NodeReading) string {
-	if reading.LastRestartRefusal != nil {
-		return fmt.Sprintf("node %s is offline after its restart, and the control plane recorded "+
-			"no answer to the restart, which leaves the restart to its own restart task",
-			ops.Spec.NodeRef)
+	if reading.LastRestartRefusal != nil && ops.Status.RestartCall != nil {
+		return fmt.Sprintf("node %s is offline after its restart, and the control plane has "+
+			"recorded no answer to the restart since it was asked for, which leaves the restart "+
+			"to its own restart task", ops.Spec.NodeRef)
 	}
 	return fmt.Sprintf("node %s is offline after its restart: the restart failed or has not run, "+
 		"and the control plane's log says why", ops.Spec.NodeRef)
@@ -336,12 +463,27 @@ func restartNotLanded(ops *simplyblockv1alpha2.StorageNodeOps, reading NodeReadi
 // refusal.
 const restartNotNow = "not now: "
 
-// restartAnswerSlack is how much earlier than the operation's start a restart
-// answer may be dated and still be read as this operation's. The answer is dated
-// by the control plane's clock and the start by the operator's, and 30 seconds
-// is far more than the skew of two clocks kept by NTP while far less than the
-// time between two operations on one node.
-const restartAnswerSlack = 30 * time.Second
+// restartReissues is how many times a Restart asks for its restart again after
+// `not now`. A restart that fails the same way each time, such as one whose SPDK
+// pod cannot be scheduled, is then not run again. Each run holds the cluster's
+// one restart at a time for minutes.
+const restartReissues = 3
+
+// reissueBackoff is how long after its latest call a Restart waits before it
+// asks for the restart again the nth time: one minute, doubled for each call
+// made again before it, and at most eight. Three calls made again are spread
+// over at least seven minutes, which a Departing step's five-minute budget cuts
+// short and an Awaiting step's thirty-minute one does not.
+func reissueBackoff(n int32) time.Duration {
+	const most = 8 * time.Minute
+	if n < 1 {
+		n = 1
+	}
+	if n > 4 {
+		return most
+	}
+	return min(time.Minute<<(n-1), most)
+}
 
 // restartAnswered acts on the control plane's answer to this operation's
 // restart, and reports whether there was one to act on.
@@ -349,66 +491,86 @@ const restartAnswerSlack = 30 * time.Second
 // The control plane runs a restart in the background, and it records an answer
 // on the node (sbcli#1924) for every restart that stopped where nothing else
 // carries it on: a refusal, or a reason that starts with restartNotNow, which
-// means call again. A refusal ends the operation with its reason. A "not now"
-// is the restart asked for again, once per claim lease, while no restart or
-// shutdown of the node is under way, and the step holds with ActionDeferred
-// until its deadline. No task carries such a restart on, so waiting alone does
-// not bring the node back.
+// means call again. The answer is this operation's when the control plane
+// recorded it after the operation's latest call (restartAnswer), and a node
+// restarting or shutting down is waited on whatever the answer, because the
+// attempt the answer stopped has been replaced.
 //
-// The answer is this operation's when it is dated after the operation started
-// (restartAnswer). The time of the operation's latest call is not kept, so a
-// "not now" to an earlier call is still read after a later call that the control
-// plane left to its restart task without an answer. The restart is then asked
-// for once per claim lease while the node is offline, and the control plane
-// runs such a call under the restart task it already has (sbcli's
-// _take_restart_task).
+// A refusal ends the operation with its reason. A `not now` is the restart asked
+// for again, once for each new answer, after reissueBackoff, and at most
+// restartReissues times, and the step holds with ActionDeferred until its
+// deadline. No task carries such a restart on, so waiting alone does not bring
+// the node back. Once the calls made again run out, the step holds with
+// RestartNotLanded and the latest answer.
 //
 // Regression: 2026-12-22-restart-cr-wedge.
 func (r *StorageNodeOpsReconciler) restartAnswered(
 	ctx context.Context, ops *simplyblockv1alpha2.StorageNodeOps, clusterID, nodeID string, reading NodeReading,
 ) (bool, error) {
 	answer, ok := restartAnswer(ops, reading)
-	if !ok {
+	if !ok || reading.Status == nodeStatusInRestart || reading.Status == nodeStatusInShutdown {
 		return false, nil
 	}
 	if !strings.HasPrefix(answer, restartNotNow) {
 		return true, fatalf("the control plane refused the restart of node %s: %s", ops.Spec.NodeRef, answer)
 	}
-	if reading.Status == nodeStatusInRestart || reading.Status == nodeStatusInShutdown {
-		return false, nil
+	made := ops.Status.RestartCall.Reissues
+	if made >= restartReissues {
+		return true, blockedf(RestartNotLanded, "the control plane answered the restart of node %s with %q, "+
+			"and the restart was asked for again %d times%s", ops.Spec.NodeRef, answer, made, stopWaiting)
 	}
-	call, err := r.restartCall(ctx, ops, clusterID, nodeID)
+	held := blockedf(ActionDeferred, "the control plane answered the restart of node %s with %q%s",
+		ops.Spec.NodeRef, answer, askedAgain)
+	if called := ops.Status.RestartCall.CalledAt; called != nil && time.Since(called.Time) < reissueBackoff(made+1) {
+		return true, held
+	}
+	call, record, err := r.restartCall(ctx, ops, clusterID, nodeID, reading, made+1)
 	if err != nil {
 		return true, err
 	}
-	if _, err := r.once(ctx, ops, call); err != nil {
+	if _, err := r.once(ctx, ops, call, record); err != nil {
 		return true, err
 	}
-	return true, blockedf(ActionDeferred, "the control plane answered the restart of node %s with %q%s",
-		ops.Spec.NodeRef, answer, askedAgain)
+	return true, held
 }
 
 // restartAnswer is the node's latest restart answer when it answers this
-// operation: dated no earlier than the operation's start, less
-// restartAnswerSlack. The start is a bound on the operation's first call, which
-// Requesting makes after it. An answer that cannot be dated answers nothing.
+// operation: recorded after the operation's latest call, by the control plane's
+// own clock (status.restartCall.answerBefore). An operation that recorded no
+// call, or a control plane that records no answers, has none.
+//
+// Another caller's call made after this operation's and answered before it is
+// still read as this operation's. Telling the two apart takes a record of each
+// call on the control plane (sbcli#1937).
 func restartAnswer(ops *simplyblockv1alpha2.StorageNodeOps, reading NodeReading) (string, bool) {
-	if reading.LastRestartRefusal == nil || *reading.LastRestartRefusal == "" ||
+	call := ops.Status.RestartCall
+	if call == nil || reading.LastRestartRefusal == nil || *reading.LastRestartRefusal == "" ||
 		reading.LastRestartRefusalAt == nil {
 		return "", false
 	}
-	at, ok := controlPlaneTime(*reading.LastRestartRefusalAt)
-	if !ok {
-		return "", false
-	}
-	started := ops.CreationTimestamp.Time
-	if ops.Status.StartedAt != nil {
-		started = ops.Status.StartedAt.Time
-	}
-	if started.IsZero() || at.Before(started.Add(-restartAnswerSlack)) {
+	if !answeredAfter(*reading.LastRestartRefusalAt, call.AnswerBefore) {
 		return "", false
 	}
 	return *reading.LastRestartRefusal, true
+}
+
+// answeredAfter reports whether an answer dated at was recorded after the one
+// dated before, both on the control plane's clock. An answer that cannot be
+// dated is no answer, and a time recorded before the call that cannot be read is
+// older than any answer.
+func answeredAfter(at, before string) bool {
+	if at == before {
+		return false
+	}
+	answered, ok := controlPlaneTime(at)
+	if !ok {
+		return false
+	}
+	if before == "" {
+		return true
+	}
+	previous, ok := controlPlaneTime(before)
+	return !ok || answered.After(previous)
 }
 
 // controlPlaneTime parses a time the control plane wrote: ISO 8601, with a "T"
@@ -452,9 +614,11 @@ func inStepFor(machine *statemachine.Machine[step]) time.Duration {
 // false success it replaces released the node's lock while the node was
 // restarting.
 //
-// The control plane's answer is read first (restartAnswered). A restart that
-// stopped before it changed anything leaves an online node online, and without
-// the answer this step waited out its budget on it.
+// A node still online is read against the control plane's answer
+// (restartAnswered). A restart that stopped before it changed anything leaves an
+// online node online, and without the answer this step waited out its budget on
+// it. A node that has left online departs whatever the answer, and Awaiting
+// reads the answer from there.
 func (r *StorageNodeOpsReconciler) awaitDeparture(
 	ctx context.Context, ops *simplyblockv1alpha2.StorageNodeOps,
 ) (bool, error) {
@@ -466,10 +630,13 @@ func (r *StorageNodeOpsReconciler) awaitDeparture(
 	if err != nil {
 		return false, err
 	}
+	if reading.Status != nodeStatusOnline {
+		return true, nil
+	}
 	if handled, err := r.restartAnswered(ctx, ops, clusterID, nodeID, reading); handled {
 		return false, err
 	}
-	return reading.Status != nodeStatusOnline, nil
+	return false, nil
 }
 
 // completionStatus is what each single-step action waits for the node to report.

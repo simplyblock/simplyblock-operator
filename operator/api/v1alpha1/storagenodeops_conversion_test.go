@@ -237,6 +237,44 @@ func TestStorageNodeOpsKeepsTheRemovalRecordThroughV1Alpha1(t *testing.T) {
 	}
 }
 
+// A Restart's record of its latest call is hub-only, and a v1alpha1 write that
+// dropped it would leave the Restart reading another caller's answer as its own.
+func TestStorageNodeOpsKeepsTheRestartCallThroughV1Alpha1(t *testing.T) {
+	called := metav1.NewTime(metav1.Now().Rfc3339Copy().Time)
+	hub := &v1alpha2.StorageNodeOps{
+		ObjectMeta: metav1.ObjectMeta{Name: "restart-1", Namespace: "sb"},
+		Spec: v1alpha2.StorageNodeOpsSpec{
+			NodeRef: "node-1", Action: v1alpha2.StorageNodeOpsActionRestart,
+		},
+		Status: v1alpha2.StorageNodeOpsStatus{
+			Phase: v1alpha2.StorageNodeOpsPhaseRunning,
+			RestartCall: &v1alpha2.RestartCallStatus{
+				AnswerBefore:   "2026-12-22T20:00:05.123456Z",
+				CalledAt:       &called,
+				Reissues:       2,
+				SpdkImage:      "simplyblock/spdk:26.4.0",
+				SpdkProxyImage: "simplyblock/simplyblock:26.4.0",
+			},
+		},
+	}
+
+	var old StorageNodeOps
+	if err := old.ConvertFrom(hub); err != nil {
+		t.Fatalf("ConvertFrom: %v", err)
+	}
+	var back v1alpha2.StorageNodeOps
+	if err := old.ConvertTo(&back); err != nil {
+		t.Fatalf("ConvertTo: %v", err)
+	}
+
+	if diff := cmp.Diff(hub.Status.RestartCall, back.Status.RestartCall); diff != "" {
+		t.Errorf("the restart call record changed through v1alpha1 (-before +after):\n%s", diff)
+	}
+	if len(back.Annotations) != 0 {
+		t.Errorf("the conversion left annotations behind: %v", back.Annotations)
+	}
+}
+
 // A restart's new devices are the hub's: this version's flat newSsdPcie means a
 // migration's, and reading it back as one would turn a Restart into an operation
 // carrying a migrate block. So the restart block is stashed on the way down and

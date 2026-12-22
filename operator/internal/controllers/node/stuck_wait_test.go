@@ -3,8 +3,8 @@
 
 // An operation that is waiting on the control plane, and the ways out of it: an
 // abort at a waiting step, an abort of an operation still in the queue, a delete,
-// the control plane's answer to a restart, and what a restart that left its node
-// offline reports.
+// and what a restart that left its node offline reports. The control plane's
+// answer to a restart is read in restart_answer_test.go.
 //
 // They are one file because they are one incident. A Restart whose restart
 // failed in the control plane sat at Awaiting with the node's lock until its
@@ -83,9 +83,28 @@ func aRestartAdding(name string, at step, devices ...string) *simplyblockv1alpha
 func (c *scriptedControlPlane) answering(answer string, at time.Time) *scriptedControlPlane {
 	reading := c.nodes[opsNodeID]
 	reading.LastRestartRefusal = ptr.To(answer)
-	reading.LastRestartRefusalAt = ptr.To(at.UTC().Format(time.RFC3339Nano))
+	reading.LastRestartRefusalAt = ptr.To(controlPlaneStamp(at))
 	c.nodes[opsNodeID] = reading
 	return c
+}
+
+// controlPlaneStamp is a time as the control plane writes it.
+func controlPlaneStamp(at time.Time) string {
+	return at.UTC().Format(time.RFC3339Nano)
+}
+
+// calledAgo records a restart call made the given time ago, before which the
+// node's latest answer was dated answerBefore (the zero time for none), and
+// after which the restart was asked for again reissues times.
+func calledAgo(
+	ops *simplyblockv1alpha2.StorageNodeOps, ago time.Duration, answerBefore time.Time, reissues int32,
+) *simplyblockv1alpha2.StorageNodeOps {
+	called := metav1.NewTime(time.Now().Add(-ago))
+	ops.Status.RestartCall = &simplyblockv1alpha2.RestartCallStatus{CalledAt: &called, Reissues: reissues}
+	if !answerBefore.IsZero() {
+		ops.Status.RestartCall.AnswerBefore = controlPlaneStamp(answerBefore)
+	}
+	return ops
 }
 
 // Regression: 2026-12-22-restart-cr-wedge: an abort at a step where the
@@ -101,13 +120,17 @@ func TestAnAbortAtAWaitingStepEndsTheOperation(t *testing.T) {
 		// would otherwise keep waiting.
 		reported string
 		call     string
+		// leftRunning is whether the control plane runs the action in the
+		// background after the call. It suspends and resumes a node within
+		// the call (204), so nothing of theirs is left running.
+		leftRunning bool
 	}{
-		{simplyblockv1alpha2.StorageNodeOpsActionRestart, stepDeparting, nodeStatusOnline, "RestartNode"},
-		{simplyblockv1alpha2.StorageNodeOpsActionRestart, stepAwaiting, nodeStatusInRestart, "RestartNode"},
-		{simplyblockv1alpha2.StorageNodeOpsActionRestart, stepAwaiting, nodeStatusOffline, "RestartNode"},
-		{simplyblockv1alpha2.StorageNodeOpsActionShutdown, stepAwaiting, nodeStatusInShutdown, "ShutdownNode"},
-		{simplyblockv1alpha2.StorageNodeOpsActionSuspend, stepAwaiting, nodeStatusOnline, "Suspend"},
-		{simplyblockv1alpha2.StorageNodeOpsActionResume, stepAwaiting, nodeStatusSuspended, "Resume"},
+		{simplyblockv1alpha2.StorageNodeOpsActionRestart, stepDeparting, nodeStatusOnline, "RestartNode", true},
+		{simplyblockv1alpha2.StorageNodeOpsActionRestart, stepAwaiting, nodeStatusInRestart, "RestartNode", true},
+		{simplyblockv1alpha2.StorageNodeOpsActionRestart, stepAwaiting, nodeStatusOffline, "RestartNode", true},
+		{simplyblockv1alpha2.StorageNodeOpsActionShutdown, stepAwaiting, nodeStatusInShutdown, "ShutdownNode", true},
+		{simplyblockv1alpha2.StorageNodeOpsActionSuspend, stepAwaiting, nodeStatusOnline, "Suspend", false},
+		{simplyblockv1alpha2.StorageNodeOpsActionResume, stepAwaiting, nodeStatusSuspended, "Resume", false},
 	}
 	for _, c := range cases {
 		t.Run(string(c.action)+"/"+string(c.at)+"/"+c.reported, func(t *testing.T) {
@@ -133,8 +156,8 @@ func TestAnAbortAtAWaitingStepEndsTheOperation(t *testing.T) {
 			if among(raised, AbortRefused) {
 				t.Error("the abort was refused at a step that only waits")
 			}
-			if !among(raised, ActionLeftRunning) {
-				t.Error("nothing warns that the control plane may still carry the action out")
+			if got := among(raised, ActionLeftRunning); got != c.leftRunning {
+				t.Errorf("warned that the action may still be carried out: %t, want %t", got, c.leftRunning)
 			}
 			if asked := api.asked(c.call); asked != 0 {
 				t.Errorf("%s was issued %d time(s) by an operation being called off", c.call, asked)
@@ -366,10 +389,14 @@ func TestARestartThatLeftTheNodeOfflineSaysSo(t *testing.T) {
 	for _, c := range []struct {
 		name    string
 		answers bool
-		want    string
+		// recorded is whether the operation's call recorded the answer time
+		// before it, which an operation started before it did does not have.
+		recorded bool
+		want     string
 	}{
-		{"a control plane that records no answers", false, "the restart failed or has not run"},
-		{"a control plane that answered nothing", true, "recorded no answer"},
+		{"a control plane that records no answers", false, true, "the restart failed or has not run"},
+		{"a control plane that answered nothing since the call", true, true, "recorded no answer"},
+		{"a call that recorded no answer time", true, false, "the restart failed or has not run"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			api := aControlPlane().reporting(nodeStatusOffline)
@@ -380,6 +407,9 @@ func TestARestartThatLeftTheNodeOfflineSaysSo(t *testing.T) {
 			}
 			ops := enteredAgo("a-restart", simplyblockv1alpha2.StorageNodeOpsActionRestart,
 				stepAwaiting, 4*time.Minute)
+			if c.recorded {
+				calledAgo(ops, 5*time.Minute, time.Time{}, 0)
+			}
 			r, apiClient := anOpsWorld(t, api, ops)
 			lockedBy(t, apiClient, "a-restart")
 
@@ -452,131 +482,6 @@ func TestARestartThatNeverCameBackFailsWithWhatItRead(t *testing.T) {
 	}
 	if holder := lockHolder(t, apiClient); holder != "" {
 		t.Errorf("the node is still held by %q after the operation failed", holder)
-	}
-}
-
-// Regression: 2026-12-22-restart-cr-wedge (review): the control plane records
-// why it refused a restart for good (sbcli#1924), and nothing retries that
-// restart. The operation waited half an hour on a node nothing was bringing
-// back. It fails at once with the reason, at either wait.
-func TestARestartTheControlPlaneRefusedFailsWithTheReason(t *testing.T) {
-	const refusal = "Node node-1111 cannot reserve its huge pages: 2 GiB short"
-	for _, c := range []struct {
-		at       step
-		reported string
-	}{
-		{stepDeparting, nodeStatusOnline},
-		{stepAwaiting, nodeStatusOffline},
-	} {
-		t.Run(string(c.at), func(t *testing.T) {
-			api := aControlPlane().reporting(c.reported).answering(refusal, time.Now().Add(-time.Minute))
-			ops := enteredAgo("a-restart", simplyblockv1alpha2.StorageNodeOpsActionRestart, c.at, 4*time.Minute)
-			ops.Spec.Force = ptr.To(c.reported == nodeStatusOnline)
-			r, apiClient := anOpsWorld(t, api, ops)
-			lockedBy(t, apiClient, "a-restart")
-
-			pass(t, r, "a-restart")
-
-			got := operationRead(t, apiClient, "a-restart")
-			if got.Status.Phase != simplyblockv1alpha2.StorageNodeOpsPhaseFailed {
-				t.Fatalf("phase = %q (%s), want Failed on the control plane's refusal",
-					got.Status.Phase, got.Status.Message)
-			}
-			if !strings.Contains(got.Status.Message, refusal) {
-				t.Errorf("message = %q, want the control plane's reason in it", got.Status.Message)
-			}
-			if asked := api.asked("RestartNode"); asked != 0 {
-				t.Errorf("RestartNode was issued %d time(s) into a refusal", asked)
-			}
-			if holder := lockHolder(t, apiClient); holder != "" {
-				t.Errorf("the node is still held by %q", holder)
-			}
-		})
-	}
-}
-
-// Regression: 2026-12-22-restart-cr-wedge (review): a restart the control plane
-// answered "not now" is carried on by nothing, and its answer says to call
-// again. The operation asks for the restart again, once per claim lease, and
-// holds with the answer.
-func TestARestartAnsweredNotNowIsAskedForAgain(t *testing.T) {
-	const notNow = "not now: Cluster cluster-1111 is in activation"
-	api := aControlPlane().reporting(nodeStatusOffline).answering(notNow, time.Now().Add(-time.Minute))
-	ops := enteredAgo("a-restart", simplyblockv1alpha2.StorageNodeOpsActionRestart, stepAwaiting, 4*time.Minute)
-	r, apiClient := anOpsWorld(t, api, ops)
-	lockedBy(t, apiClient, "a-restart")
-
-	pass(t, r, "a-restart")
-
-	if asked := api.asked("RestartNode"); asked != 1 {
-		t.Fatalf("RestartNode was issued %d time(s), want the restart asked for again once", asked)
-	}
-	got := operationRead(t, apiClient, "a-restart")
-	if got.Status.Phase != simplyblockv1alpha2.StorageNodeOpsPhaseRunning {
-		t.Errorf("phase = %q (%s), want the operation holding", got.Status.Phase, got.Status.Message)
-	}
-	if !strings.Contains(got.Status.Message, notNow) {
-		t.Errorf("message = %q, want the control plane's answer in it", got.Status.Message)
-	}
-	if !announcedReason(r, ActionDeferred) {
-		t.Error("nothing says the restart was deferred")
-	}
-
-	pass(t, r, "a-restart")
-	if asked := api.asked("RestartNode"); asked != 1 {
-		t.Errorf("RestartNode was issued %d time(s) within one claim lease, want once", asked)
-	}
-}
-
-// Guards, which pass with or without the answer being read: an answer from
-// before the operation started answers somebody else's restart, and a "not now"
-// while a restart of the node is under way is not asked again into it.
-func TestARestartAnswerThatIsNotThisOperationsIsLeftAlone(t *testing.T) {
-	for _, c := range []struct {
-		name     string
-		reported string
-		answer   string
-		at       time.Duration
-	}{
-		{"an earlier refusal", nodeStatusOffline, "the host cannot run the node", -time.Hour},
-		{"an earlier not now", nodeStatusOffline, "not now: a peer restarts", -time.Hour},
-		{"not now while restarting", nodeStatusInRestart, "not now: a peer restarts", -time.Minute},
-	} {
-		t.Run(c.name, func(t *testing.T) {
-			api := aControlPlane().reporting(c.reported).answering(c.answer, time.Now().Add(c.at))
-			ops := enteredAgo("a-restart", simplyblockv1alpha2.StorageNodeOpsActionRestart, stepAwaiting, 4*time.Minute)
-			r, apiClient := anOpsWorld(t, api, ops)
-			lockedBy(t, apiClient, "a-restart")
-
-			pass(t, r, "a-restart")
-
-			got := operationRead(t, apiClient, "a-restart")
-			if got.Status.Phase != simplyblockv1alpha2.StorageNodeOpsPhaseRunning {
-				t.Errorf("phase = %q (%s), want the operation still waiting", got.Status.Phase, got.Status.Message)
-			}
-			if asked := api.asked("RestartNode"); asked != 0 {
-				t.Errorf("RestartNode was issued %d time(s) on an answer that is not this operation's", asked)
-			}
-		})
-	}
-}
-
-// The control plane writes its times as ISO 8601, with a "T" or a space, and
-// with or without a zone. Each is read, and an unreadable one answers nothing.
-func TestControlPlaneTimesAreRead(t *testing.T) {
-	want := time.Date(2026, 12, 22, 20, 0, 5, 123456000, time.UTC)
-	for _, value := range []string{
-		"2026-12-22T20:00:05.123456Z",
-		"2026-12-22T20:00:05.123456+00:00",
-		"2026-12-22 20:00:05.123456+00:00",
-		"2026-12-22T20:00:05.123456",
-	} {
-		if got, ok := controlPlaneTime(value); !ok || !got.Equal(want) {
-			t.Errorf("controlPlaneTime(%q) = %v, %v, want %v", value, got, ok, want)
-		}
-	}
-	if _, ok := controlPlaneTime("yesterday"); ok {
-		t.Error("an unreadable time was read")
 	}
 }
 
