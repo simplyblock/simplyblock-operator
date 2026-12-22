@@ -504,7 +504,15 @@ A takeover is a property of a storage cluster's MDS, and no kind exists for that
 
 ### Prometheus Metrics
 
-The standby adds no metrics.
+The operator serves these on its own `/metrics`.
+
+| Metric                                           | Labels             | Description                                                                              |
+|--------------------------------------------------|--------------------|------------------------------------------------------------------------------------------|
+| `simplyblock_pnfs_mds_takeovers_total`           | `cluster`, `cause` | Completed takeovers, by the cause `MDSPromoted` names                                    |
+| `simplyblock_pnfs_mds_takeover_duration_seconds` | `cluster`, `cause` | Histogram of the time from the decision to take over to every export being served        |
+| `simplyblock_pnfs_mds_fence_failures_total`      | `cluster`          | Promotions that failed or were refused, a collision that raises the epoch not among them |
+
+A takeover that an operator restart interrupted is not counted.
 
 ---
 
