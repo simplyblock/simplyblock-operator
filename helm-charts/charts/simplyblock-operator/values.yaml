@@ -1466,6 +1466,12 @@ controlCenter:
     # -- Lets the console label StorageClasses, nodes, PersistentVolumeClaims, and workloads of the hub
     # for disaster recovery. This grants `patch` on those kinds.
     hubLabelling: false
+    # Let "Connect a cluster" mint the join token itself. A token registers a
+    # cluster with the DR stack, which approves bootstrap joins on its own.
+    # Without the grant, the page shows the dr-bootstrap token command instead.
+    # -- Lets the console create join tokens for clusters joining the DR stack. This grants `create` on
+    # the `serviceaccounts/token` of OCM's `agent-registration-bootstrap` ServiceAccount.
+    clusterJoining: false
 
   service:
     # -- Service type of the console.

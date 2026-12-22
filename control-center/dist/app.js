@@ -552,6 +552,11 @@ const RESOURCES = {
     core: "v1",
     namespaced: true
   },
+  ServiceAccount: {
+    plural: "serviceaccounts",
+    core: "v1",
+    namespaced: true
+  },
   Ingress: {
     plural: "ingresses",
     core: "networking.k8s.io/v1",
@@ -6121,6 +6126,27 @@ const drhub = {
   drPolicies: () => k8s.list("DRPolicy").catch(() => []),
   drClusters: () => k8s.list("DRCluster").catch(() => []),
   managedClusters: () => k8s.list("ManagedCluster").catch(() => []),
+  // A token a cluster joins the stack with: a TokenRequest for OCM's bootstrap
+  // ServiceAccount, as dr-bootstrap token makes it.
+  joinToken: seconds => k8s.create("ServiceAccount", {
+    apiVersion: "authentication.k8s.io/v1",
+    kind: "TokenRequest",
+    spec: {
+      expirationSeconds: seconds
+    }
+  }, {
+    namespace: "open-cluster-management",
+    name: "agent-registration-bootstrap",
+    subresource: "token"
+  }).then(r => ((r || {}).status || {}).token || ""),
+  // The stack's API server CA, base64 as a kubeconfig carries it; "" when it
+  // cannot be read.
+  stackCA: () => k8s.get("ConfigMap", "kube-root-ca.crt", {
+    namespace: "open-cluster-management"
+  }).then(cm => {
+    const pem = ((cm || {}).data || {})["ca.crt"] || "";
+    return pem ? btoa(pem) : "";
+  }).catch(() => ""),
   events: (ns, name) => k8s.list("Event", {
     namespace: ns,
     fieldSelector: `involvedObject.name=${name}`
@@ -37157,6 +37183,187 @@ function QuickProtectPage({
   });
 }
 
+// ---- connecting a cluster -------------------------------------------------
+// A cluster joins the active DR stack with the dr-simplyblock-spoke chart:
+// the page mints the join token, reads the stack's CA, shows the command to
+// run against the joining cluster, and follows it until its storage is placed.
+const JOIN_SERVER_KEY = "sb.dr.joinServer";
+const JOIN_VALIDITY = [{
+  v: "3600",
+  l: "1 hour"
+}, {
+  v: "86400",
+  l: "24 hours"
+}];
+const connectClusterDialog = () => ({
+  title: "Connect a cluster",
+  confirm: "Create join command",
+  wide: true,
+  desc: "Joins a site or guest cluster to this DR stack. The stack then installs dr-agent and the site stack on it.",
+  prepare: () => drhub.discovery().then(disc => ({
+    disc
+  })),
+  fields: (v, prep) => {
+    const taken = ((prep || {}).disc ? prep.disc.clusters : []).filter(c => c.managed).map(c => c.name);
+    return [{
+      k: "sCluster",
+      type: "section",
+      label: "Cluster",
+      summary: v.name || "choose a name",
+      open: true
+    }, {
+      k: "name",
+      label: "Cluster name",
+      type: "text",
+      required: true,
+      validate: x => x ? joinNameError(x, taken) : null,
+      desc: "The name it registers under and every plan names it by. It cannot be changed later."
+    }, {
+      k: "apiserver",
+      label: "DR stack address",
+      type: "text",
+      required: true,
+      def: (() => {
+        try {
+          return localStorage.getItem(JOIN_SERVER_KEY) || "";
+        } catch (e) {
+          return "";
+        }
+      })(),
+      validate: x => x ? joinServerError(x) : null,
+      desc: "This stack's API server URL, as the joining cluster reaches it."
+    }, {
+      k: "validity",
+      label: "Token valid for",
+      type: "select",
+      required: true,
+      def: "86400",
+      options: JOIN_VALIDITY
+    }];
+  },
+  run: async v => {
+    try {
+      localStorage.setItem(JOIN_SERVER_KEY, v.apiserver);
+    } catch (e) {/* private mode: not remembered */}
+    const [token, caData] = await Promise.all([drhub.joinToken(Number(v.validity)).catch(e => {
+      if (e && e.status === 403) return "";
+      throw e;
+    }), drhub.stackCA()]);
+    return {
+      cluster: v.name,
+      apiserver: v.apiserver,
+      token,
+      caData
+    };
+  }
+});
+function ConnectClusterPage({
+  nav
+}) {
+  const spec = Object.assign(connectClusterDialog(), {
+    result: (s, close) => /*#__PURE__*/React.createElement(JoinProgress, _extends({}, s, {
+      onClose: close
+    }))
+  });
+  return /*#__PURE__*/React.createElement(Dialog, {
+    key: "connect",
+    page: true,
+    spec: spec,
+    obj: {
+      kind: "cluster",
+      id: "new"
+    },
+    onClose: () => nav.dr()
+  });
+}
+function JoinProgress({
+  cluster,
+  apiserver,
+  token,
+  caData,
+  onClose
+}) {
+  const disc = useResource("drhub.discovery.join", () => drhub.discovery(), 5000);
+  const p = disc.data ? joinProgress(disc.data, cluster) : {
+    registered: false,
+    reporting: false,
+    storage: "",
+    done: false
+  };
+  const mint = `TOKEN=$(kubectl -n dr-simplyblock exec deploy/dr-hub -- dr-bootstrap token --cluster ${cluster})`;
+  const cmd = joinCommand({
+    cluster,
+    apiserver,
+    token: token || "$TOKEN",
+    caData
+  });
+  const step = (ok, label) => /*#__PURE__*/React.createElement("div", {
+    style: {
+      display: "flex",
+      gap: 8,
+      alignItems: "center",
+      margin: "4px 0"
+    }
+  }, /*#__PURE__*/React.createElement(Icon, {
+    n: ok ? "check" : "clock",
+    s: 13,
+    c: ok ? "var(--ok)" : "var(--dim)"
+  }), /*#__PURE__*/React.createElement("span", {
+    style: {
+      color: ok ? null : "var(--dim)"
+    }
+  }, label));
+  return /*#__PURE__*/React.createElement("div", null, /*#__PURE__*/React.createElement("div", {
+    className: "sech"
+  }, /*#__PURE__*/React.createElement("h2", null, "Run against ", cluster), /*#__PURE__*/React.createElement("span", {
+    className: "ln"
+  })), !token && /*#__PURE__*/React.createElement("p", {
+    className: "mdesc"
+  }, "The console may not create join tokens; create one on this stack first:"), !token && /*#__PURE__*/React.createElement("div", {
+    className: "card"
+  }, /*#__PURE__*/React.createElement("div", {
+    className: "bd"
+  }, /*#__PURE__*/React.createElement("pre", {
+    className: "code",
+    style: {
+      margin: 0,
+      whiteSpace: "pre-wrap"
+    }
+  }, mint), /*#__PURE__*/React.createElement(CopyBtn, {
+    get: () => mint
+  }))), /*#__PURE__*/React.createElement("div", {
+    className: "card"
+  }, /*#__PURE__*/React.createElement("div", {
+    className: "bd"
+  }, /*#__PURE__*/React.createElement("pre", {
+    className: "code",
+    style: {
+      margin: 0,
+      whiteSpace: "pre-wrap",
+      wordBreak: "break-all"
+    }
+  }, cmd), /*#__PURE__*/React.createElement(CopyBtn, {
+    get: () => cmd
+  }))), token && /*#__PURE__*/React.createElement("p", {
+    className: "mdesc"
+  }, "The token is valid for the time chosen. Keep the command private until it has run."), /*#__PURE__*/React.createElement("div", {
+    className: "sech"
+  }, /*#__PURE__*/React.createElement("h2", null, "Progress"), /*#__PURE__*/React.createElement("span", {
+    className: "ln"
+  })), /*#__PURE__*/React.createElement("div", {
+    className: "card"
+  }, /*#__PURE__*/React.createElement("div", {
+    className: "bd"
+  }, step(p.registered, p.registered ? `${cluster} is registered` : `Waiting for ${cluster} to register`), step(p.reporting, p.reporting ? "dr-agent reports" : "Waiting for dr-agent"), step(!!p.storage, p.storage ? p.storage === cluster ? "Storage runs in the cluster" : `Storage on ${p.storage}` : "Waiting for its storage to be placed"))), /*#__PURE__*/React.createElement("div", {
+    style: {
+      marginTop: 12
+    }
+  }, /*#__PURE__*/React.createElement("button", {
+    className: "btn",
+    onClick: onClose
+  }, p.done ? "Done" : "Close")));
+}
+
 // What Quick protect created, read back until the application can move: the
 // plan Ready, its paths Valid, the site mapping resolved, the application
 // bound and protected, a first replication, a Ready path.
@@ -41102,7 +41309,13 @@ function DrHubHome({
     s: 12
   }), "New plan"), acc.why("create", "drhub", {
     kind: "pplan"
-  })))), err && /*#__PURE__*/React.createElement("div", {
+  })), /*#__PURE__*/React.createElement("button", {
+    className: "btn",
+    onClick: () => nav.connectCluster()
+  }, /*#__PURE__*/React.createElement(Icon, {
+    n: "cluster",
+    s: 12
+  }), "Connect a cluster"))), err && /*#__PURE__*/React.createElement("div", {
     className: "banner"
   }, /*#__PURE__*/React.createElement(Icon, {
     n: "alert",
@@ -41378,6 +41591,8 @@ Object.assign(window, {
 });
 Object.assign(window, {
   QuickProtectPage,
+  ConnectClusterPage,
+  connectClusterDialog,
   qpPlan,
   qpStorage,
   qpRunsVMs,
@@ -44170,6 +44385,10 @@ const LAYER_META = {
     label: "Quick protect",
     icon: "shield"
   },
+  connectcluster: {
+    label: "Connect a cluster",
+    icon: "cluster"
+  },
   // DR hub (dr.simplyblock.io) — the detail layer name is the view-model kind
   plans: {
     label: "Protection plans",
@@ -46458,6 +46677,11 @@ function App() {
     }, {
       t: "quickprotect"
     }]),
+    connectCluster: () => go([{
+      t: "dr"
+    }, {
+      t: "connectcluster"
+    }]),
     cp: () => go([{
       t: "cp"
     }]),
@@ -46804,6 +47028,9 @@ function App() {
     key: viewKey,
     nav: nav
   }) : cur.t === "quickprotect" ? /*#__PURE__*/React.createElement(QuickProtectPage, {
+    key: viewKey,
+    nav: nav
+  }) : cur.t === "connectcluster" ? /*#__PURE__*/React.createElement(ConnectClusterPage, {
     key: viewKey,
     nav: nav
   }) : cur.t === "cp" ? /*#__PURE__*/React.createElement(ControlPlaneView, {

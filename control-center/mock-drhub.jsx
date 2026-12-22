@@ -749,7 +749,11 @@
     SelfSubjectRulesReview: body => ({obj: Object.assign({}, body, {status: {incomplete: false, resourceRules: viewer() === "admin"
       ? [{apiGroups: ["dr.simplyblock.io", "sitemap.simplyblock.io", "ramendr.openshift.io", "storage.simplyblock.io", "simplyblock.io"], resources: ["*"], verbs: ["*"]}, {apiGroups: [""], resources: ["*"], verbs: ["get", "list", "watch"]}]
       : [{apiGroups: ["dr.simplyblock.io", "sitemap.simplyblock.io", "ramendr.openshift.io", "storage.simplyblock.io", "simplyblock.io"], resources: ["*"], verbs: ["get", "list", "watch"]}], nonResourceRules: []}})}),
-    SelfSubjectReview: body => ({obj: Object.assign({}, body, {status: {userInfo: viewer() === "admin" ? {username: "system:serviceaccount:simplyblock-dr:dr-console", groups: ["system:serviceaccounts"]} : {username: "reader@example.com", groups: ["dr-viewers"]}}})})
+    SelfSubjectReview: body => ({obj: Object.assign({}, body, {status: {userInfo: viewer() === "admin" ? {username: "system:serviceaccount:simplyblock-dr:dr-console", groups: ["system:serviceaccounts"]} : {username: "reader@example.com", groups: ["dr-viewers"]}}})}),
+    // the join token of Connect a cluster (serviceaccounts/token): a reader may not mint one
+    ServiceAccount: body => body.kind !== "TokenRequest" ? {err: "only a TokenRequest is created here", reason: "Invalid"}
+      : viewer() !== "admin" ? {err: "serviceaccounts \"agent-registration-bootstrap\" is forbidden: cannot create resource \"serviceaccounts/token\"", reason: "Forbidden"}
+      : {obj: Object.assign({}, body, {status: {token: "eyJhbGciOiJSUzI1NiJ9.mock-join-token", expirationTimestamp: new Date(Date.now() + (body.spec.expirationSeconds || 3600) * 1000).toISOString()}})}
   });
   window.CRD_PATCH = Object.assign(window.CRD_PATCH || {}, Object.fromEntries(KINDS.map(k => [k, patch(k)])));
   window.CRD_DELETE = Object.assign(window.CRD_DELETE || {}, Object.fromEntries(KINDS.map(k => [k, remove(k)])));

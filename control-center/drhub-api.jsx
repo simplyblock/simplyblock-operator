@@ -442,6 +442,14 @@ const drhub = {
   drPolicies: () => k8s.list("DRPolicy").catch(() => []),
   drClusters: () => k8s.list("DRCluster").catch(() => []),
   managedClusters: () => k8s.list("ManagedCluster").catch(() => []),
+  // A token a cluster joins the stack with: a TokenRequest for OCM's bootstrap
+  // ServiceAccount, as dr-bootstrap token makes it.
+  joinToken: seconds => k8s.create("ServiceAccount", {apiVersion: "authentication.k8s.io/v1", kind: "TokenRequest", spec: {expirationSeconds: seconds}},
+    {namespace: "open-cluster-management", name: "agent-registration-bootstrap", subresource: "token"}).then(r => ((r || {}).status || {}).token || ""),
+  // The stack's API server CA, base64 as a kubeconfig carries it; "" when it
+  // cannot be read.
+  stackCA: () => k8s.get("ConfigMap", "kube-root-ca.crt", {namespace: "open-cluster-management"})
+    .then(cm => { const pem = ((cm || {}).data || {})["ca.crt"] || ""; return pem ? btoa(pem) : ""; }).catch(() => ""),
   events: (ns, name) => k8s.list("Event", {namespace: ns, fieldSelector: `involvedObject.name=${name}`}).catch(() => []),
 
   // scoped reads used by the layers

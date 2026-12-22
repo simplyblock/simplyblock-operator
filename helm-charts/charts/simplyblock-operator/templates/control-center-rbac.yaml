@@ -226,6 +226,19 @@ rules:
   - apiGroups: [""]
     resources: ["secrets"]
     verbs: ["get", "list"]
+  {{- if .Values.controlCenter.rbac.clusterJoining }}
+  # Connect a cluster: a join token for OCM's bootstrap ServiceAccount, and
+  # the API server CA the joining cluster trusts. Both are named, so the grant
+  # reaches no other ServiceAccount or ConfigMap.
+  - apiGroups: [""]
+    resources: ["serviceaccounts/token"]
+    resourceNames: ["agent-registration-bootstrap"]
+    verbs: ["create"]
+  - apiGroups: [""]
+    resources: ["configmaps"]
+    resourceNames: ["kube-root-ca.crt"]
+    verbs: ["get"]
+  {{- end }}
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRoleBinding

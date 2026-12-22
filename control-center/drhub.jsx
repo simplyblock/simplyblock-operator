@@ -1292,6 +1292,62 @@ function QuickProtectPage({nav}) {
   return <Dialog key="setup" page spec={spec} obj={{kind: "pplan", id: "new"}} onClose={() => nav.dr()} />;
 }
 
+// ---- connecting a cluster -------------------------------------------------
+// A cluster joins the active DR stack with the dr-simplyblock-spoke chart:
+// the page mints the join token, reads the stack's CA, shows the command to
+// run against the joining cluster, and follows it until its storage is placed.
+const JOIN_SERVER_KEY = "sb.dr.joinServer";
+const JOIN_VALIDITY = [{v: "3600", l: "1 hour"}, {v: "86400", l: "24 hours"}];
+const connectClusterDialog = () => ({
+  title: "Connect a cluster", confirm: "Create join command", wide: true,
+  desc: "Joins a site or guest cluster to this DR stack. The stack then installs dr-agent and the site stack on it.",
+  prepare: () => drhub.discovery().then(disc => ({disc})),
+  fields: (v, prep) => {
+    const taken = ((prep || {}).disc ? prep.disc.clusters : []).filter(c => c.managed).map(c => c.name);
+    return [
+      {k: "sCluster", type: "section", label: "Cluster", summary: v.name || "choose a name", open: true},
+      {k: "name", label: "Cluster name", type: "text", required: true, validate: x => x ? joinNameError(x, taken) : null,
+        desc: "The name it registers under and every plan names it by. It cannot be changed later."},
+      {k: "apiserver", label: "DR stack address", type: "text", required: true, def: (() => { try { return localStorage.getItem(JOIN_SERVER_KEY) || ""; } catch (e) { return ""; } })(),
+        validate: x => x ? joinServerError(x) : null, desc: "This stack's API server URL, as the joining cluster reaches it."},
+      {k: "validity", label: "Token valid for", type: "select", required: true, def: "86400", options: JOIN_VALIDITY}
+    ];
+  },
+  run: async v => {
+    try { localStorage.setItem(JOIN_SERVER_KEY, v.apiserver); } catch (e) { /* private mode: not remembered */ }
+    const [token, caData] = await Promise.all([drhub.joinToken(Number(v.validity)).catch(e => { if (e && e.status === 403) return ""; throw e; }), drhub.stackCA()]);
+    return {cluster: v.name, apiserver: v.apiserver, token, caData};
+  }
+});
+function ConnectClusterPage({nav}) {
+  const spec = Object.assign(connectClusterDialog(), {result: (s, close) => <JoinProgress {...s} onClose={close} />});
+  return <Dialog key="connect" page spec={spec} obj={{kind: "cluster", id: "new"}} onClose={() => nav.dr()} />;
+}
+function JoinProgress({cluster, apiserver, token, caData, onClose}) {
+  const disc = useResource("drhub.discovery.join", () => drhub.discovery(), 5000);
+  const p = disc.data ? joinProgress(disc.data, cluster) : {registered: false, reporting: false, storage: "", done: false};
+  const mint = `TOKEN=$(kubectl -n dr-simplyblock exec deploy/dr-hub -- dr-bootstrap token --cluster ${cluster})`;
+  const cmd = joinCommand({cluster, apiserver, token: token || "$TOKEN", caData});
+  const step = (ok, label) => <div style={{display: "flex", gap: 8, alignItems: "center", margin: "4px 0"}}>
+    <Icon n={ok ? "check" : "clock"} s={13} c={ok ? "var(--ok)" : "var(--dim)"} /><span style={{color: ok ? null : "var(--dim)"}}>{label}</span></div>;
+  return (
+    <div>
+      <div className="sech"><h2>Run against {cluster}</h2><span className="ln"></span></div>
+      {!token && <p className="mdesc">The console may not create join tokens; create one on this stack first:</p>}
+      {!token && <div className="card"><div className="bd"><pre className="code" style={{margin: 0, whiteSpace: "pre-wrap"}}>{mint}</pre><CopyBtn get={() => mint} /></div></div>}
+      <div className="card"><div className="bd"><pre className="code" style={{margin: 0, whiteSpace: "pre-wrap", wordBreak: "break-all"}}>{cmd}</pre><CopyBtn get={() => cmd} /></div></div>
+      {token && <p className="mdesc">The token is valid for the time chosen. Keep the command private until it has run.</p>}
+      <div className="sech"><h2>Progress</h2><span className="ln"></span></div>
+      <div className="card"><div className="bd">
+        {step(p.registered, p.registered ? `${cluster} is registered` : `Waiting for ${cluster} to register`)}
+        {step(p.reporting, p.reporting ? "dr-agent reports" : "Waiting for dr-agent")}
+        {step(!!p.storage, p.storage ? (p.storage === cluster ? "Storage runs in the cluster" : `Storage on ${p.storage}`) : "Waiting for its storage to be placed")}
+      </div></div>
+      <div style={{marginTop: 12}}><button className="btn" onClick={onClose}>{p.done ? "Done" : "Close"}</button></div>
+    </div>
+  );
+}
+
 // What Quick protect created, read back until the application can move: the
 // plan Ready, its paths Valid, the site mapping resolved, the application
 // bound and protected, a first replication, a Ready path.
@@ -2636,6 +2692,7 @@ function DrHubHome({nav}) {
           {gate(mayPath, <button className="btn" onClick={() => window.__ui.dialog(newPathDialog(ps), {kind: "drpath", id: "new"})}><Icon n="swap" s={12} />Declare path</button>, acc.why("create", "drhub", {kind: "drpath"}))}
           {gate(mayPath, <button className="btn proposepaths" onClick={() => window.__ui.dialog(proposePathsDialog(ps), {kind: "drpath", id: "new"})}><Icon n="swap" s={12} />Propose paths</button>, acc.why("create", "drhub", {kind: "drpath"}))}
           {gate(mayPlan, <button className="btn" onClick={() => window.__ui.dialog(newPlanDialog(), {kind: "pplan", id: "new"})}><Icon n="plus" s={12} />New plan</button>, acc.why("create", "drhub", {kind: "pplan"}))}
+          <button className="btn" onClick={() => nav.connectCluster()}><Icon n="cluster" s={12} />Connect a cluster</button>
         </div></div>
       {err && <div className="banner"><Icon n="alert" s={15} /><span><b>Cannot read the DR hub.</b> {err.message}{err.status === 404 ? " — the dr.simplyblock.io CRDs are not installed on this cluster." : err.status === 403 ? " — the console's identity lacks list on dr.simplyblock.io; bind dr-viewer or a wider role." : ""}</span></div>}
       {c && c.counts.agents > 0 && c.counts.agentsAvailable < c.counts.agents && <div className="banner"><Icon n="alert" s={15} /><span><b>{c.counts.agents - c.counts.agentsAvailable} site{c.counts.agents - c.counts.agentsAvailable === 1 ? "" : "s"} without dr-agent.</b> {c.agents.filter(a => !a.available).map(a => a.cluster).join(", ")} — hooks, probes, tests and zone moves cannot run there.</span></div>}
@@ -2704,7 +2761,7 @@ function DrHubHome({nav}) {
 
 // shared with discover.jsx (AI-assisted discovery)
 Object.assign(window, {DrTable: Table, DrMono: Mono, DrCheckTable: CheckTable, DrConditions: Conditions, VerdictBadge});
-Object.assign(window, {QuickProtectPage, qpPlan, qpStorage, qpRunsVMs, qpPathActions, DrHubHome, DRConfigView, PPlanTile, DRPathTile, PAppTile, RPlanTile, RActionTile, TBubbleTile, TSchedTile, RestoreTile, SiteProfileTile, DHCPServerTile, SiteDeployTile, SiteDeployDetail, deploySiteDialog,
+Object.assign(window, {QuickProtectPage, ConnectClusterPage, connectClusterDialog, qpPlan, qpStorage, qpRunsVMs, qpPathActions, DrHubHome, DRConfigView, PPlanTile, DRPathTile, PAppTile, RPlanTile, RActionTile, TBubbleTile, TSchedTile, RestoreTile, SiteProfileTile, DHCPServerTile, SiteDeployTile, SiteDeployDetail, deploySiteDialog,
   PPlanDetail, DRPathDetail, PAppDetail, RPlanDetail, RActionDetail, TBubbleDetail, TSchedDetail, RestoreDetail, SiteProfileDetail, DHCPServerDetail, MappingPanel,
   runActionDialog, runTestDialog, restoreDialog, newPPlanDialog: newPlanDialog, newPathDialog, proposePathsDialog, protectAppDialogDR, quickSetupDialog, quickAppDialog, ProtectProgress, newRPlanDialog, editRPlanDialog, editTiersDialog, editPlanS3Dialog, newScheduleDialog, newDHCPServerDialog, ACTION_KIND_META, KIND_LABEL_DR,
   editPlanS3Dialog, editTiersDialog, editBindingsDialog, sitesSpec, sitesError, overrideError, missingServers});

@@ -5842,6 +5842,11 @@ const RESOURCES = {
     core: "v1",
     namespaced: true
   },
+  ServiceAccount: {
+    plural: "serviceaccounts",
+    core: "v1",
+    namespaced: true
+  },
   Ingress: {
     plural: "ingresses",
     core: "networking.k8s.io/v1",
@@ -14158,7 +14163,22 @@ window.SB_DR = {
           }
         }
       })
-    })
+    }),
+    // the join token of Connect a cluster (serviceaccounts/token): a reader may not mint one
+    ServiceAccount: body => body.kind !== "TokenRequest" ? {
+      err: "only a TokenRequest is created here",
+      reason: "Invalid"
+    } : viewer() !== "admin" ? {
+      err: "serviceaccounts \"agent-registration-bootstrap\" is forbidden: cannot create resource \"serviceaccounts/token\"",
+      reason: "Forbidden"
+    } : {
+      obj: Object.assign({}, body, {
+        status: {
+          token: "eyJhbGciOiJSUzI1NiJ9.mock-join-token",
+          expirationTimestamp: new Date(Date.now() + (body.spec.expirationSeconds || 3600) * 1000).toISOString()
+        }
+      })
+    }
   });
   window.CRD_PATCH = Object.assign(window.CRD_PATCH || {}, Object.fromEntries(KINDS.map(k => [k, patch(k)])));
   window.CRD_DELETE = Object.assign(window.CRD_DELETE || {}, Object.fromEntries(KINDS.map(k => [k, remove(k)])));
