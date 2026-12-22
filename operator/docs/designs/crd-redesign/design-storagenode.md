@@ -371,7 +371,8 @@ already and those nodes need nothing.
 its list and of the deprecated `pcieAllowList`, every device of the worker when
 it lists neither, and nothing when its list is empty on an array-journal cluster
 (every device elsewhere, see above). A StorageNode create, a
-Migrate onto a worker and a Restart adding devices are refused when a node of
+Migrate onto a worker (for the devices it hands the worker, §9), and a Restart
+adding devices are refused when a node of
 another cluster on the worker claims one of the devices, and the StorageNodeOps
 controller asks again right before it commits them (before the restart, before
 the list, and in Migrate's Preparing step), because a node created on the
@@ -2192,20 +2193,29 @@ in two kinds. A `/dev/disk/by-path` link names a slot, and a kernel path a
 position in the enumeration order. A target of the same build has both, so those
 names are carried as they are, as a PCI address is on an NVMe cluster. Every other
 `/dev/disk` link (`by-id`, `by-partuuid`, `by-uuid`) is built from something the
-disk carries, its WWN, its serial, or the identifier in its partition table, and
-answers only on the host the disk is attached to. Carried onto the target, such a
-name selects nothing: the configure in the target's init container refuses a
-selection naming an absent device, the agent pod never becomes `Ready`, and the
-migration waits at `Preparing` until its deadline. So such a disk is carried only
-when `newSsdPcie` names it again, which is how a migration says the disk moved
-with the node, and the devices `newSsdPcie` names take the place of the rest, in
-the target's per-node configuration and, after the promote, in the node's list. A
-migration of a node listing such a disk that names no device in `newSsdPcie` is
-refused, by the StorageNodeOps webhook on create and again at the top of
-`Preparing`, before the target is written or labeled. The refusal names the disks
-and the worker they are on. The operator does not look the target's disks up
-itself: a node-probe report of the target, where one exists, was taken at
-discovery and says nothing certain about the disks the worker has now.
+disk carries, its WWN, its serial, or the identifier in its partition table. It
+answers on the host the disk is attached to, and on another only where a disk of
+that host carries the same name, as on machines cloned from one VM template or a
+cloud's local disks. Carried onto a target that has no such disk, the name selects
+nothing: the configure in the target's init container refuses a selection naming
+an absent device, the agent pod never becomes `Ready`, and the migration waits at
+`Preparing` until its deadline. So such a disk is carried only when `newSsdPcie`
+names it again, which is how a migration says the disk moved with the node or the
+target's own disk carries the name, and the devices `newSsdPcie` names take the
+place of the rest, in the target's per-node configuration and, after the promote,
+in the node's list. A disk that stays behind is not one the migration brings, so
+the check for devices another cluster's node of the target lists (§3.1) does not
+count it.
+
+On a logical block cluster, a migration of a node listing such a disk is refused
+when `newSsdPcie` names no device path, by the StorageNodeOps webhook on create
+and again at the top of `Preparing`, before the target is written or labeled. The
+refusal names the disks and the worker they are on. A PCI address reaches no block
+device list and does not count, a migration onto the worker the node is on moves
+nothing and is not refused, and a node whose journals are LUNs of an array hands
+no device over. The operator does not look the target's disks up itself: a
+node-probe report of the target, where one exists, was taken at discovery and says
+nothing certain about the disks the worker has now.
 
 **Known limitation: the control plane checks the node's journal disk on the
 target.** A relocation restart of a node on logical block devices first resolves
@@ -2219,7 +2229,9 @@ by: a disk recorded by its slot, on a target of the same build, or a disk moved
 with the node. Naming the target's own disks in `newSsdPcie` hands them to the
 target's configure and to the restart, and the restart is refused until the
 control plane chooses the journal of a relocated logical block node among the
-target's disks.
+target's disks. The refusal at admission says so. The limitation goes with the
+separate journal device itself, whose removal is tracked as simplyblock-operator
+issue #1181.
 
 **Known limitation: the target has to name its NICs as the source does.** On
 the host network the restart looks each of the node's data interfaces up on the

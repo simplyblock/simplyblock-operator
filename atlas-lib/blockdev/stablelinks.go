@@ -166,8 +166,10 @@ func (s StableLinkSet) Links(device string) []string {
 // the device carries (its WWN, its serial, the identifier in its partition
 // table), which is every link directory but by-path.
 //
-// Such a link answers on the host the device is attached to and on no other,
-// so a selection written in it does not hold on another machine. A by-path link
+// Such a link answers on the host the device is attached to, and on another
+// only where a device there carries the same thing (machines cloned from one
+// VM template, a cloud that names every host's local disks alike). A selection
+// written in it does not carry over to another machine. A by-path link
 // names the slot and a kernel path the enumeration position, which another
 // machine of the same build has as well. Neither is an identity link, and
 // neither is an address, which is not a path at all.

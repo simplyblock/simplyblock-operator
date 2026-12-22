@@ -129,12 +129,13 @@ type MigrateSpec struct {
 	// a node of another cluster on the target worker already lists.
 	//
 	// A device the node names by its identity, a /dev/disk link other than
-	// by-path such as by-id or by-partuuid, answers only on the host the disk is
-	// attached to. It is carried onto the target only when this list names it
-	// again, as a disk moved there with the node, and the devices listed here
-	// take the place of the rest. The webhook refuses a migration of a node
-	// naming such a device when this list is empty. A by-path link names a slot,
-	// which the target has as well, and is carried over as it is.
+	// by-path such as by-id or by-partuuid, is named by what the disk carries,
+	// and the target has it only if the disk moved there or a disk of its own
+	// carries the same name. It is carried onto the target only when this list
+	// names it again, and the devices listed here take the place of the rest.
+	// On a logical block cluster the webhook refuses a migration of a node
+	// naming such a device when this list names no device path. A by-path link
+	// names a slot, which the target has as well, and is carried over as it is.
 	// +kubebuilder:validation:items:Pattern=`^([0-9a-fA-F]{4}:[0-9a-fA-F]{2}:[0-9a-fA-F]{2}\.[0-9a-fA-F]|/dev/[a-zA-Z0-9._:/-]+|[a-zA-Z0-9._-]+)$`
 	// +optional
 	NewSsdPcie []string `json:"newSsdPcie,omitempty"`

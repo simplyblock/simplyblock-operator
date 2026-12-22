@@ -134,12 +134,14 @@ func (v *StorageNodeOpsValidator) admitCreate(ctx context.Context, req admission
 }
 
 // admitMigration checks the devices a migration brings onto its target worker:
-// the node's own list, which the clone carries there, and the devices the
+// what the clone carries there of the node's own list, and the devices the
 // migration adds. The devices it adds are spelled in the cluster's class,
-// because they join spec.config.deviceNames, and none of them is a device a
-// node of the target lists (device_ownership.go). A node that names its disks
-// by their identity has to be told which devices it uses on the target, because
-// those disks stay on the worker it leaves (nodecontroller.RelocationRefusal).
+// because they join spec.config.deviceNames, and none of the devices it brings
+// is one a node of the target lists (device_ownership.go). A node that names
+// its disks by their identity has to be told which devices it uses on the
+// target, because those disks stay on the worker it leaves
+// (nodecontroller.RelocationRefusal), and they are not counted as brought
+// (nodecontroller.RelocationClaim).
 //
 // It runs on create because past it there is no refusing: a migration at
 // Promoting has no abort edge, and the re-point that writes the merged list is
@@ -158,7 +160,7 @@ func (v *StorageNodeOpsValidator) admitMigration(
 
 	// A node that lists no device takes every eligible device wherever it
 	// runs, so it brings all of the target's devices there.
-	claim := deviceclaim.Of(&node.Spec.Config, cluster).With(params.NewSsdPcie...)
+	claim := nodecontroller.RelocationClaim(node, cluster, params.NewSsdPcie)
 	conflicts, err := deviceclaim.Conflicts(ctx, v.Client, params.TargetWorkerNode,
 		client.ObjectKeyFromObject(node), node.Spec.ClusterRef, claim)
 	if err != nil {

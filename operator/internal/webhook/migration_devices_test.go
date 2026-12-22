@@ -69,6 +69,52 @@ func TestAMigrationNamingTheTargetsDevicesIsAdmitted(t *testing.T) {
 	}
 }
 
+// A disk that stays on the worker the node leaves is not brought onto the
+// target, so a node of another cluster there that lists a disk of its own under
+// the same name claims nothing the migration brings. Names repeat across hosts
+// wherever a VM template or a cloud names every host's disks alike. A disk the
+// migration names again is brought, and it is still asked about.
+func TestADiskLeftBehindIsNoClaimOnTheTarget(t *testing.T) {
+	leftBehind := "/dev/disk/by-id/scsi-0QEMU_QEMU_HARDDISK_drive-scsi1"
+	named := "/dev/disk/by-id/scsi-0QEMU_QEMU_HARDDISK_drive-scsi2"
+	for _, tc := range []struct {
+		name    string
+		named   []string
+		refused bool
+	}{
+		{"replaced by the migration's device", []string{named}, false},
+		{"named again", []string{leftBehind, named}, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			validator := opsValidatorFor(t, blockCluster(), aBlockNodeListing(leftBehind),
+				anotherNode("sn-7", migrationTarget, leftBehind))
+
+			response := validator.Handle(context.Background(), migrationOf(t, tc.named...))
+			switch {
+			case tc.refused && response.Allowed:
+				t.Errorf("a migration bringing %s onto %s, where sn-7 lists it, was admitted",
+					leftBehind, migrationTarget)
+			case !tc.refused && !response.Allowed:
+				t.Errorf("a migration that leaves %s behind was refused over sn-7's disk of that name: %s",
+					leftBehind, response.Result.Message)
+			}
+		})
+	}
+}
+
+// A migration onto the worker the node is already on moves nothing: the
+// operation's controller finishes it at once, as a re-run of one that already
+// ran. Its disks stay where they are, and nothing is asked about them.
+func TestAMigrationOntoTheNodesOwnWorkerIsAdmitted(t *testing.T) {
+	byID := []string{"/dev/disk/by-id/nvme-QEMU_NVMe_Ctrl_1441"}
+	validator := opsValidatorFor(t, blockCluster(), aBlockNodeListing(byID...))
+
+	response := validator.Handle(context.Background(), migrationOnto(t, "worker-2"))
+	if !response.Allowed {
+		t.Errorf("a migration of sn-1 onto worker-2, where it is, was refused: %s", response.Result.Message)
+	}
+}
+
 // A node naming its disks by their slots, or one that lists no device and
 // takes every device of whichever worker it is on, is migrated as before.
 func TestAMigrationOfANodeNamingNoDiskByIdentityIsAdmittedAsItWas(t *testing.T) {

@@ -116,7 +116,7 @@ func (r *StorageNodeOpsReconciler) migratePrepare(
 		return false, err
 	}
 	if refusal := RelocationRefusal(node, cluster, target, addedDevices(ops)); refusal != "" {
-		return false, fatalf("%s", refusal)
+		return false, fatalf("%s. %s", refusal, stopsBeforeTheMove(target))
 	}
 
 	var worker corev1.Node
@@ -166,13 +166,12 @@ func (r *StorageNodeOpsReconciler) migratePrepare(
 	// here, where the migration can still stop: past Promoting it has no abort
 	// edge. Preparing is re-entered until the target's pod is ready, so from the
 	// second pass on this runs after CloneWorkerConfig and LabelWorker below. A
-	// refusal then does not undo them; the message says so.
-	claim := deviceclaim.Of(&node.Spec.Config, cluster).With(addedDevices(ops)...)
+	// refusal then does not undo them, and the message says so. The devices are
+	// the ones the target is handed (RelocationClaim), so a disk that stays
+	// behind is not asked about.
+	claim := RelocationClaim(node, cluster, addedDevices(ops))
 	if err := r.refuseClaimedDevices(ctx, node, target, claim,
-		"migrating node "+node.Name+" brings devices",
-		"The migration stops before the node moves. If an earlier pass of this migration "+
-			"already set worker "+target+" up, the worker keeps the storage-plane label and the "+
-			"configuration entry that pass gave it"); err != nil {
+		"migrating node "+node.Name+" brings devices", stopsBeforeTheMove(target)); err != nil {
 		return false, err
 	}
 
@@ -757,11 +756,13 @@ func stateDevices(config *simplyblockv1alpha2.StorageNodeConfig, devices []strin
 //
 // What stays behind is every entry that names a disk by its identity, a
 // /dev/disk link other than by-path (blockdev.IdentityLink), that the migration
-// does not name again. Such a link answers only on the host the disk is
-// attached to, and the configure on the target refuses a selection naming a
-// disk it does not have, so carrying it over stops the node's pod there from
-// starting at all. Naming it again is how a migration says the disk moved with
-// the node. A by-path link names a slot and a kernel name a position, which
+// does not name again. Such a link answers on the host the disk is attached to,
+// and on another only where a disk of that host carries the same name. The
+// configure on the target refuses a selection naming a disk it does not have,
+// so carrying it over unasked stops the node's pod there from starting at all.
+// Naming it again is how a migration says the disk moved with the node, or that
+// the target's own disk carries the name. A by-path link names a slot and a
+// kernel name a position, which
 // every host of the same build has, and an address is a slot as well, so those
 // are carried as they always were. The devices the migration names follow the
 // carried ones, as listDevices merges them.
@@ -792,30 +793,72 @@ func RelocatedDevices(listed, named []string) (devices, leftBehind []string) {
 // target and naming the devices named there cannot be run, or is empty when it
 // can.
 //
-// It cannot when the node names disks by their identity and the migration names
-// no device for the target: the target is handed none of the node's disks, and
-// the node nothing to run on there (RelocatedDevices). A node whose cluster
-// keeps its journals on LUNs of an array hands no device over, so it has
-// nothing that could stay behind. The StorageNodeOps webhook asks on create and
-// Preparing asks again before it writes anything, with the same words.
+// It cannot when the node is one of a logical block cluster, names disks by
+// their identity, and the migration names no device that reaches the target's
+// BLK_NAMES: the target is handed none of the node's disks, and the node nothing
+// to run on there (RelocatedDevices). A PCI address names nothing on such a
+// cluster's list. A node of an NVMe cluster lists addresses, which are slots, and
+// a node whose cluster keeps its journals on LUNs of an array hands no device
+// over, so neither has anything that could stay behind. A migration onto the
+// worker the node is on moves nothing, and the controller finishes it as a
+// re-run of one that already ran (performMigrateStep).
+//
+// The StorageNodeOps webhook asks on create and Preparing asks again before it
+// writes anything, with the same words.
 func RelocationRefusal(
 	node *simplyblockv1alpha2.StorageNode, cluster *simplyblockv1alpha2.StorageCluster,
 	target string, named []string,
 ) string {
-	if len(named) > 0 || (cluster != nil && cluster.Spec.MultiAttach.JournalOnLUN()) {
+	if target == node.Spec.WorkerNode || cluster == nil ||
+		cluster.Spec.DeviceClass != simplyblockv1alpha2.StorageClusterDeviceClassLogicalBlock ||
+		cluster.Spec.MultiAttach.JournalOnLUN() {
+		return ""
+	}
+	if _, names := splitDeviceNames(named); len(names) > 0 {
 		return ""
 	}
 	_, leftBehind := RelocatedDevices(node.Spec.Config.Devices(), nil)
 	if len(leftBehind) == 0 {
 		return ""
 	}
-	return fmt.Sprintf("StorageNode %s names its disks %s by links built from what each disk carries, "+
-		"which answer on worker %s, where the disks are, and on no other: the configure on worker %s "+
-		"would select none of them. Name the devices the node is to use on worker %s in "+
-		"spec.migrate.newSsdPcie (ls -l /dev/disk/by-id on that worker), or these same names if the "+
-		"disks were moved there with it. A device named by its slot (/dev/disk/by-path) is carried "+
-		"over as it is",
-		node.Name, strings.Join(leftBehind, ", "), node.Spec.WorkerNode, target, target)
+	return fmt.Sprintf("StorageNode %s names its disks %s by links built from what each disk carries. "+
+		"They answer on worker %s, where the disks are, and on worker %s only if a disk there carries "+
+		"the same name. Name the devices the node is to use on worker %s in spec.migrate.newSsdPcie "+
+		"(ls -l /dev/disk/by-id on that worker), or these same names if the disks were moved there with "+
+		"the node or the worker's own disks carry them. A device named by its slot (/dev/disk/by-path) "+
+		"is carried over as it is. On a node whose journal is a single disk rather than a journal RAID, "+
+		"the control plane still refuses the relocation unless that disk is on worker %s under the "+
+		"name it was recorded by",
+		node.Name, strings.Join(leftBehind, ", "), node.Spec.WorkerNode, target, target, target)
+}
+
+// RelocationClaim is what node, a node of cluster, claims on the worker a
+// migration naming named moves it to: the devices RelocatedDevices hands the
+// target, or every device when the node lists none.
+//
+// A disk that stays behind is no claim on the target. Its name can still match
+// a name a node of another cluster there lists for a disk of its own, where a VM
+// template or a cloud gives every host's disks the same names, and refusing the
+// migration over it would refuse it over a disk it does not bring.
+func RelocationClaim(
+	node *simplyblockv1alpha2.StorageNode, cluster *simplyblockv1alpha2.StorageCluster, named []string,
+) deviceclaim.Claim {
+	claim := deviceclaim.Of(&node.Spec.Config, cluster)
+	if claim.Every {
+		return claim
+	}
+	devices, _ := RelocatedDevices(claim.Devices, named)
+	return deviceclaim.Listing(devices)
+}
+
+// stopsBeforeTheMove is what a refusal in Preparing leaves behind on target.
+// Preparing is re-entered until the target's pod is ready, so a refusal can come
+// after an earlier pass of the same migration wrote the target's entry and
+// labeled it, and it does not undo them.
+func stopsBeforeTheMove(target string) string {
+	return "The migration stops before the node moves. If an earlier pass of this migration " +
+		"already set worker " + target + " up, the worker keeps the storage-plane label and the " +
+		"configuration entry that pass gave it"
 }
 
 // mergePCIAddresses adds the devices a migration bound (PCI addresses or device

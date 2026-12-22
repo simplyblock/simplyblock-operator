@@ -129,6 +129,11 @@ func TestAMigrationOfANodeNamingItsDisksByIdentityNeedsTheTargetsDevices(t *test
 			t.Errorf("the refusal does not name %s: %v", want, err)
 		}
 	}
+	// An operation created before this refusal existed may have set the target
+	// up on an earlier pass, and the refusal does not undo that.
+	if !strings.Contains(err.Error(), "keeps the storage-plane label") {
+		t.Errorf("the refusal does not say what an earlier pass left on the target: %v", err)
+	}
 	if names, cloned := targetBlockNames(t, apiClient); cloned {
 		t.Errorf("the target was given an entry naming %v before the refusal", names)
 	}
@@ -242,6 +247,88 @@ func TestADeviceAMigrationAddsJoinsAListOfSlots(t *testing.T) {
 	want := append(slices.Clone(disksBySlot), added)
 	if names, _ := targetBlockNames(t, apiClient); !slices.Equal(names, want) {
 		t.Errorf("the target's configure is handed %v, want %v", names, want)
+	}
+}
+
+// A disk that stays on the worker the node leaves is not brought onto the
+// target, so a node of another cluster there listing a disk of its own under the
+// same name claims nothing the migration brings, and Preparing goes on. Names
+// repeat across hosts wherever a VM template or a cloud names every host's disks
+// alike. A disk the migration names again is brought and still asked about.
+func TestPreparingDoesNotAskAboutADiskLeftBehind(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		named   []string
+		refused bool
+	}{
+		{"replaced by the migration's device", targetDisksByID[:1], false},
+		{"named again", []string{sourceDisksByID[0], targetDisksByID[0]}, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			other := aNodeOf("another-clusters-node", "another-cluster", opsTarget, sourceDisksByID[0])
+			r, apiClient := anOpsWorld(t, aControlPlane(), aWorker(opsTarget, true), other,
+				aPerNodeConfig(aBlockEntry(sourceDisksByID[0])))
+			onABlockCluster(t, apiClient, sourceDisksByID[0])
+
+			_, err := performing(t, r, aBlockRelocation(tc.named...), stepPreparing)
+			switch {
+			case tc.refused && !isTerminal(err):
+				t.Errorf("preparing: %v, want the migration refused: it brings %s, which %s lists",
+					err, sourceDisksByID[0], other.Name)
+			case !tc.refused && !blockedOn(err, TargetNotPrepared):
+				t.Errorf("preparing: %v, want the step waiting on the target's pod: %s stays behind",
+					err, sourceDisksByID[0])
+			}
+		})
+	}
+}
+
+// Whether a migration is refused for the disks it would leave behind, and only
+// on the cluster and for the migration where that can happen.
+func TestRelocationRefusal(t *testing.T) {
+	blockCluster := &simplyblockv1alpha2.StorageCluster{Spec: simplyblockv1alpha2.StorageClusterSpec{
+		DeviceClass: simplyblockv1alpha2.StorageClusterDeviceClassLogicalBlock,
+	}}
+	arrayCluster := blockCluster.DeepCopy()
+	arrayCluster.Spec.MultiAttach = &simplyblockv1alpha2.MultiAttachSpec{
+		Array: &simplyblockv1alpha2.StorageArraySpec{},
+	}
+	nvmeCluster := &simplyblockv1alpha2.StorageCluster{}
+	listing := func(devices ...string) *simplyblockv1alpha2.StorageNode {
+		node := &simplyblockv1alpha2.StorageNode{
+			Spec: simplyblockv1alpha2.StorageNodeSpec{ClusterRef: opsCluster, WorkerNode: opsWorker},
+		}
+		node.Name = opsNodeName
+		node.Spec.Config.SetDevices(devices)
+		return node
+	}
+
+	for _, tc := range []struct {
+		name    string
+		node    *simplyblockv1alpha2.StorageNode
+		cluster *simplyblockv1alpha2.StorageCluster
+		target  string
+		named   []string
+		refused bool
+	}{
+		{"disks named by identity and no device named", listing(sourceDisksByID...), blockCluster, opsTarget, nil, true},
+		{"only an address named, which no block list takes", listing(sourceDisksByID...), blockCluster, opsTarget,
+			[]string{"0000:04:00.0"}, true},
+		{"a device named for the target", listing(sourceDisksByID...), blockCluster, opsTarget,
+			targetDisksByID[:1], false},
+		{"disks named by slot", listing(disksBySlot...), blockCluster, opsTarget, nil, false},
+		{"every device", listing(), blockCluster, opsTarget, nil, false},
+		{"onto the worker the node is on", listing(sourceDisksByID...), blockCluster, opsWorker, nil, false},
+		{"journals on the array's LUNs", listing(sourceDisksByID...), arrayCluster, opsTarget, nil, false},
+		{"an NVMe cluster", listing(sourceDisksByID...), nvmeCluster, opsTarget, nil, false},
+		{"a cluster that is gone", listing(sourceDisksByID...), nil, opsTarget, nil, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			refusal := RelocationRefusal(tc.node, tc.cluster, tc.target, tc.named)
+			if refused := refusal != ""; refused != tc.refused {
+				t.Errorf("refused = %v (%q), want %v", refused, refusal, tc.refused)
+			}
+		})
 	}
 }
 

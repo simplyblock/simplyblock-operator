@@ -209,12 +209,19 @@ const migrationTarget = "worker-3"
 // migrationOf is a migration of sn-1 onto migrationTarget, binding newDevices there.
 func migrationOf(t *testing.T, newDevices ...string) admission.Request {
 	t.Helper()
+	return migrationOnto(t, migrationTarget, newDevices...)
+}
+
+// migrationOnto is a migration of sn-1 onto worker target, binding newDevices
+// there.
+func migrationOnto(t *testing.T, target string, newDevices ...string) admission.Request {
+	t.Helper()
 	ops := &simplyblockv1alpha2.StorageNodeOps{
 		ObjectMeta: metav1.ObjectMeta{Name: "move-sn-1", Namespace: "default"},
 		Spec: simplyblockv1alpha2.StorageNodeOpsSpec{
 			NodeRef: "sn-1",
 			Action:  simplyblockv1alpha2.StorageNodeOpsActionMigrate,
-			Migrate: &simplyblockv1alpha2.MigrateSpec{TargetWorkerNode: migrationTarget, NewSsdPcie: newDevices},
+			Migrate: &simplyblockv1alpha2.MigrateSpec{TargetWorkerNode: target, NewSsdPcie: newDevices},
 		},
 	}
 	encoded, err := json.Marshal(ops)
