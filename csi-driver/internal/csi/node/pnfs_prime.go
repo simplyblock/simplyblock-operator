@@ -167,6 +167,9 @@ type layoutPrimer struct {
 	mounts map[string]*mountPrime
 	// running holds when each probe still running started.
 	running map[string]time.Time
+	// reattacher attaches the namespace of a mount that has none. Nil leaves
+	// such a mount alone.
+	reattacher *deviceReattacher
 
 	now func() time.Time
 }
@@ -393,10 +396,13 @@ func reconcileDeviceAliases(ctx context.Context, primer *layoutPrimer, mounts []
 		volumeID := filepath.Base(m.MountPoint)
 		nguid, devicePath, err := namespaceIdentity(ctx, volumeID)
 		if err != nil {
-			// No device currently backs this volume: total path loss, or
-			// caught between reconnects. Already reported elsewhere
-			// (internal/initiator's presence tracking); nothing new to alias.
+			// No device backs this volume: it lost every path for long enough
+			// that the kernel removed it. The next pass aliases it once it is
+			// attached again.
 			klog.V(2).Infof("pnfs: no current device for %s, alias left as is: %v", volumeID, err)
+			if primer.reattacher != nil {
+				primer.reattacher.request(ctx, m.MountPoint)
+			}
 			continue
 		}
 		if _, err := deviceAlias(nguid, devicePath); err != nil {
@@ -408,11 +414,14 @@ func reconcileDeviceAliases(ctx context.Context, primer *layoutPrimer, mounts []
 // KeepLayoutsPrimed probes every pNFS staging mount of this driver when it is
 // first seen, after every reconnect to its server, and when its data goes
 // through the server, until ctx ends. It also keeps every such mount's device
-// alias current (see reconcileDeviceAliases), and reports through report a
-// mount whose data keeps going through the server, and one whose probe does
-// not return.
-func KeepLayoutsPrimed(ctx context.Context, driverName string, report reportFunc) {
+// alias current (see reconcileDeviceAliases), attaches the namespace of a mount
+// that has none through reattacher, and reports through report a mount whose
+// data keeps going through the server, and one whose probe does not return.
+func KeepLayoutsPrimed(
+	ctx context.Context, driverName string, reattacher *deviceReattacher, report reportFunc,
+) {
 	primer := newLayoutPrimer(driverName)
+	primer.reattacher = reattacher
 	ticker := time.NewTicker(primeInterval)
 	defer ticker.Stop()
 	for {
