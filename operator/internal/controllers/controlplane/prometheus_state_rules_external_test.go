@@ -1,12 +1,14 @@
 // SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
 // SPDX-License-Identifier: Apache-2.0
 
-// The node controller imports this package, and the driver's is another
-// controller's, so a test that reads either beside this one lives outside it.
+// The node controller imports this package, so a test that reads both lives
+// outside it.
 
 package controlplane_test
 
 import (
+	"fmt"
+	"strings"
 	"testing"
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -15,6 +17,7 @@ import (
 	"github.com/simplyblock/simplyblock-operator/internal/controllers/controlplane"
 	"github.com/simplyblock/simplyblock-operator/internal/controllers/driver"
 	"github.com/simplyblock/simplyblock-operator/internal/controllers/node"
+	"github.com/simplyblock/simplyblock-operator/internal/utils"
 )
 
 // Where a cluster sets no capacity warning, the DeviceNearlyFull event falls
@@ -39,14 +42,14 @@ func TestTheMDSMonitorFindsTheMDSPods(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	label, port := controlplane.MDSMetricsMonitorSpec()
-	if _, ok := sts.Spec.Template.Labels[label]; !ok {
-		t.Errorf("the monitor selects pods by the label %q, which the metadata server's do not carry", label)
+	spec := fmt.Sprint(controlplane.MDSMonitor("simplyblock").Object["spec"])
+	if _, ok := sts.Spec.Template.Labels[utils.LabelMDSClusterID]; !ok || !strings.Contains(spec, utils.LabelMDSClusterID) {
+		t.Errorf("the monitor and the pods do not share the label %s: %s", utils.LabelMDSClusterID, spec)
 	}
 	for _, p := range sts.Spec.Template.Spec.Containers[0].Ports {
-		if p.Name == port {
+		if strings.Contains(spec, "port:"+p.Name+" ") {
 			return
 		}
 	}
-	t.Errorf("the monitor scrapes the port %q, which the metadata server's pods do not name", port)
+	t.Errorf("the monitor scrapes a port the pods do not name: %s", spec)
 }

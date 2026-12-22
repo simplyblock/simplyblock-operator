@@ -512,7 +512,7 @@ The operator serves these on its own `/metrics`.
 | `simplyblock_pnfs_mds_takeover_duration_seconds` | `cluster`, `cause` | Histogram of the time from the decision to take over to every export being served        |
 | `simplyblock_pnfs_mds_fence_failures_total`      | `cluster`          | Promotions that failed or were refused, a collision that raises the epoch not among them |
 
-The duration leaves out the detection before the decision. A takeover that an operator restart interrupted is not counted, because its cause and start are lost with the restart.
+A takeover that an operator restart interrupted is not counted.
 
 ---
 

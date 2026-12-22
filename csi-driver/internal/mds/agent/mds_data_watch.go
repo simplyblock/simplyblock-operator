@@ -3,8 +3,7 @@
 
 // A watch over the data pNFS clients send through the guest's nfsd instead of
 // their layouts' devices, read from /proc and written to the agent's log,
-// which reaches the pod log the way the nfsd watchdog's does, and counted in a
-// metric the pod serves.
+// which reaches the pod log the way the nfsd watchdog's does, and counted.
 //
 // A client that cannot use its layout's device keeps working: its READs and
 // WRITEs go through this server, and nothing fails. In SFAM-2850 one client
@@ -45,69 +44,69 @@ type MDSDataWatch struct {
 	// ProcRoot is /proc, or a test's tree.
 	ProcRoot string
 	Log      Logger
-	// Bytes counts every client's data, or is nil to only log. See
-	// NewClientBytesCounter.
+	// Bytes counts every client's data, by name and direction. Nil only logs.
 	Bytes *prometheus.CounterVec
 
 	looked bool
 	last   map[string]clientMDSData
 }
 
-// NewClientBytesCounter registers the counter of the data each client sends
-// through this server.
-func NewClientBytesCounter(reg prometheus.Registerer) (*prometheus.CounterVec, error) {
-	bytes := prometheus.NewCounterVec(prometheus.CounterOpts{
+// NewClientBytesCounter is the counter MDSDataWatch.Bytes takes.
+func NewClientBytesCounter() *prometheus.CounterVec {
+	return prometheus.NewCounterVec(prometheus.CounterOpts{
 		Name: "simplyblock_pnfs_mds_client_bytes_total",
 		Help: "Bytes a pNFS client sent through the metadata server.",
 	}, []string{"client", "direction"})
-	if err := reg.Register(bytes); err != nil {
-		return nil, err
-	}
-	return bytes, nil
 }
 
 // clientMDSData is one client's counts as its info file showed them.
 type clientMDSData struct {
 	Address, Name         string
 	ReadBytes, WriteBytes int64
+	// RenewAge is the seconds since the client renewed its lease.
+	RenewAge float64
 }
 
-// readClientInfos reads every client's info file under <root>/fs/nfsd/clients
-// as its fields, keyed by the client's directory. A client that goes away
-// while it is read is left out.
-func readClientInfos(root string) map[string]map[string]string {
+// readClientMDSData reads every client's counts under <root>/fs/nfsd/clients,
+// keyed by the client's directory. A client whose info carries no counts, on
+// a kernel without them, is left out, and so is one that goes away while it is
+// read.
+func readClientMDSData(root string) map[string]clientMDSData {
 	dirs, err := os.ReadDir(filepath.Join(root, "fs", "nfsd", "clients"))
 	if err != nil {
 		return nil
 	}
-	out := map[string]map[string]string{}
+	out := map[string]clientMDSData{}
 	for _, dir := range dirs {
 		data, err := os.ReadFile(filepath.Join(root, "fs", "nfsd", "clients", dir.Name(), "info"))
 		if err != nil {
 			continue
 		}
-		fields := map[string]string{}
+		var c clientMDSData
+		var haveRead, haveWrite bool
 		for _, line := range strings.Split(string(data), "\n") {
-			if key, value, ok := strings.Cut(line, ": "); ok {
-				fields[key] = unquote(value)
+			key, value, ok := strings.Cut(line, ": ")
+			if !ok {
+				continue
+			}
+			switch key {
+			case "address":
+				c.Address = unquote(value)
+			case "name":
+				c.Name = unquote(value)
+			case "seconds from last renew":
+				c.RenewAge, _ = strconv.ParseFloat(value, 64)
+			case "pnfs mds read bytes":
+				c.ReadBytes, err = strconv.ParseInt(value, 10, 64)
+				haveRead = err == nil
+			case "pnfs mds write bytes":
+				c.WriteBytes, err = strconv.ParseInt(value, 10, 64)
+				haveWrite = err == nil
 			}
 		}
-		out[dir.Name()] = fields
-	}
-	return out
-}
-
-// readClientMDSData is every client's counts, keyed as readClientInfos. A
-// client whose info carries no counts, on a kernel without them, is left out.
-func readClientMDSData(root string) map[string]clientMDSData {
-	out := map[string]clientMDSData{}
-	for id, f := range readClientInfos(root) {
-		read, rerr := strconv.ParseInt(f["pnfs mds read bytes"], 10, 64)
-		written, werr := strconv.ParseInt(f["pnfs mds write bytes"], 10, 64)
-		if rerr != nil || werr != nil {
-			continue
+		if haveRead && haveWrite {
+			out[dir.Name()] = c
 		}
-		out[id] = clientMDSData{Address: f["address"], Name: f["name"], ReadBytes: read, WriteBytes: written}
 	}
 	return out
 }

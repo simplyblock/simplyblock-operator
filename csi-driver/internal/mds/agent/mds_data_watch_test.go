@@ -14,7 +14,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/client_golang/prometheus/testutil"
 )
 
@@ -117,61 +116,30 @@ func TestAKernelWithoutTheCountersNamesNobody(t *testing.T) {
 	}
 }
 
-// watchWithMetrics is a watch that also counts into a registry of its own.
-func watchWithMetrics(t *testing.T, p *fakeProc) (*MDSDataWatch, *prometheus.Registry) {
-	t.Helper()
-	reg := prometheus.NewRegistry()
-	w := newMDSDataWatch(p, &recorder{})
-	bytes, err := NewClientBytesCounter(reg)
-	if err != nil {
-		t.Fatal(err)
-	}
-	w.Bytes = bytes
-	return w, reg
-}
-
-func wantClientBytes(t *testing.T, reg *prometheus.Registry, read, write int64) {
-	t.Helper()
-	want := fmt.Sprintf(`
-# HELP simplyblock_pnfs_mds_client_bytes_total Bytes a pNFS client sent through the metadata server.
-# TYPE simplyblock_pnfs_mds_client_bytes_total counter
-simplyblock_pnfs_mds_client_bytes_total{client=%[1]q,direction="read"} %[2]d
-simplyblock_pnfs_mds_client_bytes_total{client=%[1]q,direction="write"} %[3]d
-`, worker3Name, read, write)
-	if err := testutil.GatherAndCompare(reg, strings.NewReader(want)); err != nil {
-		t.Error(err)
-	}
-}
-
-// Every byte counts, those under the log's threshold too. A client is there at
-// zero from the first look, so its first bytes are an increase.
+// Every byte after the first look counts. A client that reconnects gets a new
+// directory while the old one lingers, and its counter must not fall: a drop
+// reads as a reset, and Prometheus would count the bytes again.
 func TestAClientsBytesThroughTheServerAreCounted(t *testing.T) {
 	p := newFakeProc(t)
-	w, reg := watchWithMetrics(t, p)
+	w := newMDSDataWatch(p, &recorder{})
+	w.Bytes = NewClientBytesCounter()
+	look := func(read, write float64) {
+		t.Helper()
+		w.Tick()
+		gotRead := testutil.ToFloat64(w.Bytes.WithLabelValues(worker3Name, "read"))
+		gotWrite := testutil.ToFloat64(w.Bytes.WithLabelValues(worker3Name, "write"))
+		if gotRead != read || gotWrite != write {
+			t.Errorf("counted %v read and %v written, want %v and %v", gotRead, gotWrite, read, write)
+		}
+	}
 	p.client(5, 1<<30, 1<<30)
-	w.Tick()
-	wantClientBytes(t, reg, 0, 0)
+	look(0, 0)
 	p.client(5, 1<<30+4096, 1<<30+8192)
-	w.Tick()
-	wantClientBytes(t, reg, 4096, 8192)
-}
-
-// A client that reconnects gets a new directory, and the old one goes away
-// later. Its counter only grows through that: one that fell would read as a
-// reset, and Prometheus would count its bytes again.
-func TestAReconnectingClientKeepsOneCounter(t *testing.T) {
-	p := newFakeProc(t)
-	w, reg := watchWithMetrics(t, p)
-	p.client(5, 0, 0)
-	w.Tick()
-	p.client(5, 0, 1000)
-	w.Tick()
+	look(4096, 8192)
 	p.client(6, 0, 500)
-	w.Tick()
-	wantClientBytes(t, reg, 0, 1500)
+	look(4096, 8692)
 	if err := os.RemoveAll(filepath.Join(p.root, "fs/nfsd/clients/5")); err != nil {
 		t.Fatal(err)
 	}
-	w.Tick()
-	wantClientBytes(t, reg, 0, 1500)
+	look(4096, 8692)
 }

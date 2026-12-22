@@ -272,8 +272,8 @@ func run(ctx context.Context, c config) error {
 		DrainWait: c.drainWait,
 	}
 
-	metricsAddress := net.JoinHostPort(plan.Guest.String(), strconv.Itoa(netsetup.AgentMetricsPort))
-	probes := serveProbes(c.probeAddress, sup, runner.GuestMetrics(metricsAddress))
+	probes := serveProbes(c.probeAddress, sup, runner.GuestMetrics(
+		net.JoinHostPort(plan.Guest.String(), strconv.Itoa(netsetup.AgentMetricsPort))))
 	defer deferrers.Close(probes)
 	if c.link {
 		go linkWhenReady(ctx, c, peer, sup, agentAddress)

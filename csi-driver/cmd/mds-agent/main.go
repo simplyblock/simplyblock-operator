@@ -14,8 +14,8 @@
 // one, which then also needs the state volume mounted and nfsd running. The
 // export service refuses CreateExport until then.
 // It also watches nfsd and logs its state to the console (nfsd_watchdog.go),
-// names and counts the pNFS clients whose data goes through it
-// (mds_data_watch.go), serves that count on /metrics,
+// names the pNFS clients whose data goes through it (mds_data_watch.go),
+// serves both as metrics (metrics.go),
 // and keeps every connection on all its paths (paths.go).
 // It holds no credentials. Every volume's connection arrives with the call,
 // resolved by the runner.
@@ -24,7 +24,6 @@ package main
 
 import (
 	"context"
-	"errors"
 	"flag"
 	"fmt"
 	"net"
@@ -89,7 +88,6 @@ func statfs(path string) error {
 
 func main() {
 	listen := flag.String("listen", ":"+strconv.Itoa(netsetup.AgentPort), "Address serving the export and health services")
-	metricsListen := flag.String("metrics-listen", ":"+strconv.Itoa(netsetup.AgentMetricsPort), "Address serving /metrics")
 	stateDir := flag.String("state-dir", nfsexport.NFSStateDir, "Where the state disk is mounted")
 	watchdog := flag.Duration("nfsd-watchdog-interval", agent.DefaultNFSDWatchdogInterval,
 		"How often nfsd's threads and pool counters are read and judged; 0 turns the watchdog off")
@@ -105,7 +103,7 @@ func main() {
 
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
 	defer stop()
-	if err := run(ctx, *listen, *metricsListen, *stateDir, *watchdog, *mdsDataWatch, *pathInterval); err != nil {
+	if err := run(ctx, *listen, *stateDir, *watchdog, *mdsDataWatch, *pathInterval); err != nil {
 		klog.Errorf("mds-agent: %v", err)
 		klog.Flush()
 		os.Exit(1)
@@ -169,22 +167,18 @@ func guestConfig(keeper *agent.PathKeeper, stateDir string) agent.GuestConfig {
 	}
 }
 
-// serveMetrics serves the registry's /metrics until ctx ends. A failure is
-// logged and the guest serves its exports without metrics.
-func serveMetrics(ctx context.Context, listen string, registry *prometheus.Registry) {
+// serveMetrics serves the registry's /metrics for as long as the guest runs. A
+// failure is logged, and the exports are served without metrics.
+func serveMetrics(registry *prometheus.Registry) {
 	mux := http.NewServeMux()
 	mux.Handle("GET /metrics", promhttp.HandlerFor(registry, promhttp.HandlerOpts{}))
-	server := &http.Server{Addr: listen, Handler: mux, ReadHeaderTimeout: 5 * time.Second}
-	stop := context.AfterFunc(ctx, func() { _ = server.Close() })
-	defer stop()
-	if err := server.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
-		klog.Errorf("metrics server: %v", err)
+	server := &http.Server{
+		Addr: ":" + strconv.Itoa(netsetup.AgentMetricsPort), Handler: mux, ReadHeaderTimeout: 5 * time.Second,
 	}
+	klog.Errorf("metrics server: %v", server.ListenAndServe())
 }
 
-func run(
-	ctx context.Context, listen, metricsListen, stateDir string, watchdog, mdsData, pathInterval time.Duration,
-) error {
+func run(ctx context.Context, listen, stateDir string, watchdog, mdsData, pathInterval time.Duration) error {
 	// No host NQN function: the identity arrives with every call, decided by
 	// the operator and resolved by the runner.
 	assembler, err := nfsexport.NewAssembler(
@@ -223,21 +217,13 @@ func run(
 		StuckLimit:    nfsdStuckLimit,
 	}.Check, healthInterval, healthTimeout)
 	go agent.RunNFSDWatchdog(ctx, nfsdWatchdog, watchdog)
+	clientBytes := agent.NewClientBytesCounter()
 	registry := prometheus.NewRegistry()
-	clientBytes, err := agent.NewClientBytesCounter(registry)
-	if err != nil {
-		return err
-	}
-	if err := registry.Register(&agent.GuestMetrics{
-		ProcRoot: "/proc",
-		Role:     guest.Role,
-		StuckFor: nfsdWatchdog.StuckFor,
-		Paths:    keeper.States,
-	}); err != nil {
-		return err
-	}
+	registry.MustRegister(clientBytes, &agent.GuestMetrics{
+		ProcRoot: "/proc", Role: guest.Role, StuckFor: nfsdWatchdog.StuckFor, Paths: keeper.States,
+	})
 	go agent.RunMDSDataWatch(ctx, &agent.MDSDataWatch{Log: agent.KlogLogger{}, Bytes: clientBytes}, mdsData)
-	go serveMetrics(ctx, metricsListen, registry)
+	go serveMetrics(registry)
 	go keeper.Run(ctx, pathInterval)
 
 	lis, err := net.Listen("tcp", listen)

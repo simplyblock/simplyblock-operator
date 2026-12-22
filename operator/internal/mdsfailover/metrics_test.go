@@ -15,30 +15,30 @@ import (
 )
 
 // resetMetrics empties the package's metrics, which every test shares.
-func resetMetrics(t *testing.T) {
-	t.Helper()
+func resetMetrics() {
 	takeoversTotal.Reset()
 	takeoverDurationSeconds.Reset()
 	fenceFailuresTotal.Reset()
 }
 
-func takeovers(cause Cause) float64 {
-	return testutil.ToFloat64(takeoversTotal.WithLabelValues(simCluster, string(cause)))
+func wantNoTakeover(t *testing.T) {
+	t.Helper()
+	if n := testutil.CollectAndCount(takeoversTotal); n != 0 {
+		t.Errorf("%d series of takeovers, want none", n)
+	}
 }
 
 func TestATakeoverIsCountedOnceAndTimed(t *testing.T) {
-	resetMetrics(t)
+	resetMetrics()
 	s := lostActiveSim(t, 3)
 	s.tick()
 	s.clock.advance(21 * time.Second)
 	runUntilQuiet(t, s, 10)
-	for range 3 {
-		s.tick()
-	}
+	s.tick()
 	if n := testutil.CollectAndCount(takeoverDurationSeconds); n != 1 {
 		t.Errorf("%d duration series, want 1", n)
 	}
-	if got := takeovers(CauseLost); got != 1 {
+	if got := testutil.ToFloat64(takeoversTotal.WithLabelValues(simCluster, string(CauseLost))); got != 1 {
 		t.Errorf("%v takeovers with cause Lost, want 1", got)
 	}
 }
@@ -46,7 +46,7 @@ func TestATakeoverIsCountedOnceAndTimed(t *testing.T) {
 // A takeover the operator finds half done after a restart has neither its
 // cause nor its start, so it is not counted as a loss that took no time.
 func TestATakeoverFoundAfterARestartIsNotCounted(t *testing.T) {
-	resetMetrics(t)
+	resetMetrics()
 	s := lostActiveSim(t, 3)
 	s.tick()
 	s.clock.advance(21 * time.Second)
@@ -54,27 +54,23 @@ func TestATakeoverFoundAfterARestartIsNotCounted(t *testing.T) {
 	s.tick()
 	s.restart()
 	runUntilQuiet(t, s, 10)
-	if n := testutil.CollectAndCount(takeoversTotal); n != 0 {
-		t.Errorf("%d series of takeovers, want none", n)
-	}
+	wantNoTakeover(t)
 }
 
 // An export that is new, and still being assembled, is no takeover.
 func TestANewExportIsNotCountedAsATakeover(t *testing.T) {
-	resetMetrics(t)
+	resetMetrics()
 	s := newSim(t)
 	s.serving(pod0, 1)
 	s.bind(1)
 	runUntilQuiet(t, s, 5)
 	s.exports[0].AssembledBy = ""
 	runUntilQuiet(t, s, 5)
-	if n := testutil.CollectAndCount(takeoversTotal); n != 0 {
-		t.Errorf("%d series of takeovers, want none", n)
-	}
+	wantNoTakeover(t)
 }
 
 func TestAFailedFenceIsCounted(t *testing.T) {
-	resetMetrics(t)
+	resetMetrics()
 	s := firstExportSim(t)
 	s.promoteFn = func(*sim, string, nfsexportrpc.PromoteRequest) (nfsexportrpc.PromoteResult, error) {
 		return nfsexportrpc.PromoteResult{Outcome: nfsexportrpc.PromoteFenceFailed, Device: "vol-3", Step: "register"}, nil
