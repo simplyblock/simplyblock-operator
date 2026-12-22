@@ -6708,6 +6708,44 @@ function siteStorageCheck(disc, site) {
   };
 }
 
+// ---- joining a cluster --------------------------------------------------------------
+// The site stack components a simplyblock cluster already runs, which the DR
+// stack must not deliver to it again.
+const JOIN_STACK_OMIT = "{snapshotter,csi-addons-crds,csi-addons-controller}";
+// The dr-simplyblock-spoke install that joins a cluster to the active DR
+// stack, run against the joining cluster. Without a CA, the stack's API
+// server certificate must be publicly trusted.
+function joinCommand({
+  cluster,
+  apiserver,
+  token,
+  caData
+}) {
+  return ["helm install dr-simplyblock-spoke simplyblock/dr-simplyblock-spoke", "  --namespace dr-simplyblock --create-namespace", `  --set clusterName=${cluster}`, `  --set hub.apiserver=${apiserver}`, `  --set hub.token='${token}'`, caData ? `  --set hub.caData='${caData}'` : "  --set hub.publiclyTrustedCA=true", `  --set 'stackOmit=${JOIN_STACK_OMIT}'`].join(" \\\n");
+}
+const joinNameError = (name, taken) => !DNS_LABEL_RE.test(name || "") ? "A DNS label: lower-case letters, digits and \"-\"." : (taken || []).includes(name) ? `A managed cluster named ${name} is already joined.` : null;
+const joinServerError = url => {
+  let u = null;
+  try {
+    u = new URL(url);
+  } catch (e) {/* not a URL: reported below */}
+  return u && u.protocol === "https:" && u.hostname ? null : "An https URL the joining cluster reaches, for example https://dr.example.com:6443.";
+};
+// How far a joining cluster has come: registered with the stack, its dr-agent
+// reporting, and its storage placed on a host.
+function joinProgress(disc, name) {
+  const c = discOf(disc, name);
+  const registered = !!(c && c.managed && c.available === true);
+  const reporting = !!(c && c.reported);
+  const storage = reporting ? storageHostOf(disc, name).host : "";
+  return {
+    registered,
+    reporting,
+    storage,
+    done: registered && reporting && !!storage
+  };
+}
+
 // ---- Velero ------------------------------------------------------------------------
 // The namespace the sites' agents found Velero in: the plan's value when they
 // agree, and per site when they do not.
@@ -7574,6 +7612,10 @@ Object.assign(window, {
   discOf,
   storageHostOf,
   siteStorageCheck,
+  joinCommand,
+  joinNameError,
+  joinServerError,
+  joinProgress,
   clusterOptions,
   zoneOptions,
   regionOptions,
