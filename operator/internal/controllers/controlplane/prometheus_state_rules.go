@@ -80,6 +80,7 @@ var controlPlaneMetrics = []string{
 	"simplyblock_pool_status",
 	"simplyblock_replication_rpo_violation",
 	"simplyblock_alert_firing",
+	"simplyblock_alert_evaluation_failed",
 }
 
 // isOne is a one-per-value gauge's series for any of values.

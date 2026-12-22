@@ -26,6 +26,8 @@ import (
 
 const feedAlert = "SimplyblockControlPlaneAlert"
 
+const feedNotEvaluatedAlert = "SimplyblockControlPlaneAlertsNotEvaluated"
+
 func TestTheFeedIsOneAlertThatKeepsEachAlertsSeverity(t *testing.T) {
 	rule, ok := stateAlerts(t)[feedAlert]
 	if !ok {
@@ -47,6 +49,43 @@ func TestTheFeedIsOneAlertThatKeepsEachAlertsSeverity(t *testing.T) {
 	for _, text := range []string{annotations["summary"].(string), annotations["description"].(string)} {
 		if !strings.Contains(text, "$labels.kind") {
 			t.Errorf("the annotation does not say which alert: %q", text)
+		}
+	}
+}
+
+// A cluster whose alerts the control plane could not evaluate exports none,
+// which reads as "nothing fires" and resolves every alert of the feed
+// (simplyblock/sbcli#1933). The gauge that says so has an alert of its own.
+func TestAFeedThatCannotBeEvaluatedIsAnAlert(t *testing.T) {
+	rule, ok := stateAlerts(t)[feedNotEvaluatedAlert]
+	if !ok {
+		t.Fatalf("no alert %s", feedNotEvaluatedAlert)
+	}
+	expr, _ := rule["expr"].(string)
+	if !strings.Contains(expr, "simplyblock_alert_evaluation_failed") {
+		t.Errorf("the alert does not read the gauge: %q", expr)
+	}
+	if !slices.Contains(controlPlaneMetrics, "simplyblock_alert_evaluation_failed") {
+		t.Error("simplyblock_alert_evaluation_failed is not listed as a metric of the management API")
+	}
+	if labels, _ := rule["labels"].(map[string]any); labels["severity"] != severityWarning {
+		t.Errorf("severity %v, want warning: the operator's own state alerts still fire", labels["severity"])
+	}
+	// One scrape that failed is not a feed that is blind.
+	if f, _ := rule["for"].(string); f == "" || f == "0m" {
+		t.Errorf("for %q: one failed evaluation would alert", f)
+	}
+	annotations, _ := rule["annotations"].(map[string]any)
+	if d, _ := annotations["description"].(string); !strings.Contains(d, feedAlertName) {
+		t.Errorf("the description does not say which alert goes quiet: %q", d)
+	}
+}
+
+// Nothing mutes it: it is the one sign that the feed's silence is not health.
+func TestNothingMutesAFeedThatCannotBeEvaluated(t *testing.T) {
+	for _, in := range inhibitions {
+		if slices.Contains(in.targets, feedNotEvaluatedAlert) {
+			t.Errorf("%v mutes %s", in.sources, feedNotEvaluatedAlert)
 		}
 	}
 }
@@ -145,8 +184,10 @@ func TestTheRunbookListsTheFeedAlertAndItsKinds(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(string(raw), "`"+feedAlert+"`") {
-		t.Errorf("state-alerts.md does not list %s", feedAlert)
+	for _, alert := range []string{feedAlert, feedNotEvaluatedAlert} {
+		if !strings.Contains(string(raw), "`"+alert+"`") {
+			t.Errorf("state-alerts.md does not list %s", alert)
+		}
 	}
 	for kind := range feedKinds {
 		if !strings.Contains(string(raw), "`"+kind+"`") {
@@ -180,6 +221,11 @@ tests:
   # On the cluster.
   - series: 'simplyblock_alert_firing{cluster="c-1",cluster_name="prod",alert="cluster_degraded:c-1",kind="cluster_degraded",severity="warning",snode="",device=""}'
     values: '1x10'
+  # A cluster whose alerts could not be evaluated, and one whose could.
+  - series: 'simplyblock_alert_evaluation_failed{cluster="c-2",cluster_name="edge"}'
+    values: '1x10'
+  - series: 'simplyblock_alert_evaluation_failed{cluster="c-1",cluster_name="prod"}'
+    values: '0x10'
   # One that resolved: its series ended.
   - series: 'simplyblock_alert_firing{cluster="c-1",cluster_name="prod",alert="node_down:n-2",kind="node_down",severity="critical",snode="n-2",device=""}'
     values: '1 1 _x8'
@@ -203,6 +249,17 @@ tests:
       exp_annotations:
         summary: Control plane alert cluster_degraded in cluster prod
         description: "The control plane reports the warning alert cluster_degraded for cluster prod. TAIL"
+  - eval_time: 9m
+    alertname: SimplyblockControlPlaneAlertsNotEvaluated
+    exp_alerts:
+    - exp_labels: {cluster: c-2, cluster_name: edge, severity: warning}
+      exp_annotations:
+        summary: The control plane cannot evaluate the alerts of cluster edge
+        description: "NOTEVALUATED"
+  # A single failed evaluation is not one.
+  - eval_time: 2m
+    alertname: SimplyblockControlPlaneAlertsNotEvaluated
+    exp_alerts: []
 `
 
 // The expression joins three metrics and falls back when a join finds
@@ -227,6 +284,8 @@ func TestPromtoolEvaluatesTheFeedRuleAsMeant(t *testing.T) {
 		"details are in the control plane's alert list (GET /api/v2/clusters/c-1/alerts). The runbook says what " +
 		"each kind means."
 	test := strings.ReplaceAll(promtoolFeedTest, "TAIL", tail)
+	notEvaluated, _ := stateAlerts(t)[feedNotEvaluatedAlert]["annotations"].(map[string]any)["description"].(string)
+	test = strings.ReplaceAll(test, "NOTEVALUATED", strings.ReplaceAll(notEvaluated, "{{ $labels.cluster_name }}", "edge"))
 	for name, content := range map[string]string{"rules.yaml": string(spec), "feed_test.yaml": test} {
 		if err := os.WriteFile(filepath.Join(dir, name), []byte(content), 0o600); err != nil {
 			t.Fatal(err)

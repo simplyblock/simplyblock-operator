@@ -157,9 +157,10 @@ describes what each state means and what to do when a node stays fenced.
 
 ### The control plane's own alerts
 
-| Alert                          | Severity            | Fires when                                              | For |
-|--------------------------------|---------------------|---------------------------------------------------------|-----|
-| `SimplyblockControlPlaneAlert` | the alert's own     | the control plane reports an alert as firing            | 1m  |
+| Alert                                       | Severity        | Fires when                                                         | For |
+|---------------------------------------------|-----------------|--------------------------------------------------------------------|-----|
+| `SimplyblockControlPlaneAlert`              | the alert's own | the control plane reports an alert as firing                       | 1m  |
+| `SimplyblockControlPlaneAlertsNotEvaluated` | warning         | the control plane cannot evaluate a cluster's alerts, so reports none | 5m  |
 
 The control plane works out what somebody has to act on and leaves out what was
 done on purpose: a node an operator shut down, a device they removed, a node
@@ -206,6 +207,14 @@ operator exports, so this alert carries `node` and `device` like the others,
 and the control plane's ids as `snode` and `device_id`. An alert on a node or
 device the operator has no object for fires without the names, and nothing
 mutes it.
+
+`SimplyblockControlPlaneAlertsNotEvaluated` is the one sign that the alert
+above is quiet because the control plane is blind, not because nothing is
+wrong. A record it cannot read (an event with a bad date, a device field of
+another type) stops the evaluation for that cluster, and it then exports no
+alert for it. The alerts on node, device and cluster state still fire. The
+management API's log names the record and the error, once for as long as it
+lasts. Nothing mutes this alert.
 
 The control plane's alert on its own API latency is not exported: the
 `SimplyblockAPI*` alerts read every API pod's request metrics.

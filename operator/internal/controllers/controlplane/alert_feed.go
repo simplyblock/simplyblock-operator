@@ -31,6 +31,10 @@ import "fmt"
 // feedAlertName is the alert of the control plane's alert feed.
 const feedAlertName = "SimplyblockControlPlaneAlert"
 
+// feedNotEvaluatedAlertName is the alert on a feed that is blind: the control
+// plane could not evaluate a cluster's alerts, so it exports none for it.
+const feedNotEvaluatedAlertName = "SimplyblockControlPlaneAlertsNotEvaluated"
+
 // feedSeries is the feed's series matching selector, one for each alert, with
 // the device's id moved to device_id: the device label is for the object's
 // name, which a join adds.
@@ -52,10 +56,32 @@ func feedExpression() string {
 	return "(" + devices + ") or (" + nodes + ") or on (alert, cluster) " + feedSeries("")
 }
 
-// feedAlerts is the alert of the feed. It sets no severity: each series
-// carries its alert's.
+// feedAlerts are the alert of the feed, which sets no severity (each series
+// carries its alert's), and the alert on a feed that could not be evaluated.
+//
+// A cluster with a record the control plane cannot read exports no
+// simplyblock_alert_firing series (simplyblock/sbcli#1933). To Prometheus
+// that is a cluster where nothing fires, and every alert of the feed
+// resolves. simplyblock_alert_evaluation_failed is 1 for that cluster: the
+// second alert is what tells a quiet feed from a blind one. It is a warning,
+// since the operator's own state alerts still fire, and nothing mutes it.
 func feedAlerts() []any {
-	return []any{map[string]any{
+	return []any{
+		feedFiringAlert(),
+		alertRule(feedNotEvaluatedAlertName,
+			`simplyblock_alert_evaluation_failed == 1`,
+			"5m", "warning",
+			"The control plane cannot evaluate the alerts of cluster {{ $labels.cluster_name }}",
+			"The control plane has failed to evaluate the alerts of cluster {{ $labels.cluster_name }} for 5 minutes, "+
+				"on a record it cannot read. It exports no alert for the cluster meanwhile, so "+feedAlertName+
+				" is quiet for it whatever its state: a restart that hangs, an unrecoverable I/O error or a "+
+				"journal error would not be announced. The alerts on node, device and cluster state still fire. "+
+				"The management API's log names the record and the error."),
+	}
+}
+
+func feedFiringAlert() map[string]any {
+	return map[string]any{
 		"alert": feedAlertName,
 		"expr":  feedExpression(),
 		"for":   "1m",
@@ -69,5 +95,5 @@ func feedAlerts() []any {
 				"The alert's message and details are in the control plane's alert list " +
 				"(GET /api/v2/clusters/{{ $labels.cluster }}/alerts). The runbook says what each kind means.",
 		},
-	}}
+	}
 }
