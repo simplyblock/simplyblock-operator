@@ -20,8 +20,8 @@ package cluster
 const (
 	// FDBNotReady says the control plane is not ready to accept a creation.
 	FDBNotReady = "FDBNotReady"
-	// BackupCredentialsError says the Secret spec.backup names cannot be
-	// resolved: missing, unreadable, or lacking the two keys.
+	// BackupCredentialsError says a Secret spec.backup names cannot be
+	// resolved: missing, unreadable, or without the keys or certificates it needs.
 	BackupCredentialsError = "BackupCredentialsError"
 	// InvalidConfig says a user-supplied field failed validation, which today
 	// means a URL that does not resolve to an external address.

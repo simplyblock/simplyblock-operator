@@ -139,6 +139,23 @@ spec:
                             description: Bucket is the bucket backups are written
                               to and read from.
                             type: string
+                          caBundleSecretRef:
+                            description: |-
+                              CABundleSecretRef names a Secret in the cluster's namespace whose ca.crt
+                              holds the PEM CA bundle the endpoint's certificate is verified against,
+                              for a store behind a private CA. Unset means the public trust store.
+                            properties:
+                              name:
+                                default: ""
+                                description: |-
+                                  Name of the referent.
+                                  This field is effectively required, but due to backwards compatibility is
+                                  allowed to be empty. Instances of this type with an empty value here are
+                                  almost certainly wrong.
+                                  More info: https://kubernetes.io/docs/concepts/overview/working-with-objects/names/#names
+                                type: string
+                            type: object
+                            x-kubernetes-map-type: atomic
                           credentials:
                             description: |-
                               Credentials is how this store's endpoint is authenticated to. Replaces
@@ -223,6 +240,12 @@ spec:
                         - message: credentials and the deprecated credentialsSecretRef
                             are exclusive
                           rule: '!(has(self.credentialsSecretRef) && has(self.credentials))'
+                        - message: caBundleSecretRef requires an https endpoint
+                          rule: '!has(self.caBundleSecretRef) || url(self.endpoint).getScheme()
+                            == ''https'''
+                        - message: caBundleSecretRef.name is required
+                          rule: '!has(self.caBundleSecretRef) || (has(self.caBundleSecretRef.name)
+                            && size(self.caBundleSecretRef.name) > 0)'
                       clusterMode:
                         default: Standard
                         description: |-

@@ -130,7 +130,7 @@ function normPPlan(o) {
     s3Backup: m.s3Backup || null, parameters: m.replicationParameters || {}}));
   const ready = drCondOK(o, "Ready");
   const siteStatus = Object.fromEntries((st.sites || []).map(s => [s.name, s]));
-  const sites = (sp.sites || []).map(s => Object.assign({name: s.name, cluster: s.cluster, zone: s.zone || "", region: s.region || "", veleroNamespace: s.veleroNamespace || ""},
+  const sites = (sp.sites || []).map(s => Object.assign({name: s.name, cluster: s.cluster, storageHost: s.storageHost || "", zone: s.zone || "", region: s.region || "", veleroNamespace: s.veleroNamespace || ""},
     {drCluster: (siteStatus[s.name] || {}).drCluster || "", classesApplied: !!(siteStatus[s.name] || {}).classesApplied, agentAvailable: (siteStatus[s.name] || {}).agentAvailable}));
   const pairs = (st.pairs || []).map(p => ({sites: p.sites || [], paths: p.paths || [], drPolicies: p.drPolicies || [], peerClassesResolved: !!p.peerClassesResolved}));
   return reg(Object.assign(base(o, "pplan"), {
@@ -442,6 +442,14 @@ const drhub = {
   drPolicies: () => k8s.list("DRPolicy").catch(() => []),
   drClusters: () => k8s.list("DRCluster").catch(() => []),
   managedClusters: () => k8s.list("ManagedCluster").catch(() => []),
+  // A token a cluster joins the stack with: a TokenRequest for OCM's bootstrap
+  // ServiceAccount, as dr-bootstrap token makes it.
+  joinToken: seconds => k8s.create("ServiceAccount", {apiVersion: "authentication.k8s.io/v1", kind: "TokenRequest", spec: {expirationSeconds: seconds}},
+    {namespace: "open-cluster-management", name: "agent-registration-bootstrap", subresource: "token"}).then(r => ((r || {}).status || {}).token || ""),
+  // The stack's API server CA, base64 as a kubeconfig carries it; "" when it
+  // cannot be read.
+  stackCA: () => k8s.get("ConfigMap", "kube-root-ca.crt", {namespace: "open-cluster-management"})
+    .then(cm => { const pem = ((cm || {}).data || {})["ca.crt"] || ""; return pem ? btoa(pem) : ""; }).catch(() => ""),
   events: (ns, name) => k8s.list("Event", {namespace: ns, fieldSelector: `involvedObject.name=${name}`}).catch(() => []),
 
   // scoped reads used by the layers

@@ -148,12 +148,24 @@ func TestMountOptionsAreSoftWithBoundedRetries(t *testing.T) {
 	}
 }
 
+// The volume context adds options to a mount and never replaces the standard
+// ones.
+func TestMountOptionsFromTheVolumeContextAreAdded(t *testing.T) {
+	got := mountOptionsFor(map[string]string{csicommon.CtxNFSMountOptions: "actimeo=0,nconnect=2"})
+	if want := append(slices.Clone(nfsMountOptions), "actimeo=0", "nconnect=2"); !slices.Equal(got, want) {
+		t.Errorf("options = %v, want %v", got, want)
+	}
+	if got := mountOptionsFor(nil); !slices.Equal(got, nfsMountOptions) {
+		t.Errorf("options without the key = %v, want %v", got, nfsMountOptions)
+	}
+}
+
 // A namespace with no usable NGUID cannot be mapped, so staging refuses rather
 // than mounting something that will quietly route through the MDS.
 func TestStageRefusesAnUnusableNGUID(t *testing.T) {
 	m := &fakeNFSMounter{}
 	err := stagePNFS(context.Background(), m, t.TempDir(),
-		"10.43.0.1", "/var/lib/simplyblock/exports/export", "", "/dev/nvme0n1")
+		"10.43.0.1", "/var/lib/simplyblock/exports/export", "", "/dev/nvme0n1", nfsMountOptions)
 	if err == nil {
 		t.Fatal("staged a namespace with no NGUID")
 	}
@@ -289,7 +301,8 @@ func TestUnstageDetachesOnlyWhatDidNotUnmount(t *testing.T) {
 func TestStageReportsAMountFailure(t *testing.T) {
 	m := &fakeNFSMounter{mountErr: errors.New("mount.nfs: connection refused")}
 	err := stagePNFS(context.Background(), m, t.TempDir(),
-		"10.43.0.1", "/var/lib/simplyblock/exports/export", "71714b79784f4b54756f65624e495374", "/dev/nvme0n1")
+		"10.43.0.1", "/var/lib/simplyblock/exports/export", "71714b79784f4b54756f65624e495374", "/dev/nvme0n1",
+		nfsMountOptions)
 	if err == nil {
 		t.Fatal("a failed mount returned no error")
 	}

@@ -35,7 +35,7 @@ func (r *StorageNodeReconciler) foldAllowList(
 		return nil
 	}
 	patch := client.MergeFromWithOptions(node.DeepCopy(), client.MergeFromWithOptimisticLock{})
-	node.Spec.Config.DeviceNames = mergePCIAddresses(slices.Clone(allow), node.Spec.Config.DeviceNames)
+	node.Spec.Config.SetDevices(mergePCIAddresses(slices.Clone(allow), node.Spec.Config.Devices()))
 	node.Spec.Config.PcieAllowList = nil //nolint:staticcheck // SA1019: the deprecated field is kept, and read, for one release
 	if err := r.Patch(ctx, node, patch); err != nil {
 		return fmt.Errorf("fold node %s's pcieAllowList into deviceNames: %w", node.Name, err)

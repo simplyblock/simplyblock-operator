@@ -23,6 +23,8 @@ package deployment
 import (
 	"context"
 	"fmt"
+	"maps"
+	"slices"
 	"sort"
 	"strings"
 
@@ -35,6 +37,7 @@ import (
 
 	simplyblockv1alpha2 "github.com/simplyblock/simplyblock-operator/api/v1alpha2"
 	"github.com/simplyblock/simplyblock-operator/internal/erasurecoding"
+	"github.com/simplyblock/simplyblock-operator/internal/utils"
 )
 
 // finding is one thing validation found, carrying the reason its event is raised
@@ -83,6 +86,14 @@ func (r *ClusterDeploymentConfigReconciler) validate(
 		})
 	}
 
+	// One finding for all of them: an event is raised once per reason, and a
+	// second value that is not a size would otherwise go unreported.
+	if sizes := HugePagesSizeProblems(config); len(sizes) > 0 {
+		findings = append(findings, finding{
+			reason: InvalidHugePagesSize, message: strings.Join(sizes, "; "),
+		})
+	}
+
 	if found := r.groupsWithoutDevices(config); len(found) > 0 {
 		findings = append(findings, finding{
 			reason: DeviceNotFound,
@@ -111,6 +122,18 @@ func (r *ClusterDeploymentConfigReconciler) validate(
 		findings = append(findings, finding{reason: TooManyFailureDomains, message: overflow})
 	}
 
+	if found := workersSharingAHostname(config); len(found) > 0 {
+		findings = append(findings, finding{
+			reason: WorkersShareAHostname,
+			message: fmt.Sprintf(
+				"workers %s share the first label of their names, which is the name a "+
+					"worker's storage node API is published under, so the control plane "+
+					"would reach one worker's agent when it means the other's: give the "+
+					"Kubernetes nodes names that differ before the first dot",
+				strings.Join(found, "; ")),
+		})
+	}
+
 	if found := duplicateWorkers(config); len(found) > 0 {
 		findings = append(findings, finding{
 			reason: WorkerNotFound,
@@ -124,7 +147,7 @@ func (r *ClusterDeploymentConfigReconciler) validate(
 
 	// What spans one cluster spans one node set of a supercluster's document,
 	// since each node set becomes a member cluster (design-superclusters.md
-	// §5.1): its stripe, its interfaces, and its limits.
+	// §5.1): its stripe, its network attachments, and its limits.
 	stripe, err := ClusterStripeChecks(ctx, r.Client, config.Namespace, config)
 	if err != nil {
 		return nil, err
@@ -133,7 +156,7 @@ func (r *ClusterDeploymentConfigReconciler) validate(
 		findings = append(findings, finding{reason: check.Reason, message: check.Message})
 	}
 	for _, scope := range clusterScopes(config, members) {
-		if found := conflictingInterfaces(scope.document); found != "" {
+		if found := conflictingAttachments(scope.document); found != "" {
 			findings = append(findings, finding{reason: WorkerNotFound, message: scope.prefix + found})
 		}
 		if found := failureDomainLayoutRefusal(scope.document); found != "" {
@@ -222,47 +245,58 @@ func duplicateWorkers(config *simplyblockv1alpha2.ClusterDeploymentConfig) []str
 	return sortedKeys(repeated)
 }
 
-// conflictingInterfaces reports groups that name different network interfaces.
+// workersSharingAHostname lists the workers of the document whose names begin
+// with the same DNS label, grouped by that label.
 //
-// A DaemonSet is one object for every node it schedules and its pod template
-// cannot differ per group, so the interfaces are the cluster's whichever group
-// states them. A document whose groups disagree therefore describes something the
-// expansion cannot build, and taking the first silently would bind every node to
-// one group's network while the document said otherwise.
-func conflictingInterfaces(config *simplyblockv1alpha2.ClusterDeploymentConfig) string {
-	mgmt := map[string]struct{}{}
-	data := map[string]struct{}{}
+// A worker's storage node API is published in the cluster's headless Service
+// under the first label of the worker's name (utils.NodeHostnameLabel), and the
+// control plane reaches the agent by that name. vm12.site-a and vm12.site-b are
+// two Kubernetes nodes and one published name with two addresses behind it: the
+// control plane read one worker's drives and told the other to bind them, and
+// the node add failed on a PCI address its host does not have (lab, 2026-12-15).
+// With the same drive layout on both it would not have failed.
+func workersSharingAHostname(config *simplyblockv1alpha2.ClusterDeploymentConfig) []string {
+	byLabel := map[string]map[string]struct{}{}
+	for _, set := range config.Spec.NodeSets {
+		for _, group := range set.Groups {
+			for _, worker := range group.Workers {
+				label := utils.NodeHostnameLabel(worker)
+				if byLabel[label] == nil {
+					byLabel[label] = map[string]struct{}{}
+				}
+				byLabel[label][worker] = struct{}{}
+			}
+		}
+	}
+	var shared []string
+	for _, label := range slices.Sorted(maps.Keys(byLabel)) {
+		if len(byLabel[label]) > 1 {
+			shared = append(shared, strings.Join(sortedKeys(byLabel[label]), " and "))
+		}
+	}
+	return shared
+}
+
+// conflictingAttachments reports groups that attach their storage nodes through
+// different NetworkAttachmentDefinitions.
+//
+// The groups of one cluster attach through the same definitions, as the API's
+// networkAttachment field states. Host NICs are not held to that: each storage
+// node is added with its own group's mgmtInterface and dataInterfaces, so
+// groups whose machines name their NICs differently share a cluster.
+func conflictingAttachments(config *simplyblockv1alpha2.ClusterDeploymentConfig) string {
 	attachments := map[string]struct{}{}
 	for _, set := range config.Spec.NodeSets {
 		for _, group := range set.Groups {
 			if attachment := group.NetworkAttachment; attachment != nil {
 				attachments[attachmentLabel(attachment)] = struct{}{}
 			}
-			if group.MgmtInterface != "" {
-				mgmt[group.MgmtInterface] = struct{}{}
-			}
-			if len(group.DataInterfaces) > 0 {
-				data[strings.Join(group.DataInterfaces, ",")] = struct{}{}
-			}
 		}
-	}
-
-	if len(mgmt) > 1 {
-		return fmt.Sprintf(
-			"the groups name different management interfaces (%s), and one DaemonSet "+
-				"serves every node of a cluster, so they cannot differ",
-			strings.Join(sortedKeys(mgmt), ", "))
-	}
-	if len(data) > 1 {
-		return fmt.Sprintf(
-			"the groups name different data interfaces (%s), and one DaemonSet serves "+
-				"every node of a cluster, so they cannot differ",
-			strings.Join(sortedKeys(data), "; "))
 	}
 	if len(attachments) > 1 {
 		return fmt.Sprintf(
-			"the groups name different network attachments (%s), and one DaemonSet serves "+
-				"every node of a cluster, so they cannot differ",
+			"the groups name different network attachments (%s), and the groups of a "+
+				"cluster attach through the same definitions",
 			strings.Join(sortedKeys(attachments), "; "))
 	}
 	return ""
@@ -625,4 +659,28 @@ func groupsWithNetworkAttachments(config *simplyblockv1alpha2.ClusterDeploymentC
 		}
 	}
 	return attached
+}
+
+// HugePagesSizeProblems reports every minHugePagesSize of the document that does
+// not read as a size: the cluster's own, and each node set's override.
+//
+// Admission and the controller's validation both read it. The field is copied
+// into the StorageCluster the document creates, which is refused with such a
+// value, and by then the document is approved and cannot be corrected.
+func HugePagesSizeProblems(config *simplyblockv1alpha2.ClusterDeploymentConfig) []string {
+	var problems []string
+	if template := config.Spec.Cluster; template != nil && template.MinHugePagesSize != "" {
+		if _, err := utils.ParseHugePagesSize(template.MinHugePagesSize); err != nil {
+			problems = append(problems, fmt.Sprintf("spec.cluster.%v", err))
+		}
+	}
+	for _, set := range config.Spec.NodeSets {
+		if set.Cluster == nil || set.Cluster.MinHugePagesSize == "" {
+			continue
+		}
+		if _, err := utils.ParseHugePagesSize(set.Cluster.MinHugePagesSize); err != nil {
+			problems = append(problems, fmt.Sprintf("node set %s: cluster.%v", set.Name, err))
+		}
+	}
+	return problems
 }

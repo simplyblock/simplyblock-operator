@@ -34,19 +34,25 @@ http://simplyblock-webappapi.{{ .Release.Namespace }}.svc:5000
 
 {{/*
 Volume named "tls" holding only ca.crt, for client-only consumers without mTLS.
-Projects ca.crt out of simplyblock-ca-bundle-tls, a Certificate issued by the
-chart's ClusterIssuer into the release namespace. The root CA secret lives in
-the cert-manager namespace and cannot be mounted directly.
+Projects ca.crt out of simplyblock-ca-bundle-tls, a Certificate the operator
+issues into the release namespace in every profile (controlplane_certificates.yaml
+says which certificates are whose). The root CA secret lives
+in the cert-manager namespace and cannot be mounted directly.
 Caller pipes through `nindent N`.
 */}}
 {{- define "simplyblock.caVolume" -}}
 {{- if .Values.tls.enabled -}}
 - name: tls
   secret:
-    # simplyblock-ca-bundle-tls is issued in the release namespace by the chart's
+    # simplyblock-ca-bundle-tls is issued in the release namespace from the CA
     # ClusterIssuer, so pods can mount it. The CA secret itself lives in the
     # cert-manager namespace and is not directly mountable from here.
     secretName: simplyblock-ca-bundle-tls
+    # Optional because the operator issues it (prerequisites.CAChainKeeper),
+    # and the operator's own pod mounts this volume: required, the pod would
+    # wait for a Secret only it can create. The CA is read per connection and
+    # lands once cert-manager issues it.
+    optional: true
     items:
     - key: ca.crt
       path: ca.crt
@@ -92,19 +98,77 @@ Caller pipes through `nindent N` to land it inside a `volumeMounts:` list.
 {{- end -}}
 
 {{/*
+"true" when the cluster serves cert-manager.io/v1, and empty otherwise.
+
+`helm install` and `helm upgrade` read this from the cluster. `helm template`
+reads it from --api-versions and serves nothing else, and Argo CD passes the
+destination cluster's API versions the same way, so a render without them reads
+as a cluster without cert-manager.
+*/}}
+{{- define "simplyblock.certManagerServed" -}}
+{{- if .Capabilities.APIVersions.Has "cert-manager.io/v1" -}}
+true
+{{- end -}}
+{{- end -}}
+
+{{/*
+"true" when the operator installs cert-manager for this release: the release
+runs its own control plane (the standalone profile), the control plane serves
+TLS, and controlplane.local.prerequisites.installCertManager is not false.
+That is the condition the ControlPlane controller installs it under
+(wantedPrerequisites), read from the values the chart renders the ControlPlane
+from.
+*/}}
+{{- define "simplyblock.operatorInstallsCertManager" -}}
+{{- $prerequisites := .Values.controlplane.local.prerequisites | default dict -}}
+{{- if and .Values.tls.enabled (eq .Values.deployment.profile "standalone") (ne $prerequisites.installCertManager false) -}}
+true
+{{- end -}}
+{{- end -}}
+
+{{/*
+"true" when the admission webhooks take their serving certificate from
+cert-manager: TLS is on and the cluster serves cert-manager already.
+
+Where the operator is still to install cert-manager, the webhooks start on the
+self-signed certificate instead. The operator refuses SB_TLS_PROVIDER=cert-manager
+on a cluster that does not serve cert-manager.io/v1, and its controllers, the one
+that installs cert-manager among them, wait for the webhooks, so asking for
+cert-manager there would stop the install that brings it. The next render against
+the cluster, a `helm upgrade` or a GitOps sync, finds cert-manager served and
+moves the webhooks onto it.
+*/}}
+{{- define "simplyblock.webhookCertManager" -}}
+{{- if and .Values.tls.enabled (include "simplyblock.certManagerServed" .) -}}
+true
+{{- end -}}
+{{- end -}}
+
+{{/*
+"true" when the chart issues the Control Center's client certificate: the
+console reads the control plane over mutual TLS. Nothing else issues it, so
+this is the one Certificate a release that defers cert-manager to the operator
+cannot render.
+*/}}
+{{- define "simplyblock.controlCenterClientCertificate" -}}
+{{- if and .Values.tls.enabled .Values.tls.mutual_enabled .Values.controlCenter.enabled (include "sbcc.controlPlaneUrl" .) -}}
+true
+{{- end -}}
+{{- end -}}
+
+{{/*
 The operator's TLS environment.
 
 It carries one thing: SB_TLS_PROVIDER=cert-manager, which tells the admission
 webhooks to get their serving certificate from cert-manager rather than from
-the self-signed fallback (cert-manager is already required for the rest of
-this chart's TLS). The installation's own TLS is stated by the ControlPlane
-(spec.source.local.tls) and read from it, so nothing else about TLS is set
-here. The webhook certificate has to exist before the manager starts, which is
-before any ControlPlane can be read.
+the self-signed fallback, set under simplyblock.webhookCertManager. The
+installation's own TLS is stated by the ControlPlane (spec.source.local.tls) and
+read from it, so nothing else about TLS is set here. The webhook certificate has
+to exist before the manager starts, which is before any ControlPlane can be read.
 Caller pipes through `nindent N`.
 */}}
 {{- define "simplyblock.tlsEnv" -}}
-{{- if .Values.tls.enabled }}
+{{- if include "simplyblock.webhookCertManager" . }}
 - name: SB_TLS_PROVIDER
   value: "cert-manager"
 {{- end }}
@@ -141,7 +205,7 @@ is served in plaintext.
 
 csiLink.certSecret names one the deployer provides. Otherwise the link follows
 tls.enabled like everything else in this chart: the certificate is issued into
-simplyblock-csi-link-tls, by the chart's ClusterIssuer under cert-manager
+simplyblock-csi-link-tls, by the operator's CA ClusterIssuer under cert-manager
 (csi-link-svc.yaml) or by the service-CA operator on OpenShift (the Service's
 serving-cert annotation).
 */}}

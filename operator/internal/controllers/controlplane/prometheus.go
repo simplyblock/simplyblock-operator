@@ -76,12 +76,14 @@ const (
 )
 
 // prometheusObjects is the account, its token, its discovery grant, the
-// monitors, the Prometheus resource, its Service, its alert rules, and the
-// account's grant to scrape the operator's own metrics. That grant and the
-// operator's monitor come last: an object the API server refuses stops the
-// step at that object, and the server itself must not wait on them.
+// monitors, the Prometheus resource, its Service, its alert rules, the
+// Alertmanager the alerts go to (alertmanager.go), and the account's grant to
+// scrape the operator's own metrics. That grant and the operator's monitor
+// come last: an object the API server refuses stops the step at that object,
+// and the server itself must not wait on them.
 func prometheusObjects(cp *simplyblockv1alpha2.ControlPlane) []client.Object {
 	ns := cp.Namespace
+	//nolint:prealloc // the literal is the declaration; the appends below keep the order
 	objects := []client.Object{
 		serviceAccount(ns, prometheusServiceAccount, nil),
 		prometheusToken(ns),
@@ -96,10 +98,14 @@ func prometheusObjects(cp *simplyblockv1alpha2.ControlPlane) []client.Object {
 		prometheusDisruptionBudget(ns),
 		problemRules(ns),
 		reconcileLagRules(ns),
+		stateRules(ns),
+	}
+	objects = append(objects, alertmanagerObjects(cp)...)
+	objects = append(objects,
 		metricsReaderClusterRole(),
 		metricsReaderClusterRoleBinding(ns),
 		operatorMetricsMonitor(ns),
-	}
+	)
 	if cp.Spec.Source.Local.MonitoringEnabled() {
 		objects = append(objects, fdbExporterMonitor(ns))
 	}
@@ -322,6 +328,7 @@ func prometheusResource(cp *simplyblockv1alpha2.ControlPlane) *unstructured.Unst
 		"serviceMonitorSelector": selector,
 		"podMonitorSelector":     selector,
 		"ruleSelector":           selector,
+		"alerting":               prometheusAlerting(cp.Namespace),
 		"resources":              resources("100m", "512Mi", "500m", "1Gi"),
 		"storage": map[string]any{
 			// Marked deprecated in the prometheus-operator's CRD (v0.95.2:

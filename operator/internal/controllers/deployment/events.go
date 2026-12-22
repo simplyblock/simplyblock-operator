@@ -22,6 +22,16 @@ const (
 	// while it is still a draft, rather than after somebody approved it.
 	WorkerNotFound = "WorkerNotFound"
 
+	// InvalidHugePagesSize is a minHugePagesSize that does not read as a size.
+	// The StorageCluster the document creates would be refused with it, after
+	// the approval that made the document immutable.
+	InvalidHugePagesSize = "InvalidHugePagesSize"
+
+	// WorkersShareAHostname is two workers of the document whose names begin
+	// with the same DNS label, the name a worker's storage node API is
+	// published under.
+	WorkersShareAHostname = "WorkersShareAHostname"
+
 	// NoManagementInterface is a group that names no interface for the storage
 	// nodes to bind their management address to.
 	NoManagementInterface = "NoManagementInterface"
@@ -62,6 +72,10 @@ const (
 	// AwaitingNodes is the expansion waiting for a node it created to come
 	// online before it asks for the cluster to be activated.
 	AwaitingNodes = "AwaitingNodes"
+	// AwaitingNodeAdds is the expansion with every node online, waiting for the
+	// control plane to finish adding the last of them before it asks for the
+	// activation.
+	AwaitingNodeAdds = "AwaitingNodeAdds"
 	// ActivatedLate is a document that failed waiting for its nodes and whose
 	// nodes then came online: the activation it still owed was asked for.
 	ActivatedLate = "ActivatedLate"

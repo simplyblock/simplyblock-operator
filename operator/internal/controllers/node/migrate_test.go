@@ -22,6 +22,7 @@ package node
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 
 	corev1 "k8s.io/api/core/v1"
@@ -34,6 +35,7 @@ import (
 	"github.com/simplyblock/atlas/ptr"
 
 	simplyblockv1alpha2 "github.com/simplyblock/simplyblock-operator/api/v1alpha2"
+	"github.com/simplyblock/simplyblock-operator/internal/cpinformer/subscriptions"
 	"github.com/simplyblock/simplyblock-operator/internal/utils"
 )
 
@@ -167,8 +169,8 @@ func TestPreparingWritesTheTargetsConfigurationAndLabelsIt(t *testing.T) {
 	ops.Spec.Migrate.NewSsdPcie = []string{"0000:04:00.0"}
 
 	done, err := performing(t, r, ops, stepPreparing)
-	if err != nil {
-		t.Fatalf("preparing: %v", err)
+	if !blockedOn(err, TargetNotPrepared) {
+		t.Fatalf("preparing: %v, want the step waiting on the target's pod under %s", err, TargetNotPrepared)
 	}
 	if done {
 		t.Error("the step finished before the target's pod was ready")
@@ -229,7 +231,7 @@ func TestPreparingWaitsForTheNameToResolveAndNotOnlyForThePod(t *testing.T) {
 // migration relocates a node that is still online, and the control plane refuses
 // a non-forced restart of one that is not already offline.
 func TestTheRelocationRestartIsAimedAtTheTargetAndForced(t *testing.T) {
-	api := aControlPlane()
+	api := aControlPlane().onTheWorkerItWasOn()
 	r, _ := anOpsWorld(t, api, aWorker(opsTarget, true))
 
 	done, err := performing(t, r, aRelocation(), stepRelocating)
@@ -253,7 +255,7 @@ func TestTheRelocationRestartIsAimedAtTheTargetAndForced(t *testing.T) {
 
 // An operation that states the flag means it, including to turn the default off.
 func TestAStatedForceOutranksTheRelocationsDefault(t *testing.T) {
-	api := aControlPlane()
+	api := aControlPlane().onTheWorkerItWasOn()
 	r, _ := anOpsWorld(t, api, aWorker(opsTarget, true))
 	ops := aRelocation()
 	ops.Spec.Force = ptr.To(false)
@@ -266,21 +268,148 @@ func TestAStatedForceOutranksTheRelocationsDefault(t *testing.T) {
 	}
 }
 
-// A node that has left online has begun its restart, which is the observation
-// this step exists to make. There is nothing left to issue.
+// A node that has left online after the restart was issued has begun it, which
+// is the observation this step exists to make. There is nothing left to issue.
 func TestTheRelocationIsOverWhenTheNodeHasLeftOnline(t *testing.T) {
-	api := aControlPlane().reporting(nodeStatusInRestart)
-	r, _ := anOpsWorld(t, api, aWorker(opsTarget, true))
+	api := aControlPlane().onTheWorkerItWasOn()
+	r, apiClient := anOpsWorld(t, api, aWorker(opsTarget, true))
+	if _, err := performing(t, r, aRelocation(), stepRelocating); err != nil {
+		t.Fatalf("relocating: %v", err)
+	}
+	api.reporting(nodeStatusInRestart)
 
-	done, err := performing(t, r, aRelocation(), stepRelocating)
+	done, err := performing(t, r, operationRead(t, apiClient, "a-relocation"), stepRelocating)
 	if err != nil {
 		t.Fatalf("relocating: %v", err)
 	}
 	if !done {
 		t.Error("the step did not finish although the node had left online")
 	}
-	if asked := api.asked("RestartNode"); asked != 0 {
-		t.Errorf("a second restart was issued %d time(s) against a node already restarting", asked)
+	if asked := api.asked("RestartNode"); asked != 1 {
+		t.Errorf("RestartNode was issued %d time(s), want the one that started the restart", asked)
+	}
+}
+
+// The node of a host that died is offline before the relocation begins, and it
+// is the node a relocation is most needed for. Read as a restart already under
+// way, it was never restarted onto the target, and the operation waited for a
+// node nothing was bringing back until its deadline failed it.
+func TestANodeThatIsAlreadyDownIsRestartedOnTheTarget(t *testing.T) {
+	api := aControlPlane().reporting(nodeStatusOffline)
+	r, apiClient := anOpsWorld(t, api, aWorker(opsTarget, true))
+
+	done, err := performing(t, r, aRelocation(), stepRelocating)
+	if err != nil {
+		t.Fatalf("relocating: %v", err)
+	}
+	if done {
+		t.Error("the step finished in the pass that issued the restart")
+	}
+	if len(api.restarts) != 1 {
+		t.Fatalf("%d restarts were issued against a node that is offline, want one", len(api.restarts))
+	}
+	if api.restarts[0].NodeAddress != utils.StorageNodeSetAPIAddress(opsTarget, opsNamespace, atlaskube.ConstantWorkloadNames()) {
+		t.Errorf("the restart names %q, want the target's per-pod address",
+			api.restarts[0].NodeAddress)
+	}
+
+	done, err = performing(t, r, operationRead(t, apiClient, "a-relocation"), stepRelocating)
+	if err != nil {
+		t.Fatalf("relocating: %v", err)
+	}
+	if !done {
+		t.Error("the step did not finish although the restart was issued and the node is not online")
+	}
+	if asked := api.asked("RestartNode"); asked != 1 {
+		t.Errorf("RestartNode was issued %d time(s), want one", asked)
+	}
+}
+
+// A restart this operation did not issue is not the relocation: it ends on the
+// host the node was on. The control plane refuses a second driver without
+// saying so, so the step waits for that restart to be over and issues nothing.
+func TestARestartSomebodyElseIsDrivingIsNotTheRelocation(t *testing.T) {
+	for _, status := range []string{nodeStatusInRestart, nodeStatusInShutdown} {
+		api := aControlPlane().reporting(status)
+		r, _ := anOpsWorld(t, api, aWorker(opsTarget, true))
+
+		done, err := performing(t, r, aRelocation(), stepRelocating)
+		if err != nil {
+			t.Fatalf("relocating a node that is %s: %v", status, err)
+		}
+		if done {
+			t.Errorf("the step finished on a node that is %s by a restart it did not issue", status)
+		}
+		if asked := api.asked("RestartNode"); asked != 0 {
+			t.Errorf("RestartNode was issued %d time(s) into a node that is %s", asked, status)
+		}
+	}
+}
+
+// relocationHeld runs one pass of a new relocation against a cluster the
+// control plane reports degraded, with the relocated node in the given status
+// and the named nodes down, and reports whether the cluster gate held it.
+func relocationHeld(t *testing.T, own string, down ...*simplyblockv1alpha2.StorageNode) bool {
+	t.Helper()
+	ops := aRelocation()
+	ops.Finalizers = []string{OpsFinalizer}
+	objects := make([]client.Object, 0, 4+len(down))
+	objects = append(objects, ops, aWorker(opsTarget, true),
+		aNodeIn("node-b", "worker-b", rackB), aNodeIn("node-c", "worker-c", rackC))
+	for _, node := range down {
+		node.Status.Status = nodeStatusOffline
+		objects = append(objects, node)
+	}
+	r, apiClient := anOpsWorld(t, aControlPlane().reporting(own), objects...)
+	laidOutInDomains(t, apiClient, "1x1")
+
+	var node simplyblockv1alpha2.StorageNode
+	key := client.ObjectKey{Namespace: opsNamespace, Name: opsNodeName}
+	if err := apiClient.Get(context.Background(), key, &node); err != nil {
+		t.Fatalf("reading the node: %v", err)
+	}
+	node.Status.Status = own
+	if err := apiClient.Status().Update(context.Background(), &node); err != nil {
+		t.Fatalf("reporting the node %s: %v", own, err)
+	}
+	r.Clusters = &deliveredCluster{synced: true, reading: subscriptions.ClusterDTO{
+		ID: opsClusterID, Status: utils.ClusterStatusDegraded,
+	}}
+
+	pass(t, r, "a-relocation")
+	return announcedReason(r, ClusterNotReady)
+}
+
+// The node of a host that died is what degrades its cluster, and the relocation
+// is what brings it back. Held until the cluster was active, it waited on the
+// very thing it was there to repair.
+func TestTheRelocationOfANodeThatIsDownIsAdmittedToTheClusterItDegraded(t *testing.T) {
+	if relocationHeld(t, nodeStatusOffline) {
+		t.Error("the relocation was held on a cluster that only its own node degraded")
+	}
+}
+
+// Every node of one failure domain moving to new hosts at once is one domain's
+// worth of unavailability, so none of the relocations waits for another.
+func TestTheRelocationsOfAFailureDomainThatIsDownAreAdmittedTogether(t *testing.T) {
+	if relocationHeld(t, nodeStatusOffline, aNodeIn("node-a2", "worker-a2", rackA)) {
+		t.Error("the relocation was held on a cluster that only its own failure domain degraded")
+	}
+}
+
+// A node down in another failure domain is not something this relocation
+// repairs, and the cluster is not one to restart a node into.
+func TestTheRelocationOfANodeThatIsDownWaitsOnAClusterAnotherDomainDegraded(t *testing.T) {
+	if !relocationHeld(t, nodeStatusOffline, aNodeIn("node-b2", "worker-b2", rackB)) {
+		t.Error("the relocation was admitted although a node of another failure domain is down")
+	}
+}
+
+// A relocation of a node that is still serving takes a node out of a cluster
+// that is already degraded, whichever domain degraded it.
+func TestTheRelocationOfANodeStillServingWaitsOnADegradedCluster(t *testing.T) {
+	if !relocationHeld(t, nodeStatusOnline, aNodeIn("node-a2", "worker-a2", rackA)) {
+		t.Error("the relocation of a node that is online was admitted to a degraded cluster")
 	}
 }
 
@@ -332,6 +461,7 @@ func TestAPromoteIsRefusedWhileTheNodeIsNotBack(t *testing.T) {
 func TestThePromoteIsFollowedByTheTopologyRepoint(t *testing.T) {
 	api := aControlPlane()
 	r, apiClient := anOpsWorld(t, api, aWorker(opsTarget, true))
+	listingDevices(t, apiClient, "0000:02:00.0")
 	ops := aRelocation()
 	ops.Spec.Migrate.NewSsdPcie = []string{"0000:04:00.0"}
 
@@ -355,10 +485,9 @@ func TestThePromoteIsFollowedByTheTopologyRepoint(t *testing.T) {
 		t.Errorf("the node still names worker %q, so Kubernetes and the control plane disagree",
 			node.Spec.WorkerNode)
 	}
-	if len(node.Spec.Config.DeviceNames) != 1 ||
-		node.Spec.Config.DeviceNames[0] != "0000:04:00.0" {
+	if got := node.Spec.Config.Devices(); len(got) != 2 || got[1] != "0000:04:00.0" {
 		t.Errorf("the device list is %v, want the drives the migration bound on the target",
-			node.Spec.Config.DeviceNames)
+			node.Spec.Config.Devices())
 	}
 }
 
@@ -495,5 +624,298 @@ func TestTheReleaseAfterThePromoteTrustsTheRepointOverTheCache(t *testing.T) {
 	if _, still := worker.Labels[atlaskube.LabelStorageNodeSet]; still {
 		t.Errorf("the origin still carries the storage-plane label (%v) although no node is on it",
 			worker.Labels)
+	}
+}
+
+// onTheWorkerItWasOn has the control plane place the node under operation on
+// the worker it is being moved off: an address that is not the target's, and
+// that worker's name, with the node's port after it, as the hostname.
+func (c *scriptedControlPlane) onTheWorkerItWasOn() *scriptedControlPlane {
+	reading := c.nodes[opsNodeID]
+	reading.ManagementIP, reading.Hostname = "10.0.0.9", opsWorker+"_4420"
+	c.nodes[opsNodeID] = reading
+	return c
+}
+
+// blockedOn reports whether a step answered that it is waiting, for the given
+// reason.
+func blockedOn(err error, reason string) bool {
+	var blocked *blockedStepError
+	return errors.As(err, &blocked) && blocked.reason == reason
+}
+
+// A relocation restart that fails leaves the node offline, and the control
+// plane's own restart of an offline node brings it back on the host it was on.
+// Read as the relocation finishing, that node was promoted and re-pointed to a
+// worker it was never on, and the worker it ran on lost its agent. A node
+// online anywhere but on the target has not been relocated, and the restart is
+// made again.
+func TestANodeBackOnTheHostItWasOnHasNotBeenRelocated(t *testing.T) {
+	api := aControlPlane().onTheWorkerItWasOn()
+	r, _ := anOpsWorld(t, api, aWorker(opsTarget, true))
+
+	done, err := performing(t, r, aRelocation(), stepAwaitingNode)
+	if done {
+		t.Error("the wait finished against a node that is online on the host it was on")
+	}
+	if !blockedOn(err, RelocationNotLanded) {
+		t.Errorf("err = %v, want the step waiting on %s", err, RelocationNotLanded)
+	}
+	if len(api.restarts) != 1 {
+		t.Fatalf("%d restarts were issued, want the relocation made again", len(api.restarts))
+	}
+	if api.restarts[0].NodeAddress != utils.StorageNodeSetAPIAddress(opsTarget, opsNamespace, atlaskube.ConstantWorkloadNames()) {
+		t.Errorf("the restart names %q, want the target's per-pod address", api.restarts[0].NodeAddress)
+	}
+}
+
+// A node left offline by a relocation restart that failed is not on its way
+// anywhere, and waiting for it is waiting for the control plane to bring it
+// back where it was.
+func TestANodeLeftOfflineIsRelocatedAgain(t *testing.T) {
+	api := aControlPlane().reporting(nodeStatusOffline).onTheWorkerItWasOn()
+	r, apiClient := anOpsWorld(t, api, aWorker(opsTarget, true))
+
+	done, err := performing(t, r, aRelocation(), stepAwaitingNode)
+	if done || !blockedOn(err, RelocationNotLanded) {
+		t.Errorf("done = %v, err = %v, want the step waiting on %s", done, err, RelocationNotLanded)
+	}
+	// Within the lease of the call it has just made, a second pass makes none.
+	if _, err := performing(t, r, operationRead(t, apiClient, "a-relocation"), stepAwaitingNode); !blockedOn(err, RelocationNotLanded) {
+		t.Errorf("err = %v, want the step still waiting on %s", err, RelocationNotLanded)
+	}
+	if asked := api.asked("RestartNode"); asked != 1 {
+		t.Errorf("RestartNode was issued %d time(s) within one lease, want one", asked)
+	}
+}
+
+// A node on its way is waited on, and nothing is sent into its restart.
+func TestANodeStillRestartingIsWaitedOnAndNotRestarted(t *testing.T) {
+	api := aControlPlane().reporting(nodeStatusInRestart).onTheWorkerItWasOn()
+	r, _ := anOpsWorld(t, api, aWorker(opsTarget, true))
+
+	done, err := performing(t, r, aRelocation(), stepAwaitingNode)
+	if done || err != nil {
+		t.Errorf("done = %v, err = %v, want a quiet wait", done, err)
+	}
+	if asked := api.asked("RestartNode"); asked != 0 {
+		t.Errorf("RestartNode was issued %d time(s) into a restart under way", asked)
+	}
+}
+
+// A storage plane on a network of its own reports an address Kubernetes does
+// not list, and a worker whose Kubernetes name is fully qualified reports the
+// short one. The worker's name in the node's hostname places it all the same.
+func TestTheNodesHostnamePlacesItWhereItsAddressDoesNot(t *testing.T) {
+	target := aWorker(opsTarget+".zone-a.example.internal", true)
+	other := aWorker(opsWorker+".zone-a.example.internal", true)
+
+	if !onWorker(NodeReading{ManagementIP: "192.168.50.7", Hostname: opsTarget + "_4420"}, target) {
+		t.Error("a node whose hostname is the worker's short name was not placed on it")
+	}
+	if onWorker(NodeReading{ManagementIP: "192.168.50.7", Hostname: opsTarget + "_4420"}, other) {
+		t.Error("a node was placed on a worker its hostname does not name")
+	}
+	if onWorker(NodeReading{}, target) {
+		t.Error("a node the control plane places nowhere was placed on the target")
+	}
+}
+
+// The promote retires the devices the restart did not find, and the re-point
+// after it hands the worker the node is really on to the release. Neither is
+// done to a node that is online somewhere else.
+func TestANodeThatIsNotOnTheTargetIsNotPromoted(t *testing.T) {
+	api := aControlPlane().onTheWorkerItWasOn()
+	r, apiClient := anOpsWorld(t, api, aWorker(opsTarget, true))
+
+	done, err := performing(t, r, aRelocation(), stepPromoting)
+	if done || !blockedOn(err, RelocationNotLanded) {
+		t.Errorf("done = %v, err = %v, want the step waiting on %s", done, err, RelocationNotLanded)
+	}
+	if asked := api.asked("Promote"); asked != 0 {
+		t.Errorf("Promote was issued %d time(s) for a node that is not on the target", asked)
+	}
+	var node simplyblockv1alpha2.StorageNode
+	key := client.ObjectKey{Namespace: opsNamespace, Name: opsNodeName}
+	if err := apiClient.Get(context.Background(), key, &node); err != nil {
+		t.Fatalf("reading the node: %v", err)
+	}
+	if node.Spec.WorkerNode != opsWorker {
+		t.Errorf("the node was re-pointed to %s although it is not there", node.Spec.WorkerNode)
+	}
+}
+
+// configuredAs is a worker as the OpenShift machine-config daemon annotates it.
+func configuredAs(worker *corev1.Node, current, desired, state string) *corev1.Node {
+	worker.Annotations = map[string]string{
+		machineConfigCurrent: current, machineConfigDesired: desired, machineConfigState: state,
+	}
+	return worker
+}
+
+// On OpenShift the label moves the target into the storage workers'
+// machine-config pool, which rolls its configuration onto the worker and
+// reboots it. The agent pod is Ready and in DNS well before that, and a restart
+// sent then found no isolated cores and failed. Preparing holds until the
+// target runs what the cluster's storage workers run.
+func TestPreparingWaitsForTheTargetToTakeTheStorageWorkersConfiguration(t *testing.T) {
+	config := aPerNodeConfig("PCI_ALLOWED=''\n")
+	origin := func() *corev1.Node {
+		return configuredAs(aWorker(opsWorker, true), "rendered-storage-1", "rendered-storage-1", "Done")
+	}
+	prepare := func(target *corev1.Node) (bool, error) {
+		r, _ := anOpsWorld(t, aControlPlane(), target, origin(), config,
+			aReadyStoragePod(opsTarget), aPublishedName(opsTarget))
+		return performing(t, r, aRelocation(), stepPreparing)
+	}
+
+	// Settled, on the configuration it had before the label.
+	done, err := prepare(configuredAs(aWorker(opsTarget, true), "rendered-worker-1", "rendered-worker-1", "Done"))
+	if done || !blockedOn(err, TargetNotPrepared) {
+		t.Errorf("not yet in the pool: done = %v, err = %v, want the step waiting on %s", done, err, TargetNotPrepared)
+	}
+	// Taking it.
+	done, err = prepare(configuredAs(aWorker(opsTarget, true), "rendered-worker-1", "rendered-storage-1", "Working"))
+	if done || !blockedOn(err, TargetNotPrepared) {
+		t.Errorf("rolling: done = %v, err = %v, want the step waiting on %s", done, err, TargetNotPrepared)
+	}
+	// Cordoned for it.
+	cordoned := configuredAs(aWorker(opsTarget, true), "rendered-storage-1", "rendered-storage-1", "Done")
+	cordoned.Spec.Unschedulable = true
+	done, err = prepare(cordoned)
+	if done || !blockedOn(err, TargetNotPrepared) {
+		t.Errorf("cordoned: done = %v, err = %v, want the step waiting on %s", done, err, TargetNotPrepared)
+	}
+	// On it.
+	done, err = prepare(configuredAs(aWorker(opsTarget, true), "rendered-storage-1", "rendered-storage-1", "Done"))
+	if err != nil || !done {
+		t.Errorf("configured: done = %v, err = %v, want the step finished", done, err)
+	}
+}
+
+// The reboot that prepares a target makes it not Ready for a while. That is
+// the preparation and not a target that cannot host the node, so it is waited
+// on once the operation has put the worker into the storage plane.
+func TestATargetRebootingIntoTheStoragePlaneIsWaitedOn(t *testing.T) {
+	target := aWorker(opsTarget, false)
+	target.Labels = map[string]string{atlaskube.LabelStorageNodeSet: opsCluster}
+	r, _ := anOpsWorld(t, aControlPlane(), target)
+
+	done, err := performing(t, r, aRelocation(), stepPreparing)
+	if done || !blockedOn(err, TargetNotPrepared) {
+		t.Errorf("done = %v, err = %v, want the step waiting on %s", done, err, TargetNotPrepared)
+	}
+}
+
+// aNodeOfTheClusterOn is another node of the operation's cluster, on worker.
+func aNodeOfTheClusterOn(name, worker string) *simplyblockv1alpha2.StorageNode {
+	return &simplyblockv1alpha2.StorageNode{
+		ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: opsNamespace},
+		Spec:       simplyblockv1alpha2.StorageNodeSpec{ClusterRef: opsCluster, WorkerNode: worker},
+	}
+}
+
+// A worker that already hosts a node of the cluster carries the storage-plane
+// label too. Not Ready, it is down rather than rebooting into the storage
+// plane, and the operation ends instead of waiting out its deadline.
+func TestADownTargetThatHostsANodeOfTheClusterIsRefused(t *testing.T) {
+	target := aWorker(opsTarget, false)
+	target.Labels = map[string]string{atlaskube.LabelStorageNodeSet: opsCluster}
+	r, _ := anOpsWorld(t, aControlPlane(), target, aNodeOfTheClusterOn("a-peer", opsTarget))
+
+	_, err := performing(t, r, aRelocation(), stepPreparing)
+
+	var fatal *terminalStepError
+	if !errors.As(err, &fatal) || !strings.Contains(err.Error(), "a-peer") {
+		t.Errorf("err = %v, want the terminal kind naming the node the target hosts", err)
+	}
+}
+
+// A target whose name begins like the name of a worker of the cluster cannot be
+// told from that worker by the host name the control plane reports, so a node
+// that came back on the other one would be promoted onto it. It is refused
+// before anything is written to it, the worker the node leaves included.
+func TestATargetSharingAHostnameWithAWorkerOfTheClusterIsRefused(t *testing.T) {
+	for name, other := range map[string]string{
+		"the worker the node leaves": "",
+		"another worker":             "vm12.site-a",
+	} {
+		t.Run(name, func(t *testing.T) {
+			target := "vm12.site-b"
+			objects := []client.Object{aWorker(target, true)}
+			if other != "" {
+				objects = append(objects, aNodeOfTheClusterOn("a-peer", other))
+			}
+			r, c := anOpsWorld(t, aControlPlane(), objects...)
+			if other == "" {
+				var node simplyblockv1alpha2.StorageNode
+				key := client.ObjectKey{Namespace: opsNamespace, Name: opsNodeName}
+				if err := c.Get(context.Background(), key, &node); err != nil {
+					t.Fatal(err)
+				}
+				node.Spec.WorkerNode = "vm12.site-a"
+				if err := c.Update(context.Background(), &node); err != nil {
+					t.Fatal(err)
+				}
+			}
+			ops := aRelocation()
+			ops.Spec.Migrate.TargetWorkerNode = target
+
+			_, err := performing(t, r, ops, stepPreparing)
+
+			var fatal *terminalStepError
+			if !errors.As(err, &fatal) || !strings.Contains(err.Error(), "vm12.site-a") {
+				t.Fatalf("err = %v, want the terminal kind naming vm12.site-a", err)
+			}
+			var worker corev1.Node
+			if err := c.Get(context.Background(), client.ObjectKey{Name: target}, &worker); err != nil {
+				t.Fatal(err)
+			}
+			if worker.Labels[atlaskube.LabelStorageNodeSet] != "" {
+				t.Errorf("the target was labeled into the storage plane before the refusal")
+			}
+		})
+	}
+}
+
+// A target whose agent cannot start is waited on with the container and the
+// kubelet's reason in the message: the step said "waiting on Preparing" for its
+// whole fifteen minutes while the agent's init container was in a crash loop.
+func TestPreparingSaysWhyTheTargetsAgentIsNotReady(t *testing.T) {
+	pod := aReadyStoragePod(opsTarget)
+	pod.Status.Phase = corev1.PodPending
+	pod.Status.Conditions = nil
+	pod.Status.InitContainerStatuses = []corev1.ContainerStatus{{
+		Name: "s-node-api-config-generator", RestartCount: 7,
+		State: corev1.ContainerState{Waiting: &corev1.ContainerStateWaiting{Reason: "CrashLoopBackOff"}},
+	}}
+	r, _ := anOpsWorld(t, aControlPlane(), aWorker(opsTarget, true), aWorker(opsWorker, true),
+		aPerNodeConfig("PCI_ALLOWED=''\n"), pod, aPublishedName(opsTarget))
+
+	done, err := performing(t, r, aRelocation(), stepPreparing)
+
+	if done || !blockedOn(err, TargetNotPrepared) {
+		t.Fatalf("done = %v, err = %v, want the step waiting on %s", done, err, TargetNotPrepared)
+	}
+	for _, want := range []string{"s-node-api-config-generator", "CrashLoopBackOff"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("the wait reads %q, which does not name %s", err, want)
+		}
+	}
+}
+
+// A node the control plane already has online on the target, under an object
+// that still names the worker it left, is not restarted to get it there.
+func TestANodeAlreadyOnlineOnTheTargetIsNotRestarted(t *testing.T) {
+	api := aControlPlane()
+	r, _ := anOpsWorld(t, api, aWorker(opsTarget, true))
+
+	done, err := performing(t, r, aRelocation(), stepRelocating)
+
+	if err != nil || !done {
+		t.Errorf("done = %v, err = %v, want the step finished with nothing to relocate", done, err)
+	}
+	if len(api.restarts) != 0 {
+		t.Errorf("%d restarts were issued against a node that is where it is wanted", len(api.restarts))
 	}
 }

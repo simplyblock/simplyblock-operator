@@ -152,12 +152,15 @@ func (r *ArbitrationReconciler) setStatus(
 ) error {
 	prev := cluster.Status.Arbitration
 	if st == nil && prev == nil {
+		forgetArbitration(cluster.Name)
 		return nil
 	}
 	if st != nil && prev != nil {
 		cmp := prev.DeepCopy()
 		cmp.ObservedAt = nil
 		if equality.Semantic.DeepEqual(cmp, st) {
+			// Nothing to write, but a restarted operator's gauges are empty.
+			recordArbitration(cluster.Name, st)
 			return nil
 		}
 	}
@@ -170,6 +173,7 @@ func (r *ArbitrationReconciler) setStatus(
 	if err := r.Status().Patch(ctx, cluster, client.MergeFrom(base)); err != nil {
 		return err
 	}
+	recordArbitration(cluster.Name, st)
 	r.announce(cluster, prev, st, nodes)
 	return nil
 }

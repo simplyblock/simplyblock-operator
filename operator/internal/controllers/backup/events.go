@@ -74,6 +74,12 @@ const (
 	// tells an author their policy is inert.
 	ReasonSelectorEmpty = "SelectorEmpty"
 
+	// ReasonPolicyCleanupBlocked is a deleted policy whose finalizer is held
+	// because the control-plane policy may still exist and cannot be found or
+	// removed yet. Releasing the finalizer then would orphan the policy and its
+	// attachments, so the deletion waits and this says what it waits for.
+	ReasonPolicyCleanupBlocked = "PolicyCleanupBlocked"
+
 	ReasonBackupAvailable = "BackupAvailable"
 
 	// ReasonBackupDiscovered is the only way a StorageBackup object comes into

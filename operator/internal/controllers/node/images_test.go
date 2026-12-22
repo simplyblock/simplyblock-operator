@@ -204,7 +204,7 @@ func TestTheRestartAfterMaintenanceCarriesTheDesiredImages(t *testing.T) {
 }
 
 func TestTheRelocationRestartCarriesTheDesiredImages(t *testing.T) {
-	api := aControlPlane()
+	api := aControlPlane().onTheWorkerItWasOn()
 	r, c := anOpsWorld(t, api, aWorker(opsTarget, true))
 	desiringImages(t, c)
 

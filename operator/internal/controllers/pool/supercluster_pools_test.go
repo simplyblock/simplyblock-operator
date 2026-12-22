@@ -186,7 +186,12 @@ func (cp *memberControlPlane) handle(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, p)
 	case len(parts) == 6 && r.Method == http.MethodPut:
 		p := pools[parts[5]]
-		size, _ := body["pool_max"].(float64)
+		// The update names the capacity max_size; pool_max is the create
+		// call's name, which the update ignores.
+		if _, stale := body["pool_max"]; stale {
+			cp.t.Errorf("the update to %s sends pool_max, which the control plane ignores", parts[5])
+		}
+		size, _ := body["max_size"].(float64)
 		cp.puts[cluster] = append(cp.puts[cluster], int64(size))
 		if size > 0 {
 			p.MaxSize = int64(size)

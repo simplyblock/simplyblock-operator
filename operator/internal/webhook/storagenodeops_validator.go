@@ -5,6 +5,10 @@
 // withdraw the record of an operation sitting on a step the graph declares no
 // abort edge from.
 //
+// On CREATE it refuses a migration or a restart whose devices are not the
+// cluster's class or are listed by another node of the worker they land on
+// (admitMigration, admitRestart).
+//
 // The operation's finalizer is the other half of this, and it is the weaker
 // half: it releases the node's lock and aborts the fan-out, but it runs only on
 // a graceful delete. A `kubectl delete --force --grace-period=0` skips it
@@ -35,12 +39,15 @@ import (
 	"net/http"
 
 	admissionv1 "k8s.io/api/admission/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/webhook/admission"
 
 	simplyblockv1alpha2 "github.com/simplyblock/simplyblock-operator/api/v1alpha2"
+	"github.com/simplyblock/simplyblock-operator/internal/deviceclaim"
 )
 
-// +kubebuilder:webhook:path=/validate-storage-simplyblock-io-v1alpha2-storagenodeops,mutating=false,failurePolicy=fail,sideEffects=None,groups=storage.simplyblock.io,resources=storagenodeops,verbs=delete,versions=v1alpha2,name=vstoragenodeops.simplyblock.io,admissionReviewVersions=v1
+// +kubebuilder:webhook:path=/validate-storage-simplyblock-io-v1alpha2-storagenodeops,mutating=false,failurePolicy=fail,sideEffects=None,groups=storage.simplyblock.io,resources=storagenodeops,verbs=create;delete,versions=v1alpha2,name=vstoragenodeops.simplyblock.io,admissionReviewVersions=v1
 
 // StorageNodeOpsValidator refuses a delete that would strand a node operation
 // mid-flight.
@@ -49,10 +56,15 @@ import (
 // its availability tracks the operator's, and while the operator is down nothing
 // advances an operation anyway.
 //
-// It holds no client. Everything the decision rests on is in the object being
-// deleted, which is what makes the answer the same on every replica and immune
-// to a stale cache.
-type StorageNodeOpsValidator struct{}
+// The DELETE guard reads no client. Everything that decision rests on is in the
+// object being deleted, which is what makes the answer the same on every replica
+// and immune to a stale cache.
+type StorageNodeOpsValidator struct {
+	// Client reads the operation's node, its cluster and the worker's nodes on
+	// CREATE, for a migration or a restart that adds devices. The DELETE guard
+	// never uses it.
+	Client client.Reader
+}
 
 // undeletableNodeSteps says what each step with no abort edge is in the middle
 // of. Which steps those are is node.UnabortableSteps's answer, and a test holds
@@ -92,11 +104,142 @@ var undeletableNodeSteps = map[simplyblockv1alpha2.StorageNodeOpsStep]string{
 		"maintenance put in place are being taken back",
 }
 
-func (v *StorageNodeOpsValidator) Handle(_ context.Context, req admission.Request) admission.Response {
-	if req.Operation != admissionv1.Delete {
+func (v *StorageNodeOpsValidator) Handle(ctx context.Context, req admission.Request) admission.Response {
+	switch req.Operation {
+	case admissionv1.Create:
+		return v.admitCreate(ctx, req)
+	case admissionv1.Delete:
+		return v.admitDelete(req)
+	default:
 		return admission.Allowed("")
 	}
-	return v.admitDelete(req)
+}
+
+// admitCreate checks the devices a migration or a restart brings onto a
+// worker. Every other operation is admitted.
+func (v *StorageNodeOpsValidator) admitCreate(ctx context.Context, req admission.Request) admission.Response {
+	var ops simplyblockv1alpha2.StorageNodeOps
+	if err := json.Unmarshal(req.Object.Raw, &ops); err != nil {
+		return admission.Errored(http.StatusBadRequest, err)
+	}
+	switch ops.Spec.Action {
+	case simplyblockv1alpha2.StorageNodeOpsActionMigrate:
+		return v.admitMigration(ctx, &ops)
+	case simplyblockv1alpha2.StorageNodeOpsActionRestart:
+		return v.admitRestart(ctx, &ops)
+	}
+	return admission.Allowed("")
+}
+
+// admitMigration checks the devices a migration brings onto its target worker:
+// the node's own list, which the clone carries there, and the devices the
+// migration adds. The devices it adds are spelled in the cluster's class,
+// because they join spec.config.deviceNames, and none of them is a device a
+// node of the target lists (device_ownership.go).
+//
+// It runs on create because past it there is no refusing: a migration at
+// Promoting has no abort edge, and the re-point that writes the merged list is
+// the operator's.
+func (v *StorageNodeOpsValidator) admitMigration(
+	ctx context.Context, ops *simplyblockv1alpha2.StorageNodeOps,
+) admission.Response {
+	params := ops.Spec.MigrateParams()
+	node, cluster, response := v.checkNewDevices(ctx, ops, "spec.migrate.newSsdPcie", params.NewSsdPcie)
+	if node == nil {
+		return response
+	}
+
+	// A node that lists no device takes every eligible device wherever it
+	// runs, so it brings all of the target's devices there.
+	claim := deviceclaim.Of(&node.Spec.Config, cluster).With(params.NewSsdPcie...)
+	conflicts, err := deviceclaim.Conflicts(ctx, v.Client, params.TargetWorkerNode,
+		client.ObjectKeyFromObject(node), node.Spec.ClusterRef, claim)
+	if err != nil {
+		return admission.Errored(http.StatusInternalServerError, err)
+	}
+	if len(conflicts) > 0 {
+		return admission.Denied(fmt.Sprintf(
+			"migrating StorageNode %s onto worker %s brings %s there; a device is claimed by one "+
+				"cluster on a worker, or both clusters' nodes claim it as theirs. Bind the node's "+
+				"devices on a worker no other cluster's node claims, or delete the other cluster's node first",
+			client.ObjectKeyFromObject(node), params.TargetWorkerNode, deviceclaim.Describe(conflicts)))
+	}
+	return admission.Allowed("")
+}
+
+// admitRestart checks the devices a restart adds to the node, which join the
+// spec.config.deviceNames of its cluster's nodes on its worker: spelled in the
+// cluster's class, and none of them listed by another cluster's node of the
+// worker.
+//
+// Only the devices it adds are judged. An overlap the node's own list had before
+// this guard existed is the control plane's to refuse when the node restarts,
+// and refusing every restart over it would leave the node with no way back.
+func (v *StorageNodeOpsValidator) admitRestart(
+	ctx context.Context, ops *simplyblockv1alpha2.StorageNodeOps,
+) admission.Response {
+	added := ops.Spec.RestartParams().NewSsdPcie
+	if len(added) == 0 {
+		return admission.Allowed("")
+	}
+	node, _, response := v.checkNewDevices(ctx, ops, "spec.restart.newSsdPcie", added)
+	if node == nil {
+		return response
+	}
+
+	conflicts, err := deviceclaim.Conflicts(ctx, v.Client, node.Spec.WorkerNode,
+		client.ObjectKeyFromObject(node), node.Spec.ClusterRef, deviceclaim.Listing(added))
+	if err != nil {
+		return admission.Errored(http.StatusInternalServerError, err)
+	}
+	if len(conflicts) > 0 {
+		return admission.Denied(fmt.Sprintf(
+			"restarting StorageNode %s would add %s on worker %s; a device is claimed by one "+
+				"cluster on a worker, or both clusters' nodes claim it as theirs. Delete the other "+
+				"cluster's node first, or add a device no other cluster's node of the worker claims",
+			client.ObjectKeyFromObject(node), deviceclaim.Describe(conflicts), node.Spec.WorkerNode))
+	}
+	return admission.Allowed("")
+}
+
+// checkNewDevices reads the operation's node and its cluster and holds the
+// devices the operation adds to the cluster's class, and on a logical block
+// cluster to persistent names (kernelNameDenial). It returns the node and its
+// cluster when the caller has more to check, and nil with the answer otherwise: a refusal, an
+// error, or an admission when the node or its cluster cannot be found, for the
+// operation's controller to fail with a reason of its own.
+func (v *StorageNodeOpsValidator) checkNewDevices(
+	ctx context.Context, ops *simplyblockv1alpha2.StorageNodeOps, field string, added []string,
+) (*simplyblockv1alpha2.StorageNode, *simplyblockv1alpha2.StorageCluster, admission.Response) {
+	if v.Client == nil {
+		return nil, nil, admission.Allowed("")
+	}
+	var node simplyblockv1alpha2.StorageNode
+	nodeKey := client.ObjectKey{Namespace: ops.Namespace, Name: ops.Spec.NodeRef}
+	switch err := v.Client.Get(ctx, nodeKey, &node); {
+	case apierrors.IsNotFound(err):
+		return nil, nil, admission.Allowed("")
+	case err != nil:
+		return nil, nil, admission.Errored(http.StatusInternalServerError, err)
+	}
+
+	var cluster simplyblockv1alpha2.StorageCluster
+	clusterKey := client.ObjectKey{Namespace: node.Namespace, Name: node.Spec.ClusterRef}
+	switch err := v.Client.Get(ctx, clusterKey, &cluster); {
+	case apierrors.IsNotFound(err):
+		return nil, nil, admission.Allowed("")
+	case err != nil:
+		return nil, nil, admission.Errored(http.StatusInternalServerError, err)
+	}
+	if denial := deviceSpellingDenial(field, added, &cluster); denial != "" {
+		return nil, nil, admission.Denied(denial)
+	}
+	if clusterDeviceClass(&cluster) == simplyblockv1alpha2.StorageClusterDeviceClassLogicalBlock {
+		if denial := kernelNameDenial(field, added); denial != "" {
+			return nil, nil, admission.Denied(denial)
+		}
+	}
+	return &node, &cluster, admission.Allowed("")
 }
 
 // admitDelete reads the object from req.OldObject, which is what the API server

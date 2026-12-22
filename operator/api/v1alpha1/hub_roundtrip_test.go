@@ -397,6 +397,7 @@ func TestStorageClusterRoundTripsFromTheHub(t *testing.T) {
 				Bucket:               "simplyblock-backups",
 				Region:               "eu-central-1",
 				CredentialsSecretRef: &corev1.LocalObjectReference{Name: "backup-credentials"},
+				CABundleSecretRef:    &corev1.LocalObjectReference{Name: "backup-ca"},
 			},
 			DisableDataRealignment:    ptr.To(true),
 			EnableVolumeAutoPlacement: ptr.To(true),

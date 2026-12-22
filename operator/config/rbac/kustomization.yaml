@@ -12,7 +12,6 @@ resources:
 - role_binding.yaml
 - leader_election_role.yaml
 - leader_election_role_binding.yaml
-- nodeprobe.yaml
 # The following RBAC configurations are used to protect
 # the metrics endpoint with authn/authz. These configurations
 # ensure that only authorized users and service accounts
@@ -44,8 +43,6 @@ resources:
 # removed (#192); bind the matching editor role instead.
 - task_editor_role.yaml
 - task_viewer_role.yaml
-- storagenodeset_editor_role.yaml
-- storagenodeset_viewer_role.yaml
 - storagebackup_editor_role.yaml
 - storagebackup_viewer_role.yaml
 - storagegroupbackup_editor_role.yaml

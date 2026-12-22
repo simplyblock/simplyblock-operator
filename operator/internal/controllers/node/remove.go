@@ -179,6 +179,14 @@ func (r *StorageNodeOpsReconciler) drainValidate(
 			strings.Join(census.Unmanaged, ", "))
 	}
 
+	// A seed member's volumes have their one path on it, so the shutdown would
+	// take them offline for a removal the control plane then refuses.
+	if refusal, err := r.seedVolumeRefusal(ctx, ops, clusterID, census); err != nil {
+		return false, err
+	} else if refusal != "" {
+		return false, fatalf("%s; nothing has been done", refusal)
+	}
+
 	// The removal's admission is asked here, while the node still serves,
 	// because from the shutdown on there is no way back: a refusal learned in
 	// prepare-removal leaves the node offline.
@@ -196,6 +204,68 @@ func (r *StorageNodeOpsReconciler) drainValidate(
 		status.Drain = &simplyblockv1alpha2.DrainStatus{VolumesTotal: total, VolumesMigrated: 0}
 	})
 	return err == nil, err
+}
+
+// seedHAMembers is how many members a single-node seed needs before every
+// volume has a secondary (sbcli seed_growth.HA_MEMBERS).
+const seedHAMembers = 3
+
+// seedVolumeRefusal returns why a node of a single-node seed below its third
+// member cannot be removed while it hosts volumes, or the empty string.
+//
+// Below its third member a seed has no secondary anywhere, so every volume has
+// its one path on its primary, and the drain cannot move a volume off a node
+// once that node is down. The control plane refuses to remove such a member,
+// forced or not (check_removal_admission: unforced, it refuses any seed-phase
+// member; forced, one that hosts a volume). It refuses at prepare-removal,
+// after the drain's shutdown, which by then has taken every one of those
+// volumes offline. The refusal is therefore made here, before the shutdown,
+// whatever spec.force says.
+//
+// The members are the nodes the control plane reports, removed ones and ones
+// still in_creation left out: a node not yet added gives no volume a
+// secondary. Volumes are the census's movable and system volumes, every live
+// volume whose primary is the node; pinned and unmanaged ones have already
+// stopped the drain.
+func (r *StorageNodeOpsReconciler) seedVolumeRefusal(
+	ctx context.Context, ops *simplyblockv1alpha2.StorageNodeOps, clusterID string, census volumeCensus,
+) (string, error) {
+	hosted := len(census.Managed) + len(census.System)
+	if hosted == 0 {
+		return "", nil
+	}
+	node, err := r.node(ctx, ops)
+	if err != nil {
+		return "", fmt.Errorf("read node %s: %w", ops.Spec.NodeRef, err)
+	}
+	var cluster simplyblockv1alpha2.StorageCluster
+	key := types.NamespacedName{Name: node.Spec.ClusterRef, Namespace: node.Namespace}
+	if err := r.Get(ctx, key, &cluster); err != nil {
+		return "", fmt.Errorf("read cluster %s: %w", node.Spec.ClusterRef, err)
+	}
+	if cluster.Spec.SingleNodeSeed == nil || !*cluster.Spec.SingleNodeSeed {
+		return "", nil
+	}
+
+	readings, err := r.clusterNodes(ctx, clusterID)
+	if err != nil {
+		return "", fmt.Errorf("read the nodes of cluster %s: %w", node.Spec.ClusterRef, err)
+	}
+	members := 0
+	for _, reading := range readings {
+		if reading.Status != nodeStatusRemoved && reading.Status != nodeStatusInCreation {
+			members++
+		}
+	}
+	if members >= seedHAMembers {
+		return "", nil
+	}
+	return fmt.Sprintf("cluster %s is a single-node seed with %d of the %d nodes that give its "+
+		"volumes a secondary, and node %s hosts %d %s, each with its only path on the node, which a "+
+		"removal cannot drain once the node is down: the control plane refuses the removal, forced "+
+		"or not. Migrate the %s off the node, or expand the cluster to %d nodes, and remove it again",
+		node.Spec.ClusterRef, members, seedHAMembers, ops.Spec.NodeRef, hosted,
+		plural(hosted, "volume", "volumes"), plural(hosted, "volume", "volumes"), seedHAMembers), nil
 }
 
 // removalRefusal asks whether the node may be removed, and returns why not, or
@@ -228,7 +298,8 @@ func (r *StorageNodeOpsReconciler) removalRefusal(
 		r.emit(ctx, ops, corev1.EventTypeWarning, RemovalAdmissionUnchecked, fmt.Sprintf(
 			"node %s is shut down before the control plane's removal admission runs, because this "+
 				"control plane offers no read-only check. The shutdown checks fault-tolerance headroom "+
-				"and active tasks, and the failure-domain balance was checked here. Replica relocation "+
+				"and active tasks unless the removal is forced, and the failure-domain balance was "+
+				"checked here. Replica relocation "+
 				"and the rest of the admission run only in prepare-removal: a refusal there leaves the "+
 				"node offline and fails the operation, and a Restart operation brings the node back",
 			ops.Spec.NodeRef))
@@ -328,11 +399,17 @@ func (r *StorageNodeOpsReconciler) workerKeepsANode(
 // changed nothing, with the node still serving, so the operation fails. A
 // timeout or a 5xx is retried, and the next pass reads the node.
 //
-// The shutdown is graceful rather than forced, because the conditions a 409
-// names are the ones that keep two nodes from being down at once: a peer
+// The shutdown carries spec.force. Unforced, it is graceful: the conditions a
+// 409 names are the ones that keep two nodes from being down at once (a peer
 // restarting or shutting down, a migration or restart task, a live restart
-// claim. Forcing past them would take this node down beside another one before
-// the removal's admission has judged what the cluster can afford to lose.
+// claim), and the resource floors prepare-removal checks again
+// (_check_ftt_allows_node_removal). A forced removal is one that accepts the
+// floor loss, and the floor is checked on this shutdown first: sent unforced,
+// a removal below a floor was held here until the step's deadline and never
+// reached the forced prepare-removal and DELETE it was asked for. Forced, the
+// control plane skips every one of those checks on the shutdown, so a forced
+// removal also takes this node down beside another node that is down; that is
+// what force is documented to risk.
 func (r *StorageNodeOpsReconciler) drainShutDown(
 	ctx context.Context, ops *simplyblockv1alpha2.StorageNodeOps, clusterID, nodeID string,
 ) (bool, error) {
@@ -345,7 +422,7 @@ func (r *StorageNodeOpsReconciler) drainShutDown(
 	}
 
 	claimed, err := r.once(ctx, ops, func() error {
-		return answered(r.API.ShutdownNode(ctx, clusterID, nodeID, false),
+		return answered(r.API.ShutdownNode(ctx, clusterID, nodeID, boolValue(ops.Spec.Force)),
 			RemovalDeferred, "the shutdown of node "+ops.Spec.NodeRef+" for its removal", "")
 	})
 	return claimed && err == nil, err
@@ -403,7 +480,7 @@ func (r *StorageNodeOpsReconciler) drainMigrateDevices(
 		return false, r.recordRemovalProgress(ctx, ops, machine, reading.Status)
 	case nodeStatusOffline:
 		if _, err := r.once(ctx, ops, func() error {
-			if err := r.API.PrepareRemoval(ctx, clusterID, nodeID); err != nil {
+			if err := r.API.PrepareRemoval(ctx, clusterID, nodeID, boolValue(ops.Spec.Force)); err != nil {
 				if deferral := r.removalDeferral(ops, clusterID, err); deferral != nil {
 					return deferral
 				}
@@ -428,7 +505,7 @@ func (r *StorageNodeOpsReconciler) drainMigrateDevices(
 	// Under a claim, so it is sent at most once a lease rather than by every pass
 	// that read the step from a cache.
 	if _, err := r.once(ctx, ops, func() error {
-		if err := r.API.PrepareRemoval(ctx, clusterID, nodeID); err != nil {
+		if err := r.API.PrepareRemoval(ctx, clusterID, nodeID, boolValue(ops.Spec.Force)); err != nil {
 			return fmt.Errorf("keep the device rebuild of node %s running: %w",
 				ops.Spec.NodeRef, err)
 		}
@@ -495,7 +572,7 @@ func (r *StorageNodeOpsReconciler) retryPrepare(
 	// read the step from a cache loses the claim and neither counts nor sends.
 	now := metav1.Now()
 	claimed, err := r.once(ctx, ops, func() error {
-		if err := r.API.PrepareRemoval(ctx, clusterID, nodeID); err != nil && refused(err) {
+		if err := r.API.PrepareRemoval(ctx, clusterID, nodeID, boolValue(ops.Spec.Force)); err != nil && refused(err) {
 			return fatalf("the control plane refused to remove node %s: %v", ops.Spec.NodeRef, err)
 		}
 		return nil
@@ -920,7 +997,7 @@ func (r *StorageNodeOpsReconciler) drainRemove(
 	}
 
 	claimed, err := r.once(ctx, ops, func() error {
-		if err := r.API.RemoveNode(ctx, clusterID, nodeID); err != nil {
+		if err := r.API.RemoveNode(ctx, clusterID, nodeID, boolValue(ops.Spec.Force)); err != nil {
 			if deferral := r.removalDeferral(ops, clusterID, err); deferral != nil {
 				return deferral
 			}
@@ -1093,7 +1170,7 @@ func (r *StorageNodeOpsReconciler) mover() vmigration.Mover {
 	if r.Mover != nil {
 		return r.Mover
 	}
-	return vmigration.NewMover(r.Client, r.Scheme, false)
+	return vmigration.NewMover(r.Client, r.Scheme)
 }
 
 // reapAnotherDrainsFailures deletes every failed migration another drain raised

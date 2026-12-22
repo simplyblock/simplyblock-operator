@@ -1405,6 +1405,7 @@ type ArrayParamsJournal string
 // BackupConfigInput A cluster's backup configuration: a location plus how to authenticate to it.
 type BackupConfigInput struct {
 	BucketName       string         `json:"bucket_name"`
+	CaBundle         *string        `json:"ca_bundle,omitempty"`
 	Credentials      *S3Credentials `json:"credentials,omitempty"`
 	Endpoint         *string        `json:"endpoint,omitempty"`
 	Region           *string        `json:"region,omitempty"`
@@ -1421,6 +1422,7 @@ type BackupConfigInput struct {
 // BackupConfigOutput A cluster's backup configuration: a location plus how to authenticate to it.
 type BackupConfigOutput struct {
 	BucketName       string         `json:"bucket_name"`
+	CaBundle         *string        `json:"ca_bundle,omitempty"`
 	Credentials      *S3Credentials `json:"credentials,omitempty"`
 	Endpoint         *string        `json:"endpoint,omitempty"`
 	Region           *string        `json:"region,omitempty"`
@@ -3271,6 +3273,7 @@ type TaskDTOStatus string
 // named yet.
 type UnresolvedBackupConfig struct {
 	BucketName       *string        `json:"bucket_name,omitempty"`
+	CaBundle         *string        `json:"ca_bundle,omitempty"`
 	Credentials      *S3Credentials `json:"credentials,omitempty"`
 	Endpoint         *string        `json:"endpoint,omitempty"`
 	Region           *string        `json:"region,omitempty"`

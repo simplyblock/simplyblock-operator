@@ -22,21 +22,16 @@
   A standalone binary (built from its own `Dockerfile.simplyblock-rebalancer`, based on Red Hat UBI with `fio`, `nvme-cli`) that is decoupled from controller-runtime. It has three modes:
   - `--mode=baseline`: takes a trimmed-mean set of `fio` NVMe/TCP write-latency samples and writes a `{"p50_ns", "p99_ns"}` JSON result to a termination log (used by a per-node measurement Job).
   - `--mode=probe`: long-running Prometheus exporter that watches a ConfigMap-backed node config and exposes `simplyblock_node_fio_write_latency_p50_ns` / `_p99_ns` gauges (labeled by `cluster`/`node`) on `:9199` (default).
-  - `--mode=validate-migration`: connects and validates NVMe-oF paths (from `VMIG_CONNECTIONS`) during a volume migration; run as a Job/container by the `VolumeMigration` controller.
+  - `--mode=validate-migration`: connects and validates NVMe-oF paths (from `VMIG_CONNECTIONS`) during a volume migration; run as a Job/container by the `PersistentVolumeOps` controller.
 - `api/v1alpha1/*`
   CRD Go types (spec + status) for:
   - `ControlPlane` (singleton, named `simplyblock`)
   - `StorageCluster`
-  - `StorageNodeSet`
   - `Pool`
   - `Task`
   - `StorageBackup`
   - `StorageBackupPolicy`
   - `StorageBackupOps`
-  - `BackupRestore`
-  - `BackupImport`
-  - `BackupPolicy`
-  - `VolumeMigration`
 - `internal/controller/*`
   Reconciliation logic for each CRD plus the cluster-wide `NodeDrainCoordinator`.
 - `internal/controllers/backup/*`
@@ -75,8 +70,6 @@ Most controllers project an explicit `running/success/failed` action workflow in
   Reflects readiness of the simplyblock control plane (FoundationDB + management API) via `/api/v2/_meta/ready`. Reconciler ignores any CR whose name is not `simplyblock`; the CR is created automatically by the Helm chart and surfaces a `Phase` (`Initializing` / `Ready`) plus the resolved cluster image (`spec.image`) used for downstream provisioning.
 - `StorageCluster`
   Creates/activates/expands clusters, stores cluster UUID and NQN in status, writes cluster secrets (including CSI credentials), and provisions one StorageClass per pool with a unique, namespace-scoped name. Supports `activate`, `expand`, `shutdown`, `start`, `restart`, and `node-rolling-restart` action workflows via `simplyblockstoragecluster_actions.go`. Spec also carries erasure-coding (`stripe`), backup/S3 (`backup`), HashiCorp Vault (`hashicorpVaultSettings`), and volume-migration (`volumeMigrationSettings`, including the rebalancer image) configuration.
-- `StorageNodeSet`
-  Labels worker nodes, reconciles the storage-node DaemonSet (privileged SPDK pods), the headless Service and EndpointSlice used for NVMe target discovery, and namespaced RBAC (ServiceAccount, ClusterRole, ClusterRoleBinding). Manages TLS certificates via cert-manager, creates and manages storage nodes, exposes node-drain coordination state, and tracks node/action status (`shutdown`, `restart`, `suspend`, `resume`, `remove`). `nodeProvisioningBudget` throttles concurrent (non-FDB) worker-node additions. Huge-page and SPDK core sizing (`maxSubsystemCount`, `maxHugePagesSize`, `vcpuCount`) is cluster-scoped on the `StorageCluster` — the control plane assumes it uniform across all nodes in a cluster, so it is neither a fleet default nor a per-node override.
 - `Pool`
   Creates/deletes storage pools, syncs pool UUID / QoS / `logicalVolumeMaxSize` status fields, configures dhchap security and the host allow-list, and resolves Kubernetes-node-based host affinity for pool placement. Enforces same-namespace cluster references: if the referenced `StorageCluster` is absent from the Pool's namespace, it sets `status.status = "InvalidClusterReference"` and emits an `InvalidClusterReference` Event instead of calling the backend.
 - `Task`
@@ -87,14 +80,8 @@ Most controllers project an explicit `running/success/failed` action workflow in
   Schedules and retains the backups of the claims its `spec.claimSelector` matches, by reconciling the policy into the control plane and attaching each matching claim's volume to it. An absent selector selects nothing, which is deliberate: the cost of backing up too much is silent and recurring. The control plane runs the schedule and the pruning.
 - `StorageBackupOps`
   One operation against one `StorageBackup`, which today is `Restore`. It is driven by a declared `atlas-lib/statemachine` graph through `Validating → Restoring → AwaitingVolume → Binding`, takes `StorageBackup.status.activeOpsRef` as its lock so that two restores of one backup queue rather than run together, and refuses a claim name that already exists. The claim it produces carries no owner reference back to it, so deleting the audit record leaves the recovered volume alone.
-- `BackupRestore`
-  Restores a `StorageBackup` into the specified cluster/pool/node and creates the resulting PV/PVC, with auto-detection of cross-cluster restore against the source cluster recorded on the backup.
-- `BackupImport`
-  Imports a backup ID from a source cluster's backend into a target cluster, creating a corresponding `StorageBackup` CR on the target.
-- `BackupPolicy`
-  Defines retention (`maxVersions`, `maxAge`) and an optional tiered `schedule` for a cluster; the controller merges aged/excess backups according to the policy and attaches it to PVCs via annotation. `clusterName`, `maxVersions`, `maxAge`, and `schedule` are immutable once set.
-- `VolumeMigration`
-  Migrates a single PersistentVolume's backing logical volume to a target storage node. Resolves cluster/pool/volume UUIDs from the PV's CSI volume handle, launches a validation Job (running the rebalancer in `validate-migration` mode) on the target worker to establish NVMe-oF paths, then drives the backend migration (`create`/`continue`/`cancel`). Status advances through `Pending → Validating → Running → Completed` (or `Failed`/`Aborted`) and supports `spec.abort`.
+- Retired kinds
+  `StorageNodeSet`, `VolumeMigration`, `BackupPolicy`, `BackupRestore`, and `BackupImport` are no longer installed or reconciled. Their replacements are `ClusterDeploymentConfig.spec.nodeSets` with one `StorageNode` each, `PersistentVolumeOps` with action `Migrate`, `StorageBackupPolicy`, and `StorageBackupOps` with action `Restore`; `BackupImport` has none, because the backups in the object store are the inventory. Their Go types live on in `internal/upgrade/retired`, because the upgrade tool still reads, copies, and retires what is left of them on an upgraded cluster.
 - `NodeDrainCoordinator` (no CRD)
   Coordinates simplyblock storage-node shutdown and restart during Kubernetes node drain events (e.g., rolling OS upgrades), tracking per-node progress in `StorageNodeSet.status.drainCoordination` (`detected` → `shutdown_called` → `draining` → `restart_called` → `complete`, or `failed`). It detects cordoned nodes, manages per-node `PodDisruptionBudget` objects (`simplyblock-drain-<node>`) to throttle drains, and enforces a `MaxFaultTolerance` gate on how many nodes may drain simultaneously. A self-PDB (`simplyblock-operator-self`) protects the operator pod while it sets up storage PDB protection on the same node.
 

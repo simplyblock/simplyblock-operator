@@ -36,13 +36,15 @@ type NodeInfo struct {
 // An empty response is an error: a volume with no endpoint cannot be attached,
 // and reporting that as success would leave the caller connecting to nothing.
 func (c *ClusterClient) LvolConnections(ctx context.Context, lvolID, hostNQN string) ([]*LvolConnectResp, error) {
-	poolID, err := c.poolForVolume(ctx, lvolID)
+	connections, err := inVolumePool(ctx, c, lvolID, func(pool volumePool) ([]*LvolConnectResp, error) {
+		connections, err := c.API.getLvolConnections(ctx, pool.id, lvolID, hostNQN)
+		if err != nil {
+			return nil, fmt.Errorf("failed to fetch connection: %w", err)
+		}
+		return connections, nil
+	})
 	if err != nil {
-		return nil, fmt.Errorf("failed to resolve pool for volume %s: %w", lvolID, err)
-	}
-	connections, err := c.API.getLvolConnections(ctx, poolID, lvolID, hostNQN)
-	if err != nil {
-		return nil, fmt.Errorf("failed to fetch connection: %w", err)
+		return nil, err
 	}
 	if len(connections) == 0 {
 		return nil, fmt.Errorf("empty connection response for volume %s", lvolID)
@@ -53,17 +55,25 @@ func (c *ClusterClient) LvolConnections(ctx context.Context, lvolID, hostNQN str
 // VolumeNodeInfo returns the storage-node placement of lvolID. The v2 API
 // reports the subsystem's nodes as URL paths, which are reduced to bare UUIDs
 // so callers compare identifiers rather than locations.
+//
+// When locating the pool already fetched the volume's record, that record is
+// used rather than fetched again.
 func (c *ClusterClient) VolumeNodeInfo(ctx context.Context, lvolID string) (*NodeInfo, error) {
-	poolID, err := c.poolForVolume(ctx, lvolID)
-	if err != nil {
-		return nil, fmt.Errorf("failed to resolve pool for volume %s: %w", lvolID, err)
-	}
-	raw, err := c.API.do(ctx, http.MethodGet, c.API.v2volume(poolID, lvolID), nil)
-	if err != nil {
-		if isHTTPStatus(err, http.StatusNotFound) {
-			err = fmt.Errorf("%w: %w", ErrVolumeNotFound, err)
+	raw, err := inVolumePool(ctx, c, lvolID, func(pool volumePool) (json.RawMessage, error) {
+		if pool.record != nil {
+			return pool.record, nil
 		}
-		return nil, fmt.Errorf("failed to fetch node info: %w", err)
+		raw, err := c.API.do(ctx, http.MethodGet, c.API.v2volume(pool.id, lvolID), nil)
+		if err != nil {
+			if isHTTPStatus(err, http.StatusNotFound) {
+				err = fmt.Errorf("%w: %w", ErrVolumeNotFound, err)
+			}
+			return nil, fmt.Errorf("failed to fetch node info: %w", err)
+		}
+		return raw, nil
+	})
+	if err != nil {
+		return nil, err
 	}
 	var info NodeInfo
 	if err := json.Unmarshal(raw, &info); err != nil {

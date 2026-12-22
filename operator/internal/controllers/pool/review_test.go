@@ -181,8 +181,51 @@ func TestAChangedLimitReachesTheControlPlane(t *testing.T) {
 	reconcileSettled(t, r, "tenant-a")
 
 	if cp.puts == 0 {
-		t.Error("the edited limits never reached the control plane, " +
+		t.Fatal("the edited limits never reached the control plane, " +
 			"but the generation would be reported as observed")
+	}
+	if got, want := cp.lastPut["max_size"], float64(parseSize("20T")); got != want {
+		t.Errorf("max_size = %v, want %v: the control plane keeps its old capacity limit", got, want)
+	}
+}
+
+// Regression (cluster_81, 2026-12-16): the update left out a limit that is no
+// longer set, and the control plane reads a field left out as "unchanged", so a
+// removed capacity limit stayed enforced. Zero is its word for unlimited.
+func TestARemovedLimitIsLiftedInTheControlPlane(t *testing.T) {
+	cp, rec := newControlPlane(t), &recorder{}
+	ready := newPool("tenant-a", func(p *simplyblockv1alpha2.StoragePool) {
+		p.Status.UUID = testPoolUUID
+		p.Status.ObservedGeneration = 1
+		p.Generation = 2
+		p.Spec.Limits = nil
+	})
+	r := newReconciler(t, cp, rec, newCluster(testClusterUUID), ready)
+
+	reconcileSettled(t, r, "tenant-a")
+
+	for _, field := range []string{"max_size", "volume_max_size"} {
+		if got, sent := cp.lastPut[field]; !sent || got != float64(0) {
+			t.Errorf("%s = %v (sent: %v), want 0, the control plane's unlimited", field, got, sent)
+		}
+	}
+}
+
+// The largest volume reaches the control plane under the name it reads.
+func TestAChangedVolumeCeilingReachesTheControlPlane(t *testing.T) {
+	cp, rec := newControlPlane(t), &recorder{}
+	ready := newPool("tenant-a", func(p *simplyblockv1alpha2.StoragePool) {
+		p.Status.UUID = testPoolUUID
+		p.Status.ObservedGeneration = 1
+		p.Generation = 2
+		p.Spec.Limits = &simplyblockv1alpha2.PoolLimits{MaxVolumeSize: "2T"}
+	})
+	r := newReconciler(t, cp, rec, newCluster(testClusterUUID), ready)
+
+	reconcileSettled(t, r, "tenant-a")
+
+	if got, want := cp.lastPut["volume_max_size"], float64(parseSize("2T")); got != want {
+		t.Errorf("volume_max_size = %v, want %v", got, want)
 	}
 }
 

@@ -220,10 +220,10 @@ func TestTheNodesAreCreatedFromTheGroups(t *testing.T) {
 		if node.Spec.Config.Sizing.VCPUCount == nil || *node.Spec.Config.Sizing.VCPUCount != 8 {
 			t.Errorf("node %s did not take the cluster's sizing", node.Name)
 		}
-		if len(node.Spec.Config.DeviceNames) != 1 ||
-			node.Spec.Config.DeviceNames[0] != "0000:5e:00.0" {
+		if len(node.Spec.Config.Devices()) != 1 ||
+			node.Spec.Config.Devices()[0] != "0000:5e:00.0" {
 			t.Errorf("node %s did not take the group's devices: %v",
-				node.Name, node.Spec.Config.DeviceNames)
+				node.Name, node.Spec.Config.Devices())
 		}
 	}
 }

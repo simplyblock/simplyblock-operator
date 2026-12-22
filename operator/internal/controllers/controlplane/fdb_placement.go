@@ -76,9 +76,14 @@ func (s fdbSpread) required(class string) bool {
 // carrying one is still where the database will run again.
 const transientTaintPrefix = "node.kubernetes.io/"
 
-// decideFDBSpread chooses the rule for each class from the cluster as it is.
+// decideFDBSpread chooses the rule for each class from the cluster as it is,
+// for a database of the given coordinator count. The count is the one the
+// cluster is written with, not the spec's: while a change of count is held
+// (scaling.go) the two differ, and sizing the rule by the spec would rewrite
+// the pod templates, and have the FoundationDB operator replace every log pod,
+// for a change that was not handed over.
 func decideFDBSpread(
-	ctx context.Context, c client.Reader, cp *simplyblockv1alpha2.ControlPlane,
+	ctx context.Context, c client.Reader, cp *simplyblockv1alpha2.ControlPlane, processes int64,
 ) (fdbSpread, error) {
 	live, err := liveFDBSpread(ctx, c, cp.Namespace)
 	if err != nil {
@@ -93,7 +98,6 @@ func decideFDBSpread(
 		return fdbSpread{}, err
 	}
 
-	processes := coordinatorCount(foundationDBSpecOf(cp))
 	needed := map[string]int64{"log": processes + 1, "storage": processes}
 	choose := func(class string) bool {
 		if live.required(class) {

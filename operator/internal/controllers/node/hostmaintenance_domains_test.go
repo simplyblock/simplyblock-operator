@@ -346,26 +346,9 @@ func TestAWindowWaitsOnADegradedClusterWithNoSpareDomain(t *testing.T) {
 	}
 }
 
-// Only a maintenance window is admitted this way. A relocation moves data
-// into the cluster, and a degraded cluster cannot take it.
-func TestOnlyAMaintenanceWindowIsAdmittedToADegradedCluster(t *testing.T) {
-	down := aNodeIn("node-a2", "worker-a2", rackA)
-	down.Status.Status = nodeStatusOffline
-	ops := anOperation("a-relocation", simplyblockv1alpha2.StorageNodeOpsActionMigrate)
-	ops.Finalizers = []string{OpsFinalizer}
-	r, apiClient := anOpsWorld(t, aControlPlane(), ops, down,
-		aNodeIn("node-b", "worker-b", rackB), aNodeIn("node-c", "worker-c", rackC))
-	laidOutInDomains(t, apiClient, "1x1")
-	r.Clusters = &deliveredCluster{synced: true, reading: subscriptions.ClusterDTO{
-		ID: opsClusterID, Status: utils.ClusterStatusDegraded,
-	}}
-
-	pass(t, r, "a-relocation")
-
-	if !announcedReason(r, ClusterNotReady) {
-		t.Error("a relocation was admitted to a degraded cluster")
-	}
-}
+// What a relocation is admitted to is in migrate_test.go: the relocation of a
+// node that is itself down is admitted the way a window is, and the relocation
+// of a node still serving is held.
 
 // aDeviceOf is a StorageDevice of the named node reporting a control-plane
 // status.

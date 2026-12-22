@@ -24,7 +24,6 @@ import (
 
 	"github.com/simplyblock/atlas/lvol"
 
-	simplyblockv1alpha1 "github.com/simplyblock/simplyblock-operator/api/v1alpha1"
 	simplyblockv1alpha2 "github.com/simplyblock/simplyblock-operator/api/v1alpha2"
 )
 
@@ -42,7 +41,6 @@ func moverScheme(t *testing.T) *runtime.Scheme {
 	s := runtime.NewScheme()
 	for _, add := range []func(*runtime.Scheme) error{
 		k8sscheme.AddToScheme,
-		simplyblockv1alpha1.AddToScheme,
 		simplyblockv1alpha2.AddToScheme,
 	} {
 		if err := add(s); err != nil {
@@ -75,20 +73,19 @@ func moveWorld() []client.Object {
 	}
 }
 
-func bothMovers(t *testing.T, objs ...client.Object) map[string]Mover {
+// movers is the mover under test, keyed by the kind it raises.
+func movers(t *testing.T, objs ...client.Object) map[string]Mover {
 	t.Helper()
 	s := moverScheme(t)
 	build := func() client.Client {
 		return fake.NewClientBuilder().WithScheme(s).
 			WithStatusSubresource(
-				&simplyblockv1alpha1.VolumeMigration{},
 				&simplyblockv1alpha2.PersistentVolumeOps{},
 			).
 			WithObjects(append(moveWorld(), objs...)...).Build()
 	}
 	return map[string]Mover{
 		"PersistentVolumeOps": &OperationMover{Client: build()},
-		"VolumeMigration":     &MigrationMover{Client: build()},
 	}
 }
 
@@ -106,7 +103,7 @@ func moveRequest() MoveRequest {
 // looks for it later, by the label it tagged it with: the rebalancer to track
 // completion, the drain to count its fan-out.
 func TestAStartedMoveIsFoundAgainByItsLabel(t *testing.T) {
-	for kind, mover := range bothMovers(t) {
+	for kind, mover := range movers(t) {
 		t.Run(kind, func(t *testing.T) {
 			ctx := context.Background()
 			if err := mover.Start(ctx, moveRequest()); err != nil {
@@ -134,7 +131,7 @@ func TestAStartedMoveIsFoundAgainByItsLabel(t *testing.T) {
 // creating the move and recording it retries, and two moves of one volume would
 // be two backend migrations copying it to two places.
 func TestStartingTheSameMoveTwiceIsNotTwoMoves(t *testing.T) {
-	for kind, mover := range bothMovers(t) {
+	for kind, mover := range movers(t) {
 		t.Run(kind, func(t *testing.T) {
 			ctx := context.Background()
 			if err := mover.Start(ctx, moveRequest()); err != nil {
@@ -155,41 +152,10 @@ func TestStartingTheSameMoveTwiceIsNotTwoMoves(t *testing.T) {
 	}
 }
 
-// TestAMovesOutcomeReadsTheSameForEitherKind. The registered kind reaches
-// Completed and the redesigned one reaches Succeeded, and a caller that had to
-// know which would be a caller the gate is not hiding anything from.
-func TestAMovesOutcomeReadsTheSameForEitherKind(t *testing.T) {
+// TestAMovesOutcomeReadsInTheMoveVocabulary. A caller reads a move's outcome
+// without knowing the operation's own phase enum.
+func TestAMovesOutcomeReadsInTheMoveVocabulary(t *testing.T) {
 	ctx := context.Background()
-
-	t.Run("VolumeMigration", func(t *testing.T) {
-		for _, tc := range []struct {
-			phase simplyblockv1alpha1.VolumeMigrationPhase
-			want  MovePhase
-		}{
-			{simplyblockv1alpha1.VolumeMigrationPhaseCompleted, MoveSucceeded},
-			{simplyblockv1alpha1.VolumeMigrationPhaseFailed, MoveFailed},
-			{simplyblockv1alpha1.VolumeMigrationPhaseAborted, MoveAborted},
-			{simplyblockv1alpha1.VolumeMigrationPhaseRunning, MoveRunning},
-			{simplyblockv1alpha1.VolumeMigrationPhaseValidating, MoveRunning},
-		} {
-			t.Run(string(tc.phase), func(t *testing.T) {
-				existing := &simplyblockv1alpha1.VolumeMigration{
-					ObjectMeta: metav1.ObjectMeta{Name: "move-1", Namespace: testNamespace},
-					Spec:       simplyblockv1alpha1.VolumeMigrationSpec{PVName: movePVName},
-					Status:     simplyblockv1alpha1.VolumeMigrationStatus{Phase: tc.phase},
-				}
-				mover := bothMovers(t, existing)["VolumeMigration"]
-
-				got, err := mover.Get(ctx, "move-1", testNamespace)
-				if err != nil {
-					t.Fatal(err)
-				}
-				if got.Phase != tc.want {
-					t.Errorf("phase %q reads as %q, want %q", tc.phase, got.Phase, tc.want)
-				}
-			})
-		}
-	})
 
 	t.Run("PersistentVolumeOps", func(t *testing.T) {
 		for _, tc := range []struct {
@@ -211,7 +177,7 @@ func TestAMovesOutcomeReadsTheSameForEitherKind(t *testing.T) {
 					},
 					Status: simplyblockv1alpha2.PersistentVolumeOpsStatus{Phase: tc.phase},
 				}
-				mover := bothMovers(t, existing)["PersistentVolumeOps"]
+				mover := movers(t, existing)["PersistentVolumeOps"]
 
 				got, err := mover.Get(ctx, "move-1", testNamespace)
 				if err != nil {
@@ -227,16 +193,11 @@ func TestAMovesOutcomeReadsTheSameForEitherKind(t *testing.T) {
 
 // Regression: 2026-10-05-drain-per-volume-moves — a move carries every volume
 // of its subsystem, and a caller counting progress in volumes has to read how
-// many from the move, whichever kind carries it.
+// many from the move, as the operation records it.
 func TestAMoveSaysHowManyVolumesItCarries(t *testing.T) {
 	ctx := context.Background()
 	members := int32(3)
 	for name, existing := range map[string]client.Object{
-		"VolumeMigration": &simplyblockv1alpha1.VolumeMigration{
-			ObjectMeta: metav1.ObjectMeta{Name: "move-1", Namespace: testNamespace},
-			Spec:       simplyblockv1alpha1.VolumeMigrationSpec{PVName: movePVName},
-			Status:     simplyblockv1alpha1.VolumeMigrationStatus{MemberCount: 3},
-		},
 		"PersistentVolumeOps": &simplyblockv1alpha2.PersistentVolumeOps{
 			ObjectMeta: metav1.ObjectMeta{Name: "move-1"},
 			Spec: simplyblockv1alpha2.PersistentVolumeOpsSpec{
@@ -249,7 +210,7 @@ func TestAMoveSaysHowManyVolumesItCarries(t *testing.T) {
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
-			got, err := bothMovers(t, existing)[name].Get(ctx, "move-1", testNamespace)
+			got, err := movers(t, existing)[name].Get(ctx, "move-1", testNamespace)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -266,23 +227,8 @@ func TestAMoveSaysHowManyVolumesItCarries(t *testing.T) {
 func TestAMoveSaysWhereItWasHeadedAndWhetherItGotThere(t *testing.T) {
 	ctx := context.Background()
 
-	t.Run("VolumeMigration", func(t *testing.T) {
-		existing := &simplyblockv1alpha1.VolumeMigration{
-			ObjectMeta: metav1.ObjectMeta{Name: "move-1", Namespace: testNamespace},
-			Spec:       simplyblockv1alpha1.VolumeMigrationSpec{PVName: movePVName, TargetNodeUUID: moveTargetID},
-			Status:     simplyblockv1alpha1.VolumeMigrationStatus{MigrationUUID: "migration-1"},
-		}
-		got, err := bothMovers(t, existing)["VolumeMigration"].Get(ctx, "move-1", testNamespace)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if got.TargetNodeUUID != moveTargetID || !got.Engaged {
-			t.Errorf("move = %+v, want it headed for %s and engaged", got, moveTargetID)
-		}
-	})
-
 	t.Run("PersistentVolumeOps", func(t *testing.T) {
-		mover := bothMovers(t)["PersistentVolumeOps"]
+		mover := movers(t)["PersistentVolumeOps"]
 		if err := mover.Start(ctx, MoveRequest{
 			Name: "move-1", Namespace: testNamespace, PVName: movePVName, TargetNodeUUID: moveTargetID,
 		}); err != nil {
@@ -309,7 +255,7 @@ func TestAMoveSaysWhoRaisedIt(t *testing.T) {
 	ctx := context.Background()
 	creator := &corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{
 		Name: "a-drain", Namespace: testNamespace, UID: "uid-of-the-drain"}}
-	for name, mover := range bothMovers(t) {
+	for name, mover := range movers(t) {
 		t.Run(name, func(t *testing.T) {
 			request := moveRequest()
 			request.Owner, request.OwnerKind = creator, "ConfigMap"
@@ -368,7 +314,7 @@ func TestTheOperationNamesTheTargetAsAnObject(t *testing.T) {
 // StorageNode reporting it cannot be named as an object, and guessing would
 // produce an operation the webhook then refuses with a worse message.
 func TestAnOperationForANodeNobodyReportsIsRefused(t *testing.T) {
-	mover := bothMovers(t)["PersistentVolumeOps"]
+	mover := movers(t)["PersistentVolumeOps"]
 
 	request := moveRequest()
 	request.TargetNodeUUID = "99999999-9999-9999-9999-999999999999"
@@ -380,7 +326,7 @@ func TestAnOperationForANodeNobodyReportsIsRefused(t *testing.T) {
 
 // TestADeletedMoveIsGone, which is how every caller reaps a finished one.
 func TestADeletedMoveIsGone(t *testing.T) {
-	for kind, mover := range bothMovers(t) {
+	for kind, mover := range movers(t) {
 		t.Run(kind, func(t *testing.T) {
 			ctx := context.Background()
 			if err := mover.Start(ctx, moveRequest()); err != nil {

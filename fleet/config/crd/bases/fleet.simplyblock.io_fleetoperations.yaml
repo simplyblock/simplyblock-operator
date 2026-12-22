@@ -225,6 +225,12 @@ spec:
                               is no other machine to use, and the run includes them. An explicit false
                               keeps them out even then.
 
+                              Including them tolerates the taint that marks them,
+                              node-role.kubernetes.io/control-plane or the older
+                              node-role.kubernetes.io/master, on control-plane nodes only, and the
+                              draft adds that toleration for the ones it includes. Any other taint on
+                              them still needs an entry in Tolerations.
+
                               There is no field beside it for infrastructure nodes, because those are used
                               without asking: an OpenShift infra node is the tier a cluster's own
                               infrastructure runs on, and simplyblock storage is infrastructure. A fleet
@@ -823,13 +829,20 @@ spec:
                               Tolerations are what the probe pods tolerate, and what the draft states
                               for the storage nodes it proposes.
 
-                              A probe is pinned to its worker with spec.nodeName rather than scheduled
-                              onto it, which bypasses the scheduler and not the taints: a NoSchedule
-                              taint still keeps the pod off, and a NoExecute taint evicts one that
-                              landed. A fleet that dedicates machines to storage taints them, so a run
-                              against one that tolerates nothing inspects nothing. A worker carrying a
-                              NoSchedule or NoExecute taint that none of these tolerates is not
-                              inspected, and its WorkerDeclined event names that taint.
+                              A worker carrying a NoSchedule or NoExecute taint that none of these
+                              tolerates is not inspected, and its WorkerDeclined event names that taint.
+                              A probe is pinned to its worker with spec.nodeName, so only a NoExecute
+                              taint would stop the probe itself, but the storage-node DaemonSet is
+                              scheduled and lands on neither, so both effects decline the worker. A
+                              fleet that dedicates machines to storage taints them, so a run against one
+                              that tolerates nothing inspects nothing. PreferNoSchedule is ignored.
+
+                              Two kinds of taint are handled without an entry here. A run that includes
+                              control-plane nodes tolerates the control-plane taint on them, and the
+                              draft states that toleration for the ones it includes. A taint Kubernetes
+                              sets for a node condition, such as node.kubernetes.io/not-ready or
+                              node.kubernetes.io/memory-pressure, declines the worker until it clears,
+                              and tolerating one here would copy it onto every storage node.
 
                               They reach the draft as well, because the taints a run was allowed to
                               probe through are the taints the cluster it proposes has to live with.
@@ -1288,7 +1301,13 @@ spec:
                         description: |-
                           Force passes the control plane's force flag where the action supports it.
                           Migrate defaults it to true, because the control plane rejects a non-forced
-                          restart of a node that is not already offline.
+                          restart of a node that is not already offline. On a Shutdown it shuts the
+                          node down past the control plane's resource floors and shutdown checks; on
+                          a Remove it shuts the node down past them and removes it past the floors,
+                          so the cluster loses fault tolerance until it grows again. It does not
+                          remove a node of a single-node seed below three nodes that still hosts
+                          volumes: their only path is on that node, so the Remove fails before the
+                          shutdown.
                         type: boolean
                       migrate:
                         description: Migrate parameterizes action Migrate and is ignored
@@ -1296,12 +1315,17 @@ spec:
                         properties:
                           newSsdPcie:
                             description: |-
-                              NewSsdPcie lists additional NVMe PCI addresses to bind on the target host,
-                              passed through to the control-plane restart as new_ssd_pcie and merged into
-                              the node's effective allow list so they survive a later rebuild. Each entry
-                              is a PCI address in domain:bus:device.function form, such as 0000:3b:00.0.
+                              NewSsdPcie lists additional devices to use on the target host, passed
+                              through to the control-plane restart as new_ssd_pcie and merged into the
+                              node's spec.config.deviceNames so they survive a later rebuild. An entry is
+                              spelled the way deviceNames spells it: a PCI address in
+                              domain:bus:device.function form, such as 0000:3b:00.0, on an NVMe cluster,
+                              and a device path, such as /dev/disk/by-id/nvme-..., on a logical block
+                              one. The StorageNodeOps webhook refuses the spelling the cluster's class is
+                              not, a kernel name (sdb, /dev/sdb) on a logical block cluster, and a device
+                              a node of another cluster on the target worker already lists.
                             items:
-                              pattern: ^[0-9a-fA-F]{4}:[0-9a-fA-F]{2}:[0-9a-fA-F]{2}\.[0-9a-fA-F]$
+                              pattern: ^([0-9a-fA-F]{4}:[0-9a-fA-F]{2}:[0-9a-fA-F]{2}\.[0-9a-fA-F]|/dev/[a-zA-Z0-9._:/-]+|[a-zA-Z0-9._-]+)$
                               type: string
                             type: array
                           targetWorkerNode:
@@ -1345,6 +1369,30 @@ spec:
                               verification rather than blocking it.
                             type: string
                         type: object
+                      restart:
+                        description: Restart parameterizes action Restart and is ignored
+                          by the others.
+                        properties:
+                          newSsdPcie:
+                            description: |-
+                              NewSsdPcie lists devices to add to the node on this restart, passed
+                              through to the control-plane restart as new_ssd_pcie. Once the node is
+                              back online they are merged into spec.config.deviceNames of the node and
+                              of its cluster's other nodes on the worker, so they survive the next start
+                              of the node's pod. An entry is spelled the way deviceNames spells it: a
+                              PCI address on an NVMe cluster (sent and listed in lower case), a
+                              persistent device path on a logical block one. The StorageNodeOps webhook
+                              refuses the spelling the cluster's class is not, a kernel name (sdb,
+                              /dev/sdb), and a device a node of another cluster on the worker lists.
+
+                              The control plane adds a device it does not know as a new device, which
+                              joins the cluster when it is added (sbctl sn device add). A device that
+                              carries one of the node's own alceml headers is that device.
+                            items:
+                              pattern: ^([0-9a-fA-F]{4}:[0-9a-fA-F]{2}:[0-9a-fA-F]{2}\.[0-9a-fA-F]|/dev/[a-zA-Z0-9._:/-]+|[a-zA-Z0-9._-]+)$
+                              type: string
+                            type: array
+                        type: object
                     required:
                     - action
                     - nodeRef
@@ -1368,6 +1416,11 @@ spec:
                         after the restart onto the target'
                       rule: has(self.migrate) == has(oldSelf.migrate) && (!has(self.migrate)
                         || self.migrate == oldSelf.migrate)
+                    - message: 'spec.restart is immutable: the restart sends its devices
+                        and lists them on the node once it is back, so a change in
+                        between lists devices the node never restarted with'
+                      rule: has(self.restart) == has(oldSelf.restart) && (!has(self.restart)
+                        || self.restart == oldSelf.restart)
                     - message: 'spec.remove is immutable: Validating, MigratingVolumes,
                         and Verifying each read the system-volume pattern, and Verifying
                         deletes the volumes it matches, so a pattern changed mid-drain

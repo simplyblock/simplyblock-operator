@@ -14,6 +14,7 @@ import (
 
 	simplyblockv1alpha1 "github.com/simplyblock/simplyblock-operator/api/v1alpha1"
 	"github.com/simplyblock/simplyblock-operator/internal/upgrade"
+	"github.com/simplyblock/simplyblock-operator/internal/upgrade/retired"
 )
 
 func nodeWith(name string, overrides *simplyblockv1alpha1.StorageNodeOverrides) *simplyblockv1alpha1.StorageNode {
@@ -48,9 +49,9 @@ func TestDeprecated_ANodeSettingOneIsListed(t *testing.T) {
 }
 
 func TestDeprecated_ASetSettingOneIsListed(t *testing.T) {
-	set := &simplyblockv1alpha1.StorageNodeSet{
+	set := &retired.StorageNodeSet{
 		ObjectMeta: metav1.ObjectMeta{Name: "fleet", Namespace: "simplyblock"},
-		Spec: simplyblockv1alpha1.StorageNodeSetSpec{
+		Spec: retired.StorageNodeSetSpec{
 			PcieModel: "Samsung PM1733", DriveSizeRange: "1T-4T",
 		},
 	}

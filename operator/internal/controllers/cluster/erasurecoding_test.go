@@ -147,7 +147,7 @@ func TestTheActivationNodeCountRule(t *testing.T) {
 		scheme := simplyblockv1alpha2.StripeSpec{
 			DataChunks: ptr.To(testCase.data), ParityChunks: ptr.To(testCase.parity),
 		}
-		reason := ActivationNodeCountViolation(&scheme, erasurecoding.Topology{}, testCase.nodes)
+		reason := ActivationNodeCountViolation(&scheme, erasurecoding.Topology{}, testCase.nodes, FirstActivation)
 		if held := reason != ""; held != testCase.held {
 			t.Errorf("%d+%d with %d nodes: held = %v, want %v (%s)",
 				testCase.data, testCase.parity, testCase.nodes, held, testCase.held, reason)
@@ -177,7 +177,7 @@ func TestTwoNodeActivationGate(t *testing.T) {
 		{"unstated stripe two-node, 2 nodes", nil, true, 2, false},
 		{"2+1 two-node, 2 nodes", stripe(2, 1), true, 2, true},
 	} {
-		reason := ActivationNodeCountViolation(tc.stripe, erasurecoding.Topology{TwoNode: tc.twoNode}, tc.nodes)
+		reason := ActivationNodeCountViolation(tc.stripe, erasurecoding.Topology{TwoNode: tc.twoNode}, tc.nodes, FirstActivation)
 		if held := reason != ""; held != tc.held {
 			t.Errorf("%s: held = %v, want %v (%s)", tc.name, held, tc.held, reason)
 		}
@@ -210,9 +210,76 @@ func TestSingleNodeActivationGate(t *testing.T) {
 		{"2+1 undeclared, 1 node", stripe(2, 1), erasurecoding.Topology{}, 1, true},
 		{"1+1 undeclared, 1 node", stripe(1, 1), erasurecoding.Topology{}, 1, true},
 	} {
-		reason := ActivationNodeCountViolation(tc.stripe, tc.topology, tc.nodes)
+		reason := ActivationNodeCountViolation(tc.stripe, tc.topology, tc.nodes, FirstActivation)
 		if held := reason != ""; held != tc.held {
 			t.Errorf("%s: held = %v, want %v (%s)", tc.name, held, tc.held, reason)
 		}
+	}
+}
+
+// A declared single-node seed activates on exactly one storage node, whatever
+// its stripe: the control plane waives the node floor for it, keeps the HA
+// shape, and grows the cluster by expansion, one node at a time. It is held
+// with no node and with more than one, since the control plane's seed
+// activation is the one-node case and anything wider is an expansion. Without
+// the declaration, every stripe still needs its usual minimum.
+func TestASeedActivatesOnItsFirstNode(t *testing.T) {
+	stripe := func(d, p int32) *simplyblockv1alpha2.StripeSpec {
+		return &simplyblockv1alpha2.StripeSpec{DataChunks: ptr.To(d), ParityChunks: ptr.To(p)}
+	}
+	seed := erasurecoding.Topology{Seed: true}
+	for _, tc := range []struct {
+		name     string
+		stripe   *simplyblockv1alpha2.StripeSpec
+		topology erasurecoding.Topology
+		nodes    int
+		held     bool
+	}{
+		{"1+1 seed, 1 node", stripe(1, 1), seed, 1, false},
+		{"2+1 seed, 1 node", stripe(2, 1), seed, 1, false},
+		{"4+2 seed, 1 node", stripe(4, 2), seed, 1, false},
+		{"unstated seed, 1 node", nil, seed, 1, false},
+		{"1+1 seed, 0 nodes", stripe(1, 1), seed, 0, true},
+		{"1+1 seed, 2 nodes", stripe(1, 1), seed, 2, true},
+		{"1+1 seed, 3 nodes", stripe(1, 1), seed, 3, true},
+		{"1+1 undeclared, 1 node", stripe(1, 1), erasurecoding.Topology{}, 1, true},
+		{"2+1 undeclared, 1 node", stripe(2, 1), erasurecoding.Topology{}, 1, true},
+	} {
+		reason := ActivationNodeCountViolation(tc.stripe, tc.topology, tc.nodes, FirstActivation)
+		if held := reason != ""; held != tc.held {
+			t.Errorf("%s: held = %v, want %v (%s)", tc.name, held, tc.held, reason)
+		}
+	}
+}
+
+// The activation gate reads the seed declaration off the cluster: a one-node
+// 2+2 seed is activated, and the same one-node cluster without the declaration
+// is held on the stripe's floor of six.
+func TestAOneNodeSeedIsActivated(t *testing.T) {
+	for _, tc := range []struct {
+		name          string
+		seed          *bool
+		wantActivated int
+	}{
+		{"seed", ptr.To(true), 1},
+		{"undeclared", nil, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			api := &fakeControlPlane{cluster: func(string) (atlascp.Cluster, error) {
+				return suspendedCluster(), nil
+			}}
+			r := newOpsReconciler(t, api, &recorder{},
+				newTestCluster(withStripe(2, 2), func(c *simplyblockv1alpha2.StorageCluster) {
+					c.Spec.SingleNodeSeed = tc.seed
+				}),
+				newTestOps(simplyblockv1alpha2.StorageClusterOpsActionActivate),
+				nodeOfTestCluster("node-1", "worker-1"))
+
+			reconcileOps(t, r, 6)
+			if api.activateCalls != tc.wantActivated {
+				t.Errorf("the control plane was asked to activate %d times, want %d",
+					api.activateCalls, tc.wantActivated)
+			}
+		})
 	}
 }

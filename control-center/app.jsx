@@ -57,6 +57,8 @@ const LAYER_META = {
   policies: {label: "Backup policies", icon: "clock"}, policy: {icon: "clock"},
   dr: {label: "Disaster recovery", icon: "shield"},
   quickprotect: {label: "Quick protect", icon: "shield"},
+  connectcluster: {label: "Connect a cluster", icon: "cluster"},
+  rejoin: {label: "Re-join clusters", icon: "cluster"},
   // DR hub (dr.simplyblock.io) — the detail layer name is the view-model kind
   plans: {label: "Protection plans", icon: "shield"}, pplan: {icon: "shield"},
   paths: {label: "DR paths", icon: "swap"}, drpath: {icon: "swap"},
@@ -873,6 +875,8 @@ function App() {
     zones: () => go([{t: "dr"}, {t: "zones"}]),
     dr: () => go([{t: "dr"}]),
     quickProtect: () => go([{t: "dr"}, {t: "quickprotect"}]),
+    connectCluster: () => go([{t: "dr"}, {t: "connectcluster"}]),
+    rejoin: () => go([{t: "dr"}, {t: "rejoin"}]),
     cp: () => go([{t: "cp"}]),
     openSnapshot: (cid, sid) => (REG[sid] ? Promise.resolve(REG[sid]) : api.snapshot(sid)).then(s => go(detailPath(s))).catch(() => {}),
     hostNodes: h => go([...pH(h.clusterId, h.id), {t: "nodes"}]),
@@ -1010,6 +1014,10 @@ function App() {
         ? <DRConfigView key={viewKey} nav={nav} />
         : cur.t === "quickprotect"
         ? <QuickProtectPage key={viewKey} nav={nav} />
+        : cur.t === "connectcluster"
+        ? <ConnectClusterPage key={viewKey} nav={nav} />
+        : cur.t === "rejoin"
+        ? <RejoinPage key={viewKey} nav={nav} />
         : cur.t === "cp"
         ? <ControlPlaneView key={viewKey} nav={nav} />
         : cur.t === "logs"

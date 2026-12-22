@@ -207,7 +207,7 @@ func TestFindPoolForVolume(t *testing.T) {
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			poolID, err := newTestClient(tc.transport).findPoolForVolume(context.Background(), testVolUUID)
+			poolID, _, err := newTestClient(tc.transport).findPoolForVolume(context.Background(), testVolUUID)
 
 			if tc.wantErr != "" {
 				if err == nil || !strings.Contains(err.Error(), tc.wantErr) {
@@ -234,13 +234,13 @@ func TestFindPoolForVolumeNotFoundIsTyped(t *testing.T) {
 		{Name: testPool1Name, UUID: testPool1UUID},
 		{Name: testPool2Name, UUID: testPool2UUID},
 	}
-	_, err := newTestClient(newFindPoolTransport(twoPools, "", testVolUUID, nil)).
+	_, _, err := newTestClient(newFindPoolTransport(twoPools, "", testVolUUID, nil)).
 		findPoolForVolume(context.Background(), testVolUUID)
 	if !errors.Is(err, ErrVolumeNotFound) {
 		t.Fatalf("not in any pool: error = %v, want ErrVolumeNotFound", err)
 	}
 
-	_, err = newTestClient(newFindPoolTransport(twoPools, "", testVolUUID, map[string]bool{testPool1UUID: true})).
+	_, _, err = newTestClient(newFindPoolTransport(twoPools, "", testVolUUID, map[string]bool{testPool1UUID: true})).
 		findPoolForVolume(context.Background(), testVolUUID)
 	if err == nil || errors.Is(err, ErrVolumeNotFound) {
 		t.Fatalf("500 from a pool: error = %v, want a non-not-found error", err)
@@ -379,5 +379,51 @@ func TestGetLvolConnectionsPassesA403ThroughAsARefusal(t *testing.T) {
 	}
 	if !strings.Contains(err.Error(), "403") || !strings.Contains(err.Error(), "not found in allowed hosts") {
 		t.Fatalf("err = %q, want the status and the reason", err)
+	}
+}
+
+// The v2 pool list nests a DHCHAP pool's key state in dhchap_keys, null for a
+// pool without DHCHAP. The key watcher reads the generation and the pending
+// flag from it.
+func TestListStoragePoolsReadsTheDHCHAPKeyState(t *testing.T) {
+	body := `[
+		{"id": "rotating", "name": "rotating", "dhchap": true,
+		 "dhchap_keys": {"generation": 3, "rotation_pending": true,
+		                 "rotated_at": "2023-11-14T22:13:20Z", "rotation_interval": "P30D"}},
+		{"id": "settled", "name": "settled", "dhchap": true,
+		 "dhchap_keys": {"generation": 1, "rotation_pending": false,
+		                 "rotated_at": null, "rotation_interval": null}},
+		{"id": "open", "name": "open", "dhchap": false, "dhchap_keys": null}
+	]`
+	transport := roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		return &http.Response{
+			StatusCode: http.StatusOK,
+			Body:       io.NopCloser(strings.NewReader(body)),
+			Header:     make(http.Header),
+		}, nil
+	})
+
+	pools, err := newTestClient(transport).listStoragePools(context.Background())
+	if err != nil {
+		t.Fatalf("listStoragePools() unexpected error: %v", err)
+	}
+	want := map[string]*PoolDHCHAPKeys{
+		"rotating": {Generation: 3, RotationPending: true},
+		"settled":  {Generation: 1, RotationPending: false},
+		"open":     nil,
+	}
+	if len(pools) != len(want) {
+		t.Fatalf("listStoragePools() returned %d pools, want %d", len(pools), len(want))
+	}
+	for _, p := range pools {
+		got, wantKeys := p.Keys(), want[p.UUID]
+		switch {
+		case wantKeys == nil && got != nil:
+			t.Errorf("pool %s: Keys() = %+v, want nil", p.UUID, *got)
+		case wantKeys != nil && got == nil:
+			t.Errorf("pool %s: Keys() = nil, want %+v", p.UUID, *wantKeys)
+		case wantKeys != nil && *got != *wantKeys:
+			t.Errorf("pool %s: Keys() = %+v, want %+v", p.UUID, *got, *wantKeys)
+		}
 	}
 }

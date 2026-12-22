@@ -292,7 +292,7 @@ func TestBuildingIndicesHoldsUntilTheJobSucceeds(t *testing.T) {
 	c := newClient(t, cp)
 	r := &ControlPlaneReconciler{Client: c, Scheme: testScheme(t)}
 
-	done, held, err := r.performInstallStep(ctx, cp, stepBuildingIndices, tasksHold{})
+	done, held, err := r.performInstallStep(ctx, cp, stepBuildingIndices)
 	if err != nil {
 		t.Fatalf("performInstallStep: %v", err)
 	}
@@ -309,7 +309,7 @@ func TestBuildingIndicesHoldsUntilTheJobSucceeds(t *testing.T) {
 		t.Fatalf("the step held without creating the job: %v", err)
 	}
 
-	done, _, err = r.performInstallStep(ctx, cp, stepBuildingIndices, tasksHold{})
+	done, _, err = r.performInstallStep(ctx, cp, stepBuildingIndices)
 	if err != nil {
 		t.Fatalf("performInstallStep with the job running: %v", err)
 	}
@@ -324,7 +324,7 @@ func TestBuildingIndicesHoldsUntilTheJobSucceeds(t *testing.T) {
 		t.Fatalf("complete the job: %v", err)
 	}
 
-	done, _, err = r.performInstallStep(ctx, cp, stepBuildingIndices, tasksHold{})
+	done, _, err = r.performInstallStep(ctx, cp, stepBuildingIndices)
 	if err != nil {
 		t.Fatalf("performInstallStep with the job complete: %v", err)
 	}
@@ -355,7 +355,7 @@ func TestAFailedIndexJobFailsTheInstallation(t *testing.T) {
 	recorder := &recordingRecorder{}
 	r := &ControlPlaneReconciler{Client: c, Scheme: testScheme(t), Recorder: recorder}
 
-	result, err := r.install(ctx, cp, tasksHold{})
+	result, err := r.install(ctx, cp)
 	if err != nil {
 		t.Fatalf("install: %v", err)
 	}
@@ -437,7 +437,7 @@ func TestAFailedIndexJobIsReplacedWhenTheImageChanges(t *testing.T) {
 	c := newClient(t, cp, failed)
 	r := &ControlPlaneReconciler{Client: c, Scheme: testScheme(t)}
 
-	done, _, err := r.performInstallStep(ctx, cp, stepBuildingIndices, tasksHold{})
+	done, _, err := r.performInstallStep(ctx, cp, stepBuildingIndices)
 	if err != nil {
 		t.Fatalf("performInstallStep: %v", err)
 	}
@@ -457,7 +457,7 @@ func TestAFailedIndexJobIsReplacedWhenTheImageChanges(t *testing.T) {
 			job.Spec.Template.Spec.Containers[0].Image, testImage)
 	}
 
-	if _, _, err := r.performInstallStep(ctx, cp, stepBuildingIndices, tasksHold{}); err != nil {
+	if _, _, err := r.performInstallStep(ctx, cp, stepBuildingIndices); err != nil {
 		t.Fatalf("performInstallStep after the removal: %v", err)
 	}
 	if err := c.Get(ctx, key, &job); err != nil {
@@ -483,7 +483,7 @@ func TestBuildingIndicesLeavesAJobThatAlreadyExistsAlone(t *testing.T) {
 	c := newClient(t, cp, existing)
 	r := &ControlPlaneReconciler{Client: c, Scheme: testScheme(t)}
 
-	if _, _, err := r.performInstallStep(ctx, cp, stepBuildingIndices, tasksHold{}); err != nil {
+	if _, _, err := r.performInstallStep(ctx, cp, stepBuildingIndices); err != nil {
 		t.Fatalf("performInstallStep: %v", err)
 	}
 
@@ -509,7 +509,7 @@ func TestAwaitingAPIHoldsUntilTheProbePasses(t *testing.T) {
 		Client: newClient(t, cp), Scheme: testScheme(t), Prober: prober,
 	}
 
-	done, held, err := r.performInstallStep(context.Background(), cp, stepAwaitingAPI, tasksHold{})
+	done, held, err := r.performInstallStep(context.Background(), cp, stepAwaitingAPI)
 	if err != nil {
 		t.Fatalf("performInstallStep: %v", err)
 	}
@@ -521,7 +521,7 @@ func TestAwaitingAPIHoldsUntilTheProbePasses(t *testing.T) {
 	}
 
 	prober.ready = true
-	done, _, err = r.performInstallStep(context.Background(), cp, stepAwaitingAPI, tasksHold{})
+	done, _, err = r.performInstallStep(context.Background(), cp, stepAwaitingAPI)
 	if err != nil {
 		t.Fatalf("performInstallStep: %v", err)
 	}
@@ -774,7 +774,7 @@ func TestAnInstalledControlPlaneReportsInstalled(t *testing.T) {
 	c := newClient(t, cp)
 	r := &ControlPlaneReconciler{Client: c, Scheme: testScheme(t), Prober: &stubProber{ready: true}}
 
-	if _, err := r.steadyState(context.Background(), cp, tasksHold{}); err != nil {
+	if _, err := r.steadyState(context.Background(), cp); err != nil {
 		t.Fatalf("steadyState: %v", err)
 	}
 
@@ -803,7 +803,7 @@ func TestAStepPastItsDeadlineIsStillPerformed(t *testing.T) {
 	c := newClient(t, cp)
 	r := &ControlPlaneReconciler{Client: c, Scheme: testScheme(t)}
 
-	if _, err := r.install(context.Background(), cp, tasksHold{}); err != nil {
+	if _, err := r.install(context.Background(), cp); err != nil {
 		t.Fatalf("install: %v", err)
 	}
 	var api appsv1.Deployment

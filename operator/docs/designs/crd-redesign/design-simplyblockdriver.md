@@ -352,8 +352,9 @@ against a backend it holds no credentials for.
 
 ### 4.1 What it applies
 
-The node `DaemonSet`, the controller `StatefulSet`, the RBAC both need, the node
-configuration `ConfigMap`, and the core `CSIDriver` registration. Deleting the
+The node `DaemonSet`, the controller `StatefulSet` and its `PodDisruptionBudget`,
+the RBAC both need, the node configuration `ConfigMap`, and the core `CSIDriver`
+registration. Deleting the
 `SimplyblockDriver` removes all of them, so the ownership spine starts at a real
 edge rather than at a Helm release
 ([`design-crd-model.md`](design-crd-model.md) §5), and §4.3 is the inventory.
@@ -380,6 +381,32 @@ runs `node-driver-registrar`, which carries its own HTTP liveness probe rather
 than a separate `livenessprobe` sidecar. Each is addressed to this
 driver's own socket and acts on the objects naming `spec.driverName`, so a cluster
 running a second CSI driver runs a second set of its own.
+
+**The controller runs `spec.controllerReplicas` pods, of which one acts**
+(issue #1136). Every controller sidecar runs with `--leader-election=true` in the
+pod's namespace, and so does the controller plugin, for the one piece of its work
+no sidecar covers: the consistency-group label watcher, which would otherwise
+join and detach the same volume from every replica. A namespaced `Role`,
+`simplyblock-csi-leader-election-role`, grants the `Leases`. The other replicas
+are hot standbys, and a takeover is bounded by the sidecars' lease timings, about
+15 to 40 seconds. The replicas carry a required pod anti-affinity on
+`kubernetes.io/hostname`, and a `PodDisruptionBudget` with `maxUnavailable: 1`
+lets a drain take one at a time.
+
+The workload stays a `StatefulSet`, with the `serviceName`, selector, and default
+`podManagementPolicy` earlier releases applied, because a `StatefulSet` refuses a
+change to any of them and a different kind would need the old workload removed
+first. The cost is node failure: a `StatefulSet` does not replace a pod on a dead
+node until the pod is confirmed gone, so the controller runs a replica short, and
+a rollout waits, until an administrator force-deletes the pod or taints the node
+`node.kubernetes.io/out-of-service`. A standby on another node still takes the
+`Leases` over once they expire, so provisioning goes on meanwhile; with one
+replica it stops until the pod is recovered.
+
+The same taint is what moves an RWO volume off a dead node sooner than the
+attach/detach controller's force-detach timeout, about six minutes, which
+controller replicas do not shorten. `csi-driver/docs/controller-ha.md` documents
+both.
 
 **On Ubuntu workers the node plugin can load its own transport.** An Ubuntu
 cloud kernel ships `nvme-tcp` in `linux-modules-extra`, which a minimal image
@@ -478,11 +505,12 @@ no cluster state at all (§4.3).
 **With `spec.tls.enableMutualTLS`, each plugin also mounts a client-certificate
 Secret this deployment does not own**, at the name `names.go` derives for it:
 `<object name>-csi-controller-client-tls` and `<object name>-csi-node-client-tls`.
-cert-manager mode has this chart's `controlplane_certificates.yaml` write it
-already; OpenShift mode has an administrator provision it, the same requirement
-as before `spec.tls` existed. Deriving rather than naming it in the spec is what
-lets an object named `simplyblock` land on exactly the Secret the chart already
-writes, with no field for the two to disagree over.
+cert-manager mode has this deployment issue it as a cert-manager `Certificate`
+(`clientCertificates`), which the chart's `controlplane_certificates.yaml` once
+did; OpenShift mode has an administrator provision it, the same requirement as
+before `spec.tls` existed. Deriving rather than naming it in the spec is what
+lets an object named `simplyblock` land on exactly the Secret the chart used to
+write, with no field for the two to disagree over.
 
 **One control plane is not one backend cluster.** That Secret carries a
 `clusters` list of `cluster_id`, `cluster_endpoint`, and `cluster_secret` triples,
@@ -538,15 +566,16 @@ this one is what the controller does when it meets them.
 
 #### The object set
 
-| Object                              | Name                                                                                | Ownership after adoption |
-|-------------------------------------|-------------------------------------------------------------------------------------|--------------------------|
-| `DaemonSet`                         | `simplyblock-csi-node`                                                              | Controller reference     |
-| `StatefulSet`                       | `simplyblock-csi-controller`                                                        | Controller reference     |
-| `ServiceAccount`                    | `simplyblock-csi-node-sa`, `simplyblock-csi-controller-sa`                          | Controller reference     |
-| `ConfigMap`                         | `simplyblock-csi-cm`, `simplyblock-csi-nodeservercm`                                | Controller reference     |
-| `ClusterRole`, `ClusterRoleBinding` | `simplyblock-csi-{node,provisioner,attacher,resizer,health-monitor}-{role,binding}` | `managed-by` label       |
-| `CSIDriver`                         | `spec.driverName`                                                                   | `managed-by` label       |
-| `VolumeSnapshotClass`               | `simplyblock-csi-snapshotclass`                                                     | `managed-by` label       |
+| Object                               | Name                                                                                | Ownership after adoption |
+|--------------------------------------|-------------------------------------------------------------------------------------|--------------------------|
+| `DaemonSet`                          | `simplyblock-csi-node`                                                              | Controller reference     |
+| `StatefulSet`, `PodDisruptionBudget` | `simplyblock-csi-controller`                                                        | Controller reference     |
+| `Role`, `RoleBinding`                | `simplyblock-csi-leader-election-{role,binding}`                                    | Controller reference     |
+| `ServiceAccount`                     | `simplyblock-csi-node-sa`, `simplyblock-csi-controller-sa`                          | Controller reference     |
+| `ConfigMap`                          | `simplyblock-csi-cm`, `simplyblock-csi-nodeservercm`                                | Controller reference     |
+| `ClusterRole`, `ClusterRoleBinding`  | `simplyblock-csi-{node,provisioner,attacher,resizer,health-monitor}-{role,binding}` | `managed-by` label       |
+| `CSIDriver`                          | `spec.driverName`                                                                   | `managed-by` label       |
+| `VolumeSnapshotClass`                | `simplyblock-csi-snapshotclass`                                                     | `managed-by` label       |
 
 **The three `snapshot.storage.k8s.io` CRDs and the `snapshot-controller` are not
 in it.** The chart puts the controller in `kube-system` and annotates both it and
@@ -1138,7 +1167,7 @@ const (
 // `<object name>-csi-controller-client-tls` and
 // `<object name>-csi-node-client-tls`, the same names names.go derives for
 // every other object, and the same ones this chart's
-// controlplane_certificates.yaml already writes for cert-manager. A field
+// controlplane_certificates.yaml used to write for cert-manager. A field
 // naming them again would be a second place for the two to disagree.
 type DriverTLS struct {
 	// EnableTLS turns on TLS between both plugins and the control plane.

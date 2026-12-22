@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -16,7 +17,6 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	logf "sigs.k8s.io/controller-runtime/pkg/log"
 
-	simplyblockv1alpha1 "github.com/simplyblock/simplyblock-operator/api/v1alpha1"
 	simplyblockv1alpha2 "github.com/simplyblock/simplyblock-operator/api/v1alpha2"
 
 	"github.com/simplyblock/simplyblock-operator/internal/webapi"
@@ -230,46 +230,6 @@ func ResolveClusterCR(
 	return nil, fmt.Errorf("cluster %q not found", clusterName)
 }
 
-func CountOnlineHealthyNodes(
-	nodes []simplyblockv1alpha1.NodeStatus,
-) int {
-	count := 0
-	for _, n := range nodes {
-		if n.Status == NodeStatusOnline && n.Health {
-			count++
-		}
-	}
-	return count
-}
-
-// ExpectedNodesPerHost returns how many backend storage-nodes the control-plane
-// will create for a single Kubernetes worker when socketsToUse is configured.
-// Without socketsToUse it is always 1.
-func ExpectedNodesPerHost(snCR *simplyblockv1alpha1.StorageNodeSet) int {
-	if len(snCR.Spec.SocketsToUse) == 0 {
-		return 1
-	}
-	nodesPerSocket := 1
-	if snCR.Spec.NodesPerSocket != nil && *snCR.Spec.NodesPerSocket > 0 {
-		nodesPerSocket = int(*snCR.Spec.NodesPerSocket)
-	}
-	return len(snCR.Spec.SocketsToUse) * nodesPerSocket
-}
-
-func ShouldActivateCluster(
-	mod int,
-	onlineHealthy int,
-	snCR *simplyblockv1alpha1.StorageNodeSet,
-) bool {
-
-	required := mod + 1
-
-	expected := len(snCR.Spec.WorkerNodes) * ExpectedNodesPerHost(snCR)
-
-	return onlineHealthy == expected &&
-		onlineHealthy >= required
-}
-
 func ClusterAlreadyActive(cluster *simplyblockv1alpha2.StorageCluster) bool {
 	return cluster.Status.Status == "active"
 }
@@ -285,10 +245,34 @@ func ClusterInExpansion(cluster *simplyblockv1alpha2.StorageCluster) bool {
 // every type the control plane has: a job whose effect on placement is unknown
 // is not assumed to block, because assuming it does stalls migrations for a
 // reason nobody can name. Extend it against a get-tasks listing, not a guess.
-var rebalancingTaskTypes = map[string]bool{
-	TaskTypeNodeAdd:            true,
-	TaskTypeClusterExpand:      true,
-	TaskTypeNewDeviceMigration: true,
+var rebalancingTaskTypes = []string{
+	TaskTypeNodeAdd,
+	TaskTypeClusterExpand,
+	TaskTypeNewDeviceMigration,
+}
+
+// UnfinishedTask is the first task of one of the given types in the cluster's
+// published task list that is not done, in the list's own order.
+//
+// The StorageCluster controller publishes only tasks that have not finished, so
+// a done task is not expected here. It is still skipped, because status.tasks
+// is a field anybody with write access to the status can fill, and a done task
+// is over whoever wrote it. That keeps ClusterRebalancing as it was before this
+// was shared.
+//
+// What it cannot see is what the list does not hold: the list is capped at
+// twenty entries in the control plane's order, it is the previous list when a
+// read failed, and it is empty until the first read. A caller that must not
+// miss a task has a second check behind this one.
+func UnfinishedTask(
+	cluster *simplyblockv1alpha2.StorageCluster, types ...string,
+) (simplyblockv1alpha2.ClusterTask, bool) {
+	for _, task := range cluster.Status.Tasks {
+		if slices.Contains(types, task.Type) && task.Status != TaskStateDone {
+			return task, true
+		}
+	}
+	return simplyblockv1alpha2.ClusterTask{}, false
 }
 
 // ClusterRebalancing answers whether the control plane will refuse a volume
@@ -309,12 +293,8 @@ func ClusterRebalancing(cluster *simplyblockv1alpha2.StorageCluster) bool {
 	if cluster.Status.Status == ClusterStatusRebalancing {
 		return true
 	}
-	for _, task := range cluster.Status.Tasks {
-		if rebalancingTaskTypes[task.Type] && task.Status != TaskStateDone {
-			return true
-		}
-	}
-	return false
+	_, unfinished := UnfinishedTask(cluster, rebalancingTaskTypes...)
+	return unfinished
 }
 
 func ActivateCluster(

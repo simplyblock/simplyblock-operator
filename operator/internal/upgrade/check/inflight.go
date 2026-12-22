@@ -19,6 +19,7 @@ import (
 
 	simplyblockv1alpha1 "github.com/simplyblock/simplyblock-operator/api/v1alpha1"
 	"github.com/simplyblock/simplyblock-operator/internal/upgrade"
+	"github.com/simplyblock/simplyblock-operator/internal/upgrade/retired"
 )
 
 // The identities of the in-flight checks.
@@ -91,7 +92,7 @@ func operationsInFlight() upgrade.Check {
 			}
 
 			s.Report.Item("VolumeMigration")
-			for _, migration := range upgrade.Typed[*simplyblockv1alpha1.VolumeMigration](s.Graph, gvkOf("VolumeMigration")) {
+			for _, migration := range upgrade.Typed[*retired.VolumeMigration](s.Graph, gvkOf("VolumeMigration")) {
 				if !isTerminal(string(migration.Status.Phase)) {
 					findings = append(findings, running(s.Ref(migration), string(migration.Status.Phase),
 						"§16.2 copies this kind into a cluster-scoped PersistentVolumeOps, and one still "+
@@ -100,7 +101,7 @@ func operationsInFlight() upgrade.Check {
 			}
 
 			s.Report.Item("BackupRestore")
-			for _, restore := range upgrade.Typed[*simplyblockv1alpha1.BackupRestore](s.Graph, gvkOf("BackupRestore")) {
+			for _, restore := range upgrade.Typed[*retired.BackupRestore](s.Graph, gvkOf("BackupRestore")) {
 				if !isTerminal(restore.Status.Phase) {
 					findings = append(findings, running(s.Ref(restore), restore.Status.Phase,
 						"§16.2 absorbs this kind into a StorageBackupOps action, and one still "+
@@ -109,7 +110,7 @@ func operationsInFlight() upgrade.Check {
 			}
 
 			s.Report.Item("StorageNodeSet drains")
-			for _, set := range upgrade.Typed[*simplyblockv1alpha1.StorageNodeSet](s.Graph, gvkOf("StorageNodeSet")) {
+			for _, set := range upgrade.Typed[*retired.StorageNodeSet](s.Graph, gvkOf("StorageNodeSet")) {
 				findings = append(findings, draining(s, set)...)
 			}
 			return findings, nil
@@ -118,7 +119,7 @@ func operationsInFlight() upgrade.Check {
 }
 
 // draining reports the workers a set is partway through draining.
-func draining(s *upgrade.Scope, set *simplyblockv1alpha1.StorageNodeSet) upgrade.Findings {
+func draining(s *upgrade.Scope, set *retired.StorageNodeSet) upgrade.Findings {
 	var findings upgrade.Findings
 	for _, state := range set.Status.DrainCoordination {
 		if isTerminal(state.Phase) {

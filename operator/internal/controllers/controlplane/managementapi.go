@@ -36,6 +36,7 @@ import (
 	"k8s.io/apimachinery/pkg/util/intstr"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
+	"github.com/simplyblock/atlas/kube"
 	"github.com/simplyblock/atlas/ptr"
 	simplyblockv1alpha2 "github.com/simplyblock/simplyblock-operator/api/v1alpha2"
 	"github.com/simplyblock/simplyblock-operator/internal/utils"
@@ -516,10 +517,11 @@ func webAPIProbe(managed *simplyblockv1alpha2.LocalControlPlane, path string) *c
 // for them and runs them on a thread of its own, so they end with the pod. A
 // pod that had twenty seconds ended a node's restart, which takes three
 // quarters of a minute and longer, and left the node in_restart with nothing
-// working on it: every roll of this Deployment that met a restart did that,
-// and the cluster-file stamp rolls it each time a worker hosting FoundationDB
-// reboots, seconds before that worker's storage node is restarted (OpenShift,
-// 2026-12-01).
+// working on it: every roll of this Deployment that met a restart did that
+// (OpenShift, 2026-12-01, where a worker hosting FoundationDB rebooted, the
+// coordinator move rolled this Deployment, and the worker's storage node was
+// restarted seconds later). A coordinator move no longer rolls it (#466), and a
+// rollout or a drain still does.
 //
 // The wait is the pod's to end early: one with nothing in flight stops as fast
 // as before. It is handed to the management API in SB_OPERATION_WAIT_SECONDS,
@@ -556,9 +558,15 @@ func webAPIDisruptionBudget(namespace string) *policyv1.PodDisruptionBudget {
 }
 
 // webAPIResources is what the management API asks for, or what the spec states.
-// The default is the chart's: enough headroom for the request volume a fleet
-// produces, and a limit that contains a leak rather than one anybody has
-// measured against.
+//
+// The default requests are the chart's. The default limits are the activation
+// runner's (clusterActivateResources): a control-plane image from before
+// sbcli#1881 runs the activation on a thread of the API's own process, and on 16
+// storage nodes it took that process to 1.8 GiB, against a limit of 2 GiB, and
+// was throttled at 500m for all of its two to three minutes. Killed there, it
+// leaves the cluster in_activation. Only limits are raised, so nothing more is
+// reserved on a node; an image that runs activations as tasks does not use the
+// room.
 func webAPIResources(managed *simplyblockv1alpha2.LocalControlPlane) corev1.ResourceRequirements {
 	if managed != nil && (len(managed.Resources.Requests) > 0 || len(managed.Resources.Limits) > 0) {
 		return managed.Resources
@@ -568,10 +576,7 @@ func webAPIResources(managed *simplyblockv1alpha2.LocalControlPlane) corev1.Reso
 			corev1.ResourceCPU:    resource.MustParse("200m"),
 			corev1.ResourceMemory: resource.MustParse("512Mi"),
 		},
-		Limits: corev1.ResourceList{
-			corev1.ResourceCPU:    resource.MustParse("500m"),
-			corev1.ResourceMemory: resource.MustParse("2Gi"),
-		},
+		Limits: clusterActivateResources().Limits,
 	}
 }
 
@@ -638,6 +643,36 @@ const (
 	twoNodeEventCollectorBinary = "/usr/local/bin/sb-event-collector"
 )
 
+// clusterActivateModule is the cluster activation's task runner, shipped by the
+// images that run activations as tasks.
+const clusterActivateModule = "simplyblock_core/services/tasks_runner_cluster_activate.py"
+
+// clusterActivateResources is the activation runner's envelope. A 16-node first
+// activation added 1.07 to 1.3 GB to its process (kernel memory.peak 1,732 and
+// 1,828 MiB, 2026-12-17), so the shared 1 Gi cannot hold it, and at 0.5 CPU
+// the same activation ran 135 s under heavy throttling. The request stays
+// small: the runner idles between activations.
+func clusterActivateResources() corev1.ResourceRequirements {
+	return corev1.ResourceRequirements{
+		Requests: corev1.ResourceList{
+			corev1.ResourceCPU:    resource.MustParse("50m"),
+			corev1.ResourceMemory: resource.MustParse("256Mi"),
+		},
+		Limits: corev1.ResourceList{
+			corev1.ResourceCPU:    resource.MustParse("2"),
+			corev1.ResourceMemory: resource.MustParse("4Gi"),
+		},
+	}
+}
+
+// idleWithoutModule runs the module when the image ships it, and otherwise
+// waits for the pod to stop. The trap is what makes it stop promptly: a shell
+// does not act on a signal while a foreground sleep runs.
+func idleWithoutModule(module string) []string {
+	return []string{"/bin/sh", "-c", "if [ -e " + module + " ]; then exec python3 " + module +
+		"; else trap : TERM INT; sleep infinity & wait; fi"}
+}
+
 // taskServices are the runners that execute queued work. Their work is queued,
 // which is what makes this component non-essential in the phase table: a runner
 // at zero defers what is waiting rather than dropping it, and the queue is still
@@ -655,7 +690,27 @@ func taskServices() []service {
 		{name: "tasks-runner-port-allow", module: "simplyblock_core/services/tasks_runner_port_allow.py"},
 		{name: "tasks-runner-jc-comp-resume", module: "simplyblock_core/services/tasks_runner_jc_comp.py"},
 		{name: "tasks-runner-sync-lvol-del", module: "simplyblock_core/services/tasks_runner_sync_lvol_del.py"},
-		{name: "tasks-runner-cluster-expand", module: "simplyblock_core/services/tasks_runner_cluster_expand.py"},
+		// The cluster-expand runner leaves activations to the runner below.
+		// The variable means nothing to an image from before the activation
+		// task, and an image from after it falls back to serving activations
+		// here when the variable is absent (an operator from before this one).
+		{
+			name:     "tasks-runner-cluster-expand",
+			module:   "simplyblock_core/services/tasks_runner_cluster_expand.py",
+			extraEnv: []corev1.EnvVar{{Name: "SB_ACTIVATION_RUNNER_DEDICATED", Value: "true"}},
+		},
+		// The cluster activation (sbcli#1880), the largest operation the
+		// control plane runs, in a container of its own: sized for it, and
+		// taking no other runner down when it outgrows that. Images from
+		// before it do not ship the module; there it idles rather than
+		// crash-looping, which would hold the ControlPlane Degraded through
+		// the control-plane upgrade that brings the module.
+		{
+			name:      "tasks-runner-cluster-activate",
+			module:    clusterActivateModule,
+			command:   idleWithoutModule(clusterActivateModule),
+			resources: ptr.To(clusterActivateResources()),
+		},
 		{name: "tasks-runner-node-removal", module: "simplyblock_core/services/tasks_runner_node_removal.py"},
 		{name: "tasks-runner-snapshot-replication", module: "simplyblock_core/services/snapshot_replication.py"},
 		{name: "tasks-runner-backup", module: "simplyblock_core/services/tasks_runner_backup.py"},
@@ -672,7 +727,31 @@ func monitoringDeployment(cp *simplyblockv1alpha2.ControlPlane) *appsv1.Deployme
 }
 
 func tasksDeployment(cp *simplyblockv1alpha2.ControlPlane) *appsv1.Deployment {
-	return servicePoolDeployment(cp, ComponentTasks, taskServices())
+	d := servicePoolDeployment(cp, ComponentTasks, taskServices())
+	d.Spec.Template.Spec.Affinity = outsideTheStoragePlane()
+	return d
+}
+
+// outsideTheStoragePlane is the task runner's preference for a worker that
+// carries no storage node. A storage worker is drained when it joins the
+// storage plane and again for every maintenance of it, and the runner on it is
+// evicted with whatever add it is driving (taskshold.go). Preferred and not
+// required, because on a cluster where every worker is a storage worker it has
+// to run on one anyway.
+//
+// It keys on the storage-plane label as a whole and not on the workers still
+// being added, on purpose. The term is part of the pod template, and a term
+// that followed the adds would change the template, and so roll the runner, on
+// every add: the restart the hold is there to prevent.
+func outsideTheStoragePlane() *corev1.Affinity {
+	return &corev1.Affinity{NodeAffinity: &corev1.NodeAffinity{
+		PreferredDuringSchedulingIgnoredDuringExecution: []corev1.PreferredSchedulingTerm{{
+			Weight: 100,
+			Preference: corev1.NodeSelectorTerm{MatchExpressions: []corev1.NodeSelectorRequirement{{
+				Key: kube.LabelStorageNodeSet, Operator: corev1.NodeSelectorOpDoesNotExist,
+			}}},
+		}},
+	}}
 }
 
 // servicePoolDeployment builds one pod holding a list of the control plane's
@@ -836,8 +915,7 @@ func fdbExporterDeployment(cp *simplyblockv1alpha2.ControlPlane) *appsv1.Deploym
 				{Name: tmpVolume, MountPath: "/tmp"},
 				{
 					Name:      clusterFileVolume,
-					MountPath: clusterFilePath,
-					SubPath:   clusterFileSubURL,
+					MountPath: clusterFileDir,
 					ReadOnly:  true,
 				},
 			}, peerMountIf(peerTLS)...),

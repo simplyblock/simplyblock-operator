@@ -111,6 +111,12 @@ func TestMountDeliveryFollowsAGatewayPodRescheduleWhileReady(t *testing.T) {
 	if want := gatewayMountPrefix("default", "i07-store"); delivered[0].MountPrefix != want {
 		t.Errorf("delivered MountPrefix = %q, want %q", delivered[0].MountPrefix, want)
 	}
+	// Regression: 2026-12-17-s3-gateway-stale-head (e2e run 49980156596). A
+	// HEAD through one gateway returned an object's size from before another
+	// gateway overwrote it, because each node's mount cached attributes.
+	if got := delivered[0].VolumeContext["nfs_mount_options"]; got != "actimeo=0" {
+		t.Errorf("delivered nfs_mount_options = %q, want actimeo=0", got)
+	}
 
 	ctx := context.Background()
 	var oldPod corev1.Pod

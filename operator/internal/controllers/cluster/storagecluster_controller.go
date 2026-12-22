@@ -21,7 +21,9 @@ package cluster
 
 import (
 	"context"
+	"crypto/x509"
 	"encoding/json"
+	"encoding/pem"
 	"errors"
 	"fmt"
 	"time"
@@ -82,6 +84,10 @@ const (
 	// not push. It is never how a change is discovered once the cluster stream
 	// exists (§4.4); until then it is how every steady-state reading arrives.
 	clusterResync = 30 * time.Second
+
+	// backupCABundleKey is the key of spec.backup.caBundleSecretRef's Secret
+	// that holds the PEM bundle, as on a cert-manager CA Secret.
+	backupCABundleKey = "ca.crt"
 
 	// maxTasks is what status.tasks holds. Twenty is a window onto a cluster's
 	// work rather than a record of it: the list's length tracks concurrency,
@@ -1197,7 +1203,7 @@ func (r *StorageClusterReconciler) creationParams(
 	if err != nil {
 		r.Recorder.Eventf(cluster, nil, corev1.EventTypeWarning,
 			BackupCredentialsError, BackupCredentialsError,
-			"The backup credentials could not be resolved: %v", err)
+			"The backup configuration could not be resolved: %v", err)
 		return atlascp.CreateClusterParams{}, err
 	}
 
@@ -1209,12 +1215,19 @@ func (r *StorageClusterReconciler) creationParams(
 	}
 
 	// minHugePagesSize is optional: left unset, the control plane computes the
-	// minimum itself and the omitempty tag drops the key. Only a value the user
-	// supplied has to parse, because parsing the empty string yields nil and
-	// would otherwise fail every cluster that omits the field.
+	// minimum itself and the omitempty tag drops the key. A value the user
+	// supplied has to parse: sent as unset, the nodes would size themselves and
+	// nothing would say the stated floor was dropped. Admission refuses such a
+	// value; this covers a cluster admitted before it did.
 	var hugePages *int64
 	if raw := cluster.Spec.MinHugePagesSize; raw != "" {
-		hugePages = utils.ParseSize(raw, "si/iec", "", false)
+		size, err := utils.ParseHugePagesSize(raw)
+		if err != nil {
+			r.Recorder.Eventf(cluster, nil, corev1.EventTypeWarning,
+				InvalidConfig, InvalidConfig, "spec.%v", err)
+			return atlascp.CreateClusterParams{}, fmt.Errorf("spec.%w", err)
+		}
+		hugePages = &size
 	}
 
 	return atlascp.CreateClusterParams{
@@ -1244,6 +1257,7 @@ func (r *StorageClusterReconciler) creationParams(
 		MetadataJournal:     ptr.BoolFromOrTrue(cluster.Spec.EnableMetadataJournal),
 		DeviceMode:          deviceMode(cluster.Spec.DeviceClass),
 		SingleNode:          cluster.Spec.ClusterMode == simplyblockv1alpha2.ClusterModeSingle,
+		SingleNodeSeed:      ptr.BoolFromOrFalse(cluster.Spec.SingleNodeSeed),
 		RaidDevices:         ptr.BoolFromOrFalse(cluster.Spec.RaidDevices),
 		MultiAttach:         cluster.Spec.MultiAttach != nil,
 		FaultTolerance:      multiAttachFaultTolerance(cluster.Spec.MultiAttach),
@@ -1328,14 +1342,62 @@ func (r *StorageClusterReconciler) backupConfig(
 	if err := atlasnet.ValidateExternalURL(store.Endpoint); err != nil {
 		return nil, fmt.Errorf("spec.backup.endpoint: %w", err)
 	}
+	caBundle, err := r.backupCABundle(ctx, cluster.Namespace, store.CABundleSecretRef)
+	if err != nil {
+		return nil, err
+	}
 
 	return &atlascp.ClusterBackup{
 		AccessKeyID:     string(accessKeyID),
 		SecretAccessKey: string(secretAccessKey),
+		CABundle:        caBundle,
 		Endpoint:        store.Endpoint,
 		BucketName:      store.Bucket,
 		Region:          store.Region,
 	}, nil
+}
+
+// backupCABundle reads the store's private CA from the referenced Secret's
+// ca.crt. A bundle that cannot be used is an error rather than an omission:
+// sent without it, the store would fail every TLS handshake.
+func (r *StorageClusterReconciler) backupCABundle(
+	ctx context.Context, namespace string, ref *corev1.LocalObjectReference,
+) (string, error) {
+	if ref == nil {
+		return "", nil
+	}
+	var secret corev1.Secret
+	if err := r.Get(ctx, types.NamespacedName{Name: ref.Name, Namespace: namespace}, &secret); err != nil {
+		return "", fmt.Errorf("read the backup CA secret %q: %w", ref.Name, err)
+	}
+	bundle, ok := secret.Data[backupCABundleKey]
+	if !ok {
+		return "", fmt.Errorf("secret %q has no %s", ref.Name, backupCABundleKey)
+	}
+	if err := everyCertificateParses(bundle); err != nil {
+		return "", fmt.Errorf("secret %q %s: %w", ref.Name, backupCABundleKey, err)
+	}
+	return string(bundle), nil
+}
+
+// everyCertificateParses is stricter than x509.CertPool, which skips a block it
+// cannot parse: the control plane refuses a bundle with any such block.
+func everyCertificateParses(bundle []byte) error {
+	if _, err := atlascp.ParseCABundle(bundle); err != nil {
+		return err
+	}
+	for rest := bundle; ; {
+		var block *pem.Block
+		if block, rest = pem.Decode(rest); block == nil {
+			return nil
+		}
+		if block.Type != "CERTIFICATE" {
+			continue
+		}
+		if _, err := x509.ParseCertificate(block.Bytes); err != nil {
+			return fmt.Errorf("a certificate in the bundle does not parse: %w", err)
+		}
+	}
 }
 
 // recordBackupConfig sends spec.backup to the control plane on every pass.
@@ -1348,7 +1410,7 @@ func (r *StorageClusterReconciler) backupConfig(
 // BackupConfigured, an edited one on a cluster that already has a store as
 // BackupStoreChangeStarted, the control plane then moving the store in the
 // background (status.tasks shows the move). A control plane that predates
-// moves answers a first store as "nothing changed", which reading -- taken
+// moves answers a first store as "nothing changed," which reading -- taken
 // before the send -- tells apart: the cluster had no store, so this send set
 // it.
 //
@@ -1368,7 +1430,7 @@ func (r *StorageClusterReconciler) recordBackupConfig(
 	if err != nil {
 		r.Recorder.Eventf(cluster, nil, corev1.EventTypeWarning,
 			BackupCredentialsError, BackupCredentialsError,
-			"The backup credentials could not be resolved: %v", err)
+			"The backup configuration could not be resolved: %v", err)
 		return
 	}
 	if backup == nil {
@@ -1386,8 +1448,8 @@ func (r *StorageClusterReconciler) recordBackupConfig(
 	switch {
 	case started && reading.BackupConfigured:
 		r.Recorder.Eventf(cluster, nil, corev1.EventTypeNormal, BackupStoreChangeStarted, BackupStoreChangeStarted,
-			"moving the backup store to bucket %s: the objects of the old bucket are copied there, and "+
-				"backups, restores, and deletes wait until the move ends; the old bucket is left as it is",
+			"changing the backup store to bucket %s: backups, restores, and deletes wait until the "+
+				"change ends; objects are copied only when the bucket changes, and the old bucket is left as it is",
 			backup.BucketName)
 	case started || !reading.BackupConfigured:
 		r.Recorder.Eventf(cluster, nil, corev1.EventTypeNormal, BackupConfigured, BackupConfigured,

@@ -39,6 +39,7 @@ import (
 	"github.com/simplyblock/atlas/statemachine"
 
 	simplyblockv1alpha2 "github.com/simplyblock/simplyblock-operator/api/v1alpha2"
+	"github.com/simplyblock/simplyblock-operator/internal/utils"
 )
 
 // configStep is the document's step type, aliased so the graph reads as the graph.
@@ -70,8 +71,11 @@ const (
 	// already bounded and grows with the fleet: a node add per worker,
 	// serialized by the cap. The longest of those bounds is the wait for a slot,
 	// four hours for each node, so a document can stay Expanding that long for
-	// a node before this deadline starts to run. A document that runs it out
-	// still activates if its nodes arrive within lateActivationWindow
+	// a node before this deadline starts to run. It also covers the wait for
+	// the control plane to finish the last node add once every node is Online
+	// (nodeAddInFlight): that wait does not move the deadline, which keeps
+	// running through it. A document that runs it out still activates if its
+	// nodes arrive and the add finishes within lateActivationWindow
 	// (activateLate).
 	activatingDeadline = 60 * time.Minute
 )
@@ -250,12 +254,73 @@ func (r *ClusterDeploymentConfigReconciler) activateCluster(
 	return done, nil
 }
 
+// nodeAddInFlight reports a cluster the control plane is still adding a node
+// to, and says so on the document.
+//
+// A node is Online before its add has finished: the control plane's add ends by
+// connecting every other node of the cluster to the new one, some seconds per
+// node, and it writes their records as it goes. An activation asked for in that
+// tail assigned the secondary and tertiary roles while the add was still
+// writing, lost them on half the nodes, and brought a storage node down
+// (sixteen nodes, 2026-12-16). So the last thing waited on is the task rather
+// than the phase.
+//
+// It reads the tasks the StorageCluster publishes in status.tasks, which holds
+// only tasks that have not finished: a node add leaves the list when it is done
+// or canceled. A cluster object that is gone holds nothing to wait on, and the
+// operation raised for it says so itself.
+//
+// The list has three blind spots, and in each of them the activation is not
+// held here. It is capped at twenty entries in the control plane's own order, so
+// a node add past the twentieth is not in it. It is the previous list when the
+// last read of the control plane failed. It is empty until the first read has
+// filled it. The control plane makes the same check before it activates
+// (simplyblock/sbcli#1868), which is what covers these, and an activation
+// somebody asks for by hand.
+func (r *ClusterDeploymentConfigReconciler) nodeAddInFlight(
+	ctx context.Context, config *simplyblockv1alpha2.ClusterDeploymentConfig, cluster string,
+) (bool, error) {
+	var object simplyblockv1alpha2.StorageCluster
+	key := client.ObjectKey{Namespace: config.Namespace, Name: cluster}
+	if err := r.Get(ctx, key, &object); err != nil {
+		if apierrors.IsNotFound(err) {
+			return false, nil
+		}
+		return false, fmt.Errorf("reading StorageCluster %s: %w", cluster, err)
+	}
+	task, inFlight := utils.UnfinishedTask(&object, utils.TaskTypeNodeAdd)
+	if !inFlight {
+		return false, nil
+	}
+	r.emit(config, corev1.EventTypeNormal, AwaitingNodeAdds, fmt.Sprintf(
+		"every node of cluster %s is Online and its %s task %s is still %s",
+		cluster, task.Type, task.ID, task.Status))
+	return true, nil
+}
+
 // activateTarget asks for one cluster to be activated once every node the
-// document created for it is online. A supercluster's members are independent
+// document created for it is online and no node add is in flight, and reports
+// the step done once it has asked. A supercluster's members are independent
 // clusters, so each is activated without waiting for the others.
 func (r *ClusterDeploymentConfigReconciler) activateTarget(
 	ctx context.Context, config *simplyblockv1alpha2.ClusterDeploymentConfig, cluster string,
 ) (bool, error) {
+	opName := cluster + "-activate"
+
+	// An activation already asked for is this step done, whatever the nodes
+	// and the tasks say since. A node that leaves Online after the request, or
+	// a node add somebody starts after it, is not something this deployment
+	// waits on any more: what holds the activation back is what came before
+	// the request.
+	var raised simplyblockv1alpha2.StorageClusterOps
+	err := r.Get(ctx, client.ObjectKey{Namespace: config.Namespace, Name: opName}, &raised)
+	if err == nil {
+		return true, nil
+	}
+	if !apierrors.IsNotFound(err) {
+		return false, fmt.Errorf("reading StorageClusterOps %s: %w", opName, err)
+	}
+
 	for _, name := range config.Status.NodeRefs {
 		var node simplyblockv1alpha2.StorageNode
 		key := client.ObjectKey{Namespace: config.Namespace, Name: name}
@@ -278,9 +343,12 @@ func (r *ClusterDeploymentConfigReconciler) activateTarget(
 		}
 	}
 
-	name := cluster + "-activate"
+	if held, err := r.nodeAddInFlight(ctx, config, cluster); err != nil || held {
+		return false, err
+	}
+
 	ops := &simplyblockv1alpha2.StorageClusterOps{
-		ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: config.Namespace},
+		ObjectMeta: metav1.ObjectMeta{Name: opName, Namespace: config.Namespace},
 		Spec: simplyblockv1alpha2.StorageClusterOpsSpec{
 			ClusterRef: cluster,
 			Action:     simplyblockv1alpha2.StorageClusterOpsActionActivate,
@@ -376,13 +444,12 @@ func openShiftOf(template *simplyblockv1alpha2.ClusterTemplate) *simplyblockv1al
 	return template.OpenShift.DeepCopy()
 }
 
-// buildWorkload resolves spec.environment into the distribution flags and
-// carries the first group's interfaces onto the cluster.
+// buildWorkload resolves the cluster template and spec.environment into the
+// workload every storage node of the cluster runs as.
 //
-// A DaemonSet is one object for every node it schedules, so its pod template
-// cannot differ per group: the interfaces are the cluster's whichever group states
-// them. Taking the first stated is what makes a document that repeats them in
-// every group, which is how discovery writes one, mean what it looks like.
+// The groups' NICs are not part of it. They differ between machines, and each
+// node carries its own group's in spec.config, which the node-add sends (see
+// buildNode).
 func (r *ClusterDeploymentConfigReconciler) buildWorkload(
 	config *simplyblockv1alpha2.ClusterDeploymentConfig,
 ) *simplyblockv1alpha2.StorageNodesSpec {
@@ -792,7 +859,7 @@ func (r *ClusterDeploymentConfigReconciler) buildNode(
 				// rather than to treat it as part of an initial layout. A growth
 				// document is exactly that case.
 				Expand:      expansionOf(config),
-				DeviceNames: devicesOf(group),
+				DeviceNames: listedDevicesOf(group),
 				// The NICs are the node's own: a fleet's workers do not agree on
 				// what their NICs are called, and the node-add is made per node.
 				MgmtInterface:  group.MgmtInterface,
@@ -896,6 +963,17 @@ func expansionOf(config *simplyblockv1alpha2.ClusterDeploymentConfig) *bool {
 		return nil
 	}
 	return ptr.To(true)
+}
+
+// listedDevicesOf is the group's devices as a node's spec.config.deviceNames:
+// unset when the group names none, which leaves the node every eligible device
+// of its worker. An empty list would name no device.
+func listedDevicesOf(group simplyblockv1alpha2.NodeGroup) *[]string {
+	devices := devicesOf(group)
+	if len(devices) == 0 {
+		return nil
+	}
+	return &devices
 }
 
 // devicesOf expands a group's device selection into the one list a node carries.

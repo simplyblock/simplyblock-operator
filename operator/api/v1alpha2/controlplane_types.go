@@ -80,6 +80,68 @@ const (
 	ControlPlaneStepInstalled ControlPlaneStep = "Installed"
 )
 
+// The condition types status.conditions carries, and the reasons each takes.
+const (
+	// ControlPlaneConditionFoundationDBScaled is True while the database runs
+	// the coordinator count and redundancy mode spec.source.local.foundationDB
+	// asks for, and False while a change is under way or held.
+	ControlPlaneConditionFoundationDBScaled = "FoundationDBScaled"
+	// ControlPlaneConditionFaultTolerant is True while the control plane
+	// survives the loss of one worker: at least three coordinators, so the
+	// database keeps two copies, the data fully replicated to them, and at
+	// least two management API replicas. It is judged by what the FoundationDB
+	// operator reports the database runs, not by the count last handed to it,
+	// so it turns True only once a grow has been carried out.
+	ControlPlaneConditionFaultTolerant = "FaultTolerant"
+
+	// ControlPlaneReasonReconciled is FoundationDBScaled True: the FoundationDB
+	// operator reports the generation it was given reconciled and the
+	// database fully replicated.
+	ControlPlaneReasonReconciled = "Reconciled"
+	// ControlPlaneReasonScaling is a change handed to the FoundationDB
+	// operator and not finished: processes being recruited or excluded, the
+	// redundancy mode being changed, or the coordinators being re-elected.
+	ControlPlaneReasonScaling = "Scaling"
+	// ControlPlaneReasonHostMaintenanceActive is a change held because a
+	// HostMaintenance window has the coordinators moved off a worker and its
+	// zone in maintenance mode. The window ending releases it.
+	ControlPlaneReasonHostMaintenanceActive = "HostMaintenanceActive"
+	// ControlPlaneReasonOperationActive is a change held because another
+	// ControlPlaneOps holds status.activeOpsRef. The operation ending
+	// releases it.
+	ControlPlaneReasonOperationActive = "OperationActive"
+	// ControlPlaneReasonDatabaseNotSettled is a change held because the
+	// database is not available, not fully replicated, or still carrying out
+	// an earlier change: a shrink then would remove copies the data still
+	// needs, and a grow would be configured on a database that cannot accept
+	// it. The database becoming whole releases it.
+	ControlPlaneReasonDatabaseNotSettled = "DatabaseNotSettled"
+	// ControlPlaneReasonNotEnoughWorkers is a grow held because fewer workers
+	// may run the database than coordinators are asked for. The FoundationDB
+	// operator elects one coordinator per worker and never two, so the grow
+	// would leave it electing forever. Workers joining release it.
+	ControlPlaneReasonNotEnoughWorkers = "NotEnoughWorkers"
+
+	// ControlPlaneReasonRedundant is FaultTolerant True.
+	ControlPlaneReasonRedundant = "Redundant"
+	// ControlPlaneReasonSingleCoordinator is one coordinator with single
+	// redundancy: the data has one copy, and the loss of its worker stops the
+	// control plane until the worker is back.
+	ControlPlaneReasonSingleCoordinator = "SingleCoordinator"
+	// ControlPlaneReasonSingleAPIReplica is one management API replica: every
+	// restart of it is an outage of every controller in the operator.
+	ControlPlaneReasonSingleAPIReplica = "SingleAPIReplica"
+	// ControlPlaneReasonNoRedundancy is both at once, which is what a one-node
+	// cluster runs.
+	ControlPlaneReasonNoRedundancy = "NoRedundancy"
+	// ControlPlaneReasonNotFullyReplicated is a database that runs enough
+	// coordinators and has not copied its data to every copy its redundancy
+	// mode keeps: after a worker was lost, or while a grow copies the data to
+	// the new processes. Until it has, some data has one copy, and the loss of
+	// the worker holding it stops the control plane.
+	ControlPlaneReasonNotFullyReplicated = "NotFullyReplicated"
+)
+
 // FoundationDBSpec is the sizing of the FoundationDB the operator installs.
 type FoundationDBSpec struct {
 	// Replicas is the number of coordinators. Three is the smallest count that
@@ -298,6 +360,13 @@ type LocalControlPlane struct {
 	// +optional
 	Observability *ControlPlaneObservability `json:"observability,omitempty"`
 
+	// Alerting configures the Alertmanager that receives the alerts the
+	// control plane's Prometheus evaluates. It runs whenever that Prometheus
+	// does. Absent runs it with the default configuration, which groups and
+	// deduplicates the alerts but delivers them to no receiver.
+	// +optional
+	Alerting *ControlPlaneAlerting `json:"alerting,omitempty"`
+
 	// Prerequisites says which cluster add-ons the operator installs when the
 	// cluster lacks them. One left false is checked for and never installed.
 	// +kubebuilder:default={}
@@ -448,6 +517,157 @@ type ControlPlaneObservability struct {
 	// Secret that does not exist does not start.
 	// +optional
 	SecretRef *corev1.LocalObjectReference `json:"secretRef,omitempty"`
+}
+
+// ControlPlaneAlerting is where the Alertmanager sends what Prometheus fires.
+//
+// Receivers are the usual way: each one names a channel, and the operator
+// writes the AlertmanagerConfig that delivers to it. ConfigSecretRef replaces
+// the whole configuration instead. Either way, the prometheus-operator also
+// merges in every AlertmanagerConfig in this namespace labelled
+// storage.simplyblock.io/alertmanager=simplyblock, which is how a channel the
+// receivers do not offer is added.
+// +kubebuilder:validation:XValidation:rule="!has(self.configSecretRef) || (has(self.configSecretRef.name) && size(self.configSecretRef.name) > 0)",message="configSecretRef.name must not be empty"
+type ControlPlaneAlerting struct {
+	// ConfigSecretRef names a Secret in this namespace holding a complete
+	// Alertmanager configuration under the key alertmanager.yaml. It replaces
+	// the default configuration, including its grouping and inhibition rules.
+	// +optional
+	ConfigSecretRef *corev1.LocalObjectReference `json:"configSecretRef,omitempty"`
+
+	// Receivers are the channels the alerts are delivered to: Slack, Microsoft
+	// Teams, email, PagerDuty, or a webhook. Every receiver gets every alert of
+	// its severities, so two receivers both get an alert both match. Absent
+	// delivers nowhere unless an AlertmanagerConfig or ConfigSecretRef does.
+	// +optional
+	// +listType=map
+	// +listMapKey=name
+	// +kubebuilder:validation:MaxItems=16
+	Receivers []AlertReceiver `json:"receivers,omitempty"`
+}
+
+// AlertReceiver is one channel alerts are delivered to. Exactly one of slack,
+// msteams, email, pagerduty and webhook is set. Credentials, webhook URLs
+// included, are read from Secrets in this namespace, never written here.
+// +kubebuilder:validation:XValidation:rule="[has(self.slack), has(self.msteams), has(self.email), has(self.pagerduty), has(self.webhook)].filter(x, x).size() == 1",message="a receiver sets exactly one of slack, msteams, email, pagerduty and webhook"
+type AlertReceiver struct {
+	// Name identifies the receiver. The operator names the receiver's
+	// AlertmanagerConfig simplyblock-alerts-<name>.
+	// +kubebuilder:validation:MinLength=1
+	// +kubebuilder:validation:MaxLength=40
+	// +kubebuilder:validation:Pattern=`^[a-z0-9]([-a-z0-9]*[a-z0-9])?$`
+	Name string `json:"name"`
+
+	// Severities are the alert severities delivered to this receiver. Absent
+	// delivers both.
+	// +optional
+	// +listType=set
+	// +kubebuilder:validation:items:Enum=critical;warning
+	Severities []string `json:"severities,omitempty"`
+
+	// SendResolved also notifies when an alert stops firing. Absent sends it.
+	// +optional
+	SendResolved *bool `json:"sendResolved,omitempty"`
+
+	// Slack posts to a Slack channel through an incoming webhook.
+	// +optional
+	Slack *SlackAlertReceiver `json:"slack,omitempty"`
+
+	// MSTeams posts to a Microsoft Teams channel through a Workflows webhook
+	// (Power Automate), which takes adaptive cards. Office 365 connector
+	// webhooks, which Microsoft retired, are not supported.
+	// +optional
+	MSTeams *MSTeamsAlertReceiver `json:"msteams,omitempty"`
+
+	// Email sends mail through an SMTP server.
+	// +optional
+	Email *EmailAlertReceiver `json:"email,omitempty"`
+
+	// PagerDuty opens incidents through the Events API v2.
+	// +optional
+	PagerDuty *PagerDutyAlertReceiver `json:"pagerduty,omitempty"`
+
+	// Webhook posts the Alertmanager's JSON payload to a URL.
+	// +optional
+	Webhook *WebhookAlertReceiver `json:"webhook,omitempty"`
+}
+
+// AlertSecretKeyRef is one key of a Secret in the ControlPlane's namespace.
+type AlertSecretKeyRef struct {
+	// Name is the Secret's name.
+	// +kubebuilder:validation:MinLength=1
+	Name string `json:"name"`
+	// Key is the key in the Secret's data.
+	// +kubebuilder:validation:MinLength=1
+	Key string `json:"key"`
+}
+
+// SlackAlertReceiver is a Slack incoming webhook.
+type SlackAlertReceiver struct {
+	// WebhookURL is the Secret key holding the incoming webhook's URL.
+	WebhookURL AlertSecretKeyRef `json:"webhookURL"`
+	// Channel overrides the webhook's default channel, as #channel or @user.
+	// +optional
+	Channel string `json:"channel,omitempty"`
+}
+
+// MSTeamsAlertReceiver is a Microsoft Teams Workflows webhook.
+type MSTeamsAlertReceiver struct {
+	// WebhookURL is the Secret key holding the workflow's webhook URL.
+	WebhookURL AlertSecretKeyRef `json:"webhookURL"`
+}
+
+// EmailAlertReceiver is mail through an SMTP server.
+type EmailAlertReceiver struct {
+	// To is the address, or the comma-separated addresses, mail goes to.
+	// +kubebuilder:validation:MinLength=1
+	To string `json:"to"`
+	// From is the sender's address.
+	// +kubebuilder:validation:MinLength=1
+	From string `json:"from"`
+	// Smarthost is the SMTP server as host:port.
+	// +kubebuilder:validation:Pattern=`^[^:\s]+:[0-9]+$`
+	Smarthost string `json:"smarthost"`
+	// AuthUsername is the SMTP user. Absent sends without authenticating.
+	// +optional
+	AuthUsername string `json:"authUsername,omitempty"`
+	// AuthPassword is the Secret key holding the SMTP user's password.
+	// +optional
+	AuthPassword *AlertSecretKeyRef `json:"authPassword,omitempty"`
+	// RequireTLS refuses a server that does not offer STARTTLS. Absent requires it.
+	// +optional
+	RequireTLS *bool `json:"requireTLS,omitempty"`
+}
+
+// PagerDutyAlertReceiver is a PagerDuty Events API v2 integration.
+type PagerDutyAlertReceiver struct {
+	// RoutingKey is the Secret key holding the integration's routing key.
+	RoutingKey AlertSecretKeyRef `json:"routingKey"`
+}
+
+// WebhookAlertReceiver is any HTTP endpoint that takes the Alertmanager's
+// webhook payload.
+type WebhookAlertReceiver struct {
+	// URL is the Secret key holding the URL to post to. It is a Secret because
+	// such URLs commonly carry a token.
+	URL AlertSecretKeyRef `json:"url"`
+}
+
+// AlertmanagerConfigSecret is the Secret holding the Alertmanager's own
+// configuration, or "" for the default one the operator writes.
+func (l *LocalControlPlane) AlertmanagerConfigSecret() string {
+	if l == nil || l.Alerting == nil || l.Alerting.ConfigSecretRef == nil {
+		return ""
+	}
+	return l.Alerting.ConfigSecretRef.Name
+}
+
+// AlertReceivers are the receivers the operator writes AlertmanagerConfigs for.
+func (l *LocalControlPlane) AlertReceivers() []AlertReceiver {
+	if l == nil || l.Alerting == nil {
+		return nil
+	}
+	return l.Alerting.Receivers
 }
 
 // MonitoringEnabled reports whether the control plane is to provision the
@@ -630,6 +850,19 @@ type ControlPlaneStatus struct {
 	// control plane's own error rather than a paraphrase of it.
 	// +optional
 	Message string `json:"message,omitempty"`
+
+	// Conditions carry what the phase cannot: FoundationDBScaled is whether the
+	// database runs the coordinator count and redundancy mode the spec asks
+	// for, False with the reason while the FoundationDB operator carries a
+	// change out or while the operator holds one it cannot hand over safely.
+	// FaultTolerant is whether the control plane survives the loss of one
+	// worker, False with what it cannot survive when it runs one coordinator
+	// or one management API replica. They are empty for a remote control
+	// plane, which the operator sizes nothing of.
+	// +listType=map
+	// +listMapKey=type
+	// +optional
+	Conditions []metav1.Condition `json:"conditions,omitempty"`
 
 	// ObservedGeneration is the generation the rest of this status was computed
 	// from, so a stale status can be told from a current one.

@@ -4,6 +4,8 @@
 package utils
 
 import (
+	"strconv"
+	"strings"
 	"testing"
 
 	"github.com/simplyblock/atlas/ptr"
@@ -106,5 +108,68 @@ func TestParseSizeAndHumanBytes(t *testing.T) {
 	}
 	if *got != 20_000_000_000 {
 		t.Fatalf("ParseSize got %v want 20000000000", *got)
+	}
+}
+
+// A minHugePagesSize is bytes on the wire, and its unit decides how many: a bare
+// number is gigabytes, G is decimal, Gi is binary.
+func TestParseHugePagesSize(t *testing.T) {
+	for raw, want := range map[string]int64{
+		"16":    16_000_000_000,
+		"16G":   16_000_000_000,
+		"16Gi":  16 << 30,
+		"16GiB": 16 << 30,
+		"1T":    1_000_000_000_000,
+		" 8G ":  8_000_000_000,
+	} {
+		got, err := ParseHugePagesSize(raw)
+		if err != nil {
+			t.Errorf("%q was refused: %v", raw, err)
+			continue
+		}
+		if got != want {
+			t.Errorf("%q is %d bytes, want %d", raw, got, want)
+		}
+	}
+}
+
+// A value that is not a size is an error, and the error names the value. It is
+// never read as unset: the node would size itself and the stated floor would be
+// dropped without a word.
+func TestParseHugePagesSizeRefusesWhatIsNotASize(t *testing.T) {
+	for _, raw := range []string{"", "0", "0G", "16 gigs", "sixteen", "16X", "1.5G", "-1G"} {
+		got, err := ParseHugePagesSize(raw)
+		if err == nil {
+			t.Errorf("%q was read as %d bytes, want an error", raw, got)
+			continue
+		}
+		if !strings.Contains(err.Error(), strconv.Quote(raw)) {
+			t.Errorf("the error for %q does not name the value: %v", raw, err)
+		}
+	}
+}
+
+// A size too large for an int64 is not a size. Multiplied out regardless, it
+// wraps into some other number, and a floor nobody wrote is sent: a byte count
+// written where gigabytes are read, 137438953472, came out as about 8 EB.
+func TestASizeThatDoesNotFitIsRefused(t *testing.T) {
+	for _, raw := range []string{
+		"137438953472", "18446744074", "17179869184", "100000000000",
+		"1Z", "16E", "8Ei", "99999999999999999999",
+	} {
+		if got, err := ParseHugePagesSize(raw); err == nil {
+			t.Errorf("%q was read as %d bytes, want an error", raw, got)
+		}
+	}
+	if got := ParseSize("9223372036854775808", "si/iec", "", false); got != nil {
+		t.Errorf("a number past an int64 was read as %d", *got)
+	}
+
+	// The largest sizes that do fit are still read.
+	if got := ParseSize("8E", "si/iec", "", false); got == nil || *got != 8_000_000_000_000_000_000 {
+		t.Errorf("8E was read as %v, want 8000000000000000000", got)
+	}
+	if got := ParseSize("7Ei", "si/iec", "", false); got == nil || *got != 7<<60 {
+		t.Errorf("7Ei was read as %v, want %d", got, int64(7)<<60)
 	}
 }
