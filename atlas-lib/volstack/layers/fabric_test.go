@@ -522,3 +522,36 @@ func TestFabricEnsureFallsBackToTheNamespaceIdentity(t *testing.T) {
 		t.Fatalf("artifact: got %+v, want the namespace the volume actually lives on", art.Devices)
 	}
 }
+
+// A connection that names a namespace by its UUID alone has no coordinates, and
+// a selector built from none matches every NVMe device on the host. So a
+// volume whose namespace is gone must be found absent, and its release must
+// leave another volume's subsystem connected.
+//
+// Regression: SFAM-2850 (2026-12-22-pnfs-client-path-loss-no-reattach): an
+// unstage of a pNFS volume staged by the previous release builds a UUID-only
+// connection, and with the namespace gone it detached an unrelated subsystem.
+func TestFabricWithoutCoordinatesNeverMatchesAnotherVolume(t *testing.T) {
+	other := movedDevice("aaaaaaaa-0000-4000-8000-000000000001")
+	other.Subsystem.NQN = "nqn.2023-02.io.simplyblock:other"
+	conn := &fakeConnector{}
+	f := NewFabric(FabricConfig{
+		Connection: lvol.Connection{UUID: "bbbbbbbb-0000-4000-8000-000000000002"},
+		Connector:  conn,
+		Devices:    &fakeDevices{devices: []nvme.Device{other}},
+	})
+
+	state, _, err := f.Observe(context.Background(), volstack.Artifact{})
+	if err != nil {
+		t.Fatalf("observe: %v", err)
+	}
+	if state != volstack.StateAbsent {
+		t.Errorf("state: got %v, want absent for a namespace that is gone", state)
+	}
+	if err := f.Release(context.Background(), volstack.Artifact{}); err != nil {
+		t.Fatalf("Release: %v", err)
+	}
+	if len(conn.disconnected) != 0 {
+		t.Errorf("Release disconnected %v, which belongs to another volume", conn.disconnected)
+	}
+}

@@ -52,7 +52,12 @@ type Server struct {
 	// mount and no fabric. It is given the volume ID, the staging target
 	// path, and the stashed volume context.
 	unstagePNFSFn func(ctx context.Context, volumeID, stagingTargetPath string, vc map[string]string) error
-	volumeLocks   *csicommon.VolumeLocks
+	// pnfsConnectionFn replaces the control plane's answer in pnfsConnection
+	// for a test, which has no control plane, and releaseDeletedFn replaces
+	// releaseDeletedBacking, which reaches the fabric.
+	pnfsConnectionFn func(ctx context.Context, volumeID string, vc map[string]string) (lvol.Connection, string, error)
+	releaseDeletedFn func(ctx context.Context, subsystemNQN, volumeUUID string) error
+	volumeLocks      *csicommon.VolumeLocks
 	// freezes are the striped volumes suspended on this node for a snapshot
 	// (freeze.go).
 	freezes *freeze.Holds

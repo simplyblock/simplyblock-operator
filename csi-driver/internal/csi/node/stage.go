@@ -639,6 +639,14 @@ func (ns *Server) publishedConnection(
 	if cpErr == nil {
 		return connection, hostNQN, nil
 	}
+	return ns.stashedConnection(volumeID, vc, cpErr)
+}
+
+// stashedConnection is the connection the stashed context names, for a volume
+// the control plane did not answer for with cpErr.
+func (ns *Server) stashedConnection(
+	volumeID string, vc map[string]string, cpErr error,
+) (lvol.Connection, string, error) {
 	// A subsystem a consistency-group move holds is the one case the stash
 	// must not stand in for: the stash names the subsystem the move is
 	// replacing, and a path to it taken now is one the move never suspends.
@@ -647,7 +655,7 @@ func (ns *Server) publishedConnection(
 		return lvol.Connection{}, "", fmt.Errorf("volume %s: %w", volumeID, cpErr)
 	}
 
-	connection = connectionFromContext(vc)
+	connection := connectionFromContext(vc)
 	if connection.NQN == "" {
 		return lvol.Connection{}, "", noEndpointError(volumeID, cpErr)
 	}

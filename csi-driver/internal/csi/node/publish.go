@@ -49,9 +49,7 @@ func (ns *Server) NodePublishVolume(
 		// Tracked like a block volume, so a loss of every path of its namespace
 		// restarts an opted-in pod, whose publish heals it.
 		if ns.guardian != nil {
-			if spec, ok := backingVolumeOf(volumeID); ok {
-				ns.guardian.RegisterPublish(spec.ClusterID, spec.VolumeUUID, req.GetTargetPath())
-			}
+			ns.registerPNFSPublish(volumeID, volumeContext, req.GetTargetPath())
 		}
 		return &csi.NodePublishVolumeResponse{}, nil
 	}

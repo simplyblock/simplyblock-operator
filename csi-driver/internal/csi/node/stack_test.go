@@ -42,6 +42,12 @@ import (
 type recordingRunner struct {
 	calls []string
 	plans map[string][]string
+	// planned is the last plan each verb was given, for a test that reads a
+	// layer's parameters.
+	planned map[string]volstack.Plan
+	// healBlocks makes a heal wait until its context ends, as a fabric heal
+	// waiting for a namespace that never appears does.
+	healBlocks bool
 
 	upErr      error
 	downErr    error
@@ -53,12 +59,15 @@ type recordingRunner struct {
 }
 
 func newRecordingRunner() *recordingRunner {
-	return &recordingRunner{plans: map[string][]string{}, exposes: fakeDevice}
+	return &recordingRunner{plans: map[string][]string{}, planned: map[string]volstack.Plan{}, exposes: fakeDevice}
 }
 
 func (r *recordingRunner) note(verb string, plan volstack.Plan) {
 	r.calls = append(r.calls, verb)
 	r.plans[verb] = plan.Names()
+	if r.planned != nil {
+		r.planned[verb] = plan
+	}
 }
 
 func (r *recordingRunner) artifact() volstack.Artifact {
@@ -78,8 +87,12 @@ func (r *recordingRunner) Down(_ context.Context, _ string, plan volstack.Plan) 
 	return r.downErr
 }
 
-func (r *recordingRunner) Heal(_ context.Context, _ string, plan volstack.Plan) error {
+func (r *recordingRunner) Heal(ctx context.Context, _ string, plan volstack.Plan) error {
 	r.note("heal", plan)
+	if r.healBlocks {
+		<-ctx.Done()
+		return ctx.Err()
+	}
 	return r.healErr
 }
 

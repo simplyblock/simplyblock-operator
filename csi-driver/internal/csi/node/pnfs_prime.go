@@ -79,8 +79,10 @@ const (
 	healRetryMax = time.Minute
 )
 
-// healTimeout bounds one heal, which waits for the namespace to appear.
-const healTimeout = 2 * time.Minute
+// healTimeout bounds one heal, which waits for the namespace to appear. It
+// holds the volume's lock while it waits, and every other call for the volume
+// on this node waits behind it.
+const healTimeout = 30 * time.Second
 
 // failedProbeRetryMax is the longest a failed probe waits for its retry. The
 // wait starts at primeInterval and doubles with each failure in a row, so a
@@ -428,7 +430,13 @@ func reconcileDeviceAliases(ctx context.Context, primer *layoutPrimer, mounts []
 			continue
 		}
 		volumeID := filepath.Base(m.MountPoint)
-		nguid, devicePath, err := namespaceIdentity(ctx, volumeID)
+		// After a failover the namespace carries the clone's UUID, which only
+		// the stash knows. Without a stash, the handle's.
+		var lvolID string
+		if vc, err := lookupVolumeContext(filepath.Dir(m.MountPoint)); err == nil {
+			lvolID = deviceLvolID(vc)
+		}
+		nguid, devicePath, err := namespaceIdentity(ctx, volumeID, lvolID)
 		if err != nil {
 			// No device currently backs this volume: total path loss, or
 			// caught between reconnects. The mount still serves, through the

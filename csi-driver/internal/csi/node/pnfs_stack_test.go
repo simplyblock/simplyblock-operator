@@ -15,6 +15,8 @@ package node
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -25,8 +27,13 @@ import (
 	"github.com/container-storage-interface/spec/lib/go/csi"
 	"k8s.io/client-go/kubernetes/fake"
 
+	"github.com/simplyblock/atlas/lvol"
 	"github.com/simplyblock/atlas/nfsclient"
+	"github.com/simplyblock/atlas/nqn"
+	"github.com/simplyblock/atlas/volstack"
+	"github.com/simplyblock/atlas/volstack/layers"
 
+	"github.com/simplyblock/csi-driver/internal/controlplane"
 	csicommon "github.com/simplyblock/csi-driver/internal/csi/common"
 	"github.com/simplyblock/csi-driver/internal/guardian"
 	sbkube "github.com/simplyblock/csi-driver/internal/kubernetes"
@@ -183,15 +190,15 @@ func TestAPublishedPNFSVolumeIsTrackedByTheGuardian(t *testing.T) {
 	if err := json.Unmarshal(raw, &state); err != nil {
 		t.Fatalf("read the guardian state: %v", err)
 	}
-	lvol, ok := state.Lvols[pvcTestLvol]
+	tracked, ok := state.Lvols[pvcTestLvol]
 	if !ok {
 		t.Fatalf("the guardian does not track the published pNFS volume %s: %s", pvcTestLvol, raw)
 	}
-	if lvol.BrokenAt.IsZero() {
+	if tracked.BrokenAt.IsZero() {
 		t.Errorf("the guardian ignored the pNFS volume losing every path: %s", raw)
 	}
-	if !slices.Contains(lvol.PodUIDs, pnfsTestPodUID) {
-		t.Errorf("the guardian tracks pods %v, want the publishing pod %s", lvol.PodUIDs, pnfsTestPodUID)
+	if !slices.Contains(tracked.PodUIDs, pnfsTestPodUID) {
+		t.Errorf("the guardian tracks pods %v, want the publishing pod %s", tracked.PodUIDs, pnfsTestPodUID)
 	}
 }
 
@@ -275,5 +282,246 @@ func TestAHealIsNotRepeatedOnEveryPass(t *testing.T) {
 	case got := <-healed:
 		t.Errorf("healed %s again on the very next pass", got)
 	case <-time.After(200 * time.Millisecond):
+	}
+}
+
+// legacyPNFSContext is what the previous release stashed for a pNFS volume:
+// the request's volume context, the export's address and nothing about the
+// namespace it attached.
+func legacyPNFSContext() map[string]string {
+	return map[string]string{
+		csicommon.CtxAccessProtocol: csicommon.AccessProtocolNFS,
+		csicommon.CtxExportService:  "10.43.0.1",
+		csicommon.CtxExportPath:     "/var/lib/simplyblock/exports/export",
+	}
+}
+
+// plannedFabric reads the fabric layer's parameters from the last plan verb
+// was given.
+func plannedFabric(t *testing.T, runner *recordingRunner, verb string) layers.FabricParams {
+	t.Helper()
+	plan := runner.planned[verb]
+	if len(plan) == 0 {
+		t.Fatalf("no %s plan; calls=%v", verb, runner.calls)
+	}
+	recorder, ok := plan[0].(volstack.Recorder)
+	if !ok {
+		t.Fatalf("the %s plan's first layer records no parameters: %T", verb, plan[0])
+	}
+	params, ok := recorder.Params().(layers.FabricParams)
+	if !ok {
+		t.Fatalf("the %s plan's first layer is not the fabric: %T", verb, recorder.Params())
+	}
+	return params
+}
+
+// Regression: SFAM-2850 (2026-12-22-pnfs-client-path-loss-no-reattach), review
+// of #1278 — a volume staged by the previous release stashed no connection,
+// and its unstage released a namespace named by UUID alone. A fabric without
+// coordinates matched any NVMe device on the host, so with the namespace gone
+// it detached another volume's subsystem. It is released under the subsystem
+// named after the volume, as the previous release's detach did.
+func TestUnstagingAPNFSVolumeOfThePreviousReleaseNamesItsOwnSubsystem(t *testing.T) {
+	runner := newRecordingRunner()
+	ns := newPNFSServer(t, runner)
+	parent := stashedAt(t, legacyPNFSContext())
+
+	if _, err := ns.NodeUnstageVolume(context.Background(), &csi.NodeUnstageVolumeRequest{
+		VolumeId:          pnfsTestHandle,
+		StagingTargetPath: parent,
+	}); err != nil {
+		t.Fatalf("unstage: %v", err)
+	}
+
+	if got, want := plannedFabric(t, runner, "down").NQN, nqn.Make(pnfsTestCluster, pvcTestLvol); got != want {
+		t.Errorf("released the subsystem %q, want %q, the one named after the volume", got, want)
+	}
+}
+
+// Regression: SFAM-2850 (2026-12-22-pnfs-client-path-loss-no-reattach), review
+// of #1278 — the external provisioner deletes a pNFS volume once its claim is
+// gone, which can be before kubelet unstages it. The target removed the
+// subsystem, so this host's controllers only reconnect, and the ordinary
+// release cannot tell whether the subsystem is shared. The previous release
+// released such a volume as deleted; the unstage must not fail on it.
+func TestUnstagingAPNFSVolumeTheControlPlaneDeletedReleasesIt(t *testing.T) {
+	runner := newRecordingRunner()
+	runner.downErr = errors.New("fabric: detach: cannot tell whether the subsystem is shared: not connected")
+	ns := newPNFSServer(t, runner)
+	ns.pnfsConnectionFn = func(context.Context, string, map[string]string) (lvol.Connection, string, error) {
+		return lvol.Connection{}, "", fmt.Errorf("the control plane refused: %w", controlplane.ErrVolumeNotFound)
+	}
+	var released []string
+	ns.releaseDeletedFn = func(_ context.Context, subsystemNQN, volumeUUID string) error {
+		released = append(released, subsystemNQN+" "+volumeUUID)
+		return nil
+	}
+	vc := pnfsStagedContext()
+	parent := stashedAt(t, vc)
+
+	if _, err := ns.NodeUnstageVolume(context.Background(), &csi.NodeUnstageVolumeRequest{
+		VolumeId:          pnfsTestHandle,
+		StagingTargetPath: parent,
+	}); err != nil {
+		t.Fatalf("unstaging a volume the control plane deleted failed: %v", err)
+	}
+	if want := []string{vc["nqn"] + " " + pvcTestLvol}; !slices.Equal(released, want) {
+		t.Errorf("released %v, want %v", released, want)
+	}
+}
+
+// The negative pair: a release that fails for a volume the control plane still
+// knows is an unstage failure, which kubelet retries.
+func TestUnstagingAPNFSVolumeWhoseReleaseFailsIsAnError(t *testing.T) {
+	runner := newRecordingRunner()
+	runner.downErr = errors.New("fabric: detach: disconnect failed")
+	ns := newPNFSServer(t, runner)
+	ns.pnfsConnectionFn = func(context.Context, string, map[string]string) (lvol.Connection, string, error) {
+		return lvol.Connection{NQN: "nqn.2023-05.io.simplyblock:lvol:" + pvcTestLvol}, "", nil
+	}
+	ns.releaseDeletedFn = func(context.Context, string, string) error {
+		t.Error("released a volume the control plane still knows as deleted")
+		return nil
+	}
+	parent := stashedAt(t, pnfsStagedContext())
+
+	if _, err := ns.NodeUnstageVolume(context.Background(), &csi.NodeUnstageVolumeRequest{
+		VolumeId:          pnfsTestHandle,
+		StagingTargetPath: parent,
+	}); err == nil {
+		t.Error("an unstage whose release failed succeeded")
+	}
+}
+
+// Regression: SFAM-2850 (2026-12-22-pnfs-client-path-loss-no-reattach), review
+// of #1278 — after a failover the namespace is the clone's, and the path-loss
+// watch reports the clone's lvol. The guardian must track the volume under that
+// ID, or it ignores the report as an unknown lvol.
+func TestAFailedOverPNFSVolumeIsTrackedUnderTheLvolItsDeviceIsWatchedAs(t *testing.T) {
+	const clone = "c1c1c1c1-0000-4000-8000-00000000c10e"
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	statePath := filepath.Join(t.TempDir(), "guardian.json")
+	cfg := guardian.NewDefaultConfig("worker-3")
+	cfg.StatePath = statePath
+	cfg.PollInterval = time.Hour
+	g, err := guardian.Start(ctx, cfg, sbkube.NewManager(fake.NewSimpleClientset()))
+	if err != nil {
+		t.Fatalf("start the guardian: %v", err)
+	}
+	ns := newPNFSServer(t, newRecordingRunner())
+	ns.AttachGuardian(g)
+	vc := pnfsStagedContext()
+	vc["targetLvolID"] = clone
+	parent := stashedAt(t, vc)
+	req := pnfsPublishRequest(t, parent)
+	req.VolumeContext = vc
+	if _, err := ns.NodePublishVolume(ctx, req); err != nil {
+		t.Fatalf("publish: %v", err)
+	}
+
+	g.MarkBrokenLvol(deviceLvolID(vc))
+
+	raw, err := os.ReadFile(statePath)
+	if err != nil {
+		t.Fatalf("the guardian persisted nothing after the volume broke: %v", err)
+	}
+	var state struct {
+		Lvols map[string]struct {
+			BrokenAt time.Time `json:"brokenAt"`
+		} `json:"lvols"`
+	}
+	if err := json.Unmarshal(raw, &state); err != nil {
+		t.Fatalf("read the guardian state: %v", err)
+	}
+	if state.Lvols[clone].BrokenAt.IsZero() {
+		t.Errorf("the guardian ignored the failed-over volume's clone %s losing every path: %s", clone, raw)
+	}
+}
+
+// Regression: SFAM-2850 (2026-12-22-pnfs-client-path-loss-no-reattach), review
+// of #1278 — a publish does not fail on a heal, so a heal waiting for a
+// namespace that never appears must not hold the publish until kubelet's
+// deadline: the pod would not start although the export serves.
+func TestAPublishDoesNotWaitOutAHealThatHangs(t *testing.T) {
+	runner := newRecordingRunner()
+	runner.healBlocks = true
+	ns := newPNFSServer(t, runner)
+	parent := stashedAt(t, pnfsStagedContext())
+	saved := pnfsPublishHealTimeout
+	pnfsPublishHealTimeout = 50 * time.Millisecond
+	t.Cleanup(func() { pnfsPublishHealTimeout = saved })
+
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	start := time.Now()
+	if _, err := ns.NodePublishVolume(ctx, pnfsPublishRequest(t, parent)); err != nil {
+		t.Fatalf("publish: %v", err)
+	}
+	if took := time.Since(start); took > 5*time.Second {
+		t.Errorf("the publish waited %v on a heal that hangs", took)
+	}
+}
+
+// Regression: SFAM-2850 (2026-12-22-pnfs-client-path-loss-no-reattach), review
+// of #1278 — a volume deleted while it is still staged keeps its mount and
+// loses its namespace. Healing it reattaches a subsystem the control plane
+// removed, every pass, holding the volume's lock while the heal waits.
+func TestADeletedPNFSVolumeIsNotHealed(t *testing.T) {
+	runner := newRecordingRunner()
+	ns := newPNFSServer(t, runner)
+	ns.pnfsConnectionFn = func(context.Context, string, map[string]string) (lvol.Connection, string, error) {
+		return lvol.Connection{}, "", fmt.Errorf("the control plane refused: %w", controlplane.ErrVolumeNotFound)
+	}
+	parent := stashedAt(t, pnfsStagedContext())
+
+	err := ns.HealPNFSStagingMount(context.Background(), filepath.Join(parent, pnfsTestHandle))
+	if runner.called("heal") {
+		t.Fatalf("healed a volume the control plane deleted; calls=%v", runner.calls)
+	}
+	if err == nil {
+		t.Error("a heal of a deleted volume reported success")
+	}
+}
+
+// Regression: SFAM-2850 (2026-12-22-pnfs-client-path-loss-no-reattach), review
+// of #1278 — after a failover the namespace carries the clone's UUID, not the
+// handle's. Looked up by the handle, it is never found, so the primer healed a
+// mount whose namespace was there on every pass, and never refreshed its alias.
+func TestAFailedOverPNFSMountIsFoundByItsTargetLvol(t *testing.T) {
+	const clone = "c1c1c1c1-0000-4000-8000-00000000c10e"
+	real := namespaceIdentity
+	namespaceIdentity = func(_ context.Context, _, lvolID string) (string, string, error) {
+		if lvolID == clone {
+			return "deadbeef", "/dev/nvme2n1", nil
+		}
+		return "", "", fmt.Errorf("no namespace with the UUID %q", lvolID)
+	}
+	t.Cleanup(func() { namespaceIdentity = real })
+	aliases := deviceAliasRecording(t)
+
+	vc := pnfsStagedContext()
+	vc["targetLvolID"] = clone
+	parent := filepath.Join(t.TempDir(), "plugins", "kubernetes.io", "csi", primeDriver, "9d88", "globalmount")
+	if err := os.MkdirAll(parent, 0o750); err != nil {
+		t.Fatal(err)
+	}
+	if err := stashVolumeContext(vc, parent); err != nil {
+		t.Fatal(err)
+	}
+	mountPoint := filepath.Join(parent, pnfsTestHandle)
+	p := newLayoutPrimer(primeDriver)
+	healed := healRecording(p)
+
+	reconcileDeviceAliases(context.Background(), p, []nfsclient.Mount{pnfsMount(mountPoint, 6)})
+
+	select {
+	case <-healed:
+		t.Error("healed a failed-over mount whose namespace is attached under the clone")
+	case <-time.After(200 * time.Millisecond):
+	}
+	if len(*aliases) == 0 {
+		t.Error("the failed-over mount's alias was not refreshed")
 	}
 }
