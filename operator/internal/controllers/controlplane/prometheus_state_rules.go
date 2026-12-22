@@ -10,14 +10,16 @@
 // Transitions with no resolution (a volume created, a node added) are events
 // only, and have no rule here.
 //
-// The rules read two sources the install's Prometheus scrapes:
+// The rules read three sources the install's Prometheus scrapes:
 //
 //   - the operator's /metrics (operatorMetricsMonitor): the state of the CRs,
 //     labelled with the CR names (cluster, node, device, pool);
 //   - the management API's /api/v2/metrics (the simplyblock_metrics job): the
 //     control plane's own status words, labelled with its ids (cluster,
 //     cluster_name, snode, hostname, device, pool_name), listed in
-//     controlPlaneMetrics.
+//     controlPlaneMetrics;
+//   - each management API pod's /_meta/metrics (the simplyblock_api job): the
+//     API's own requests, by route and answer class (api_request_alerts.go).
 //
 // Where both carry a state, the rule reads the one that cannot hide it. The
 // StorageCluster phase shows Rebalancing or Shrinking over Degraded, and
@@ -467,6 +469,7 @@ func stateRules(namespace string) *unstructured.Unstructured {
 			group("simplyblock-storage-clusters", storageClusterAlerts()),
 			group("simplyblock-storage-pools", storagePoolAlerts()),
 			group("simplyblock-platform", platformAlerts()),
+			group("simplyblock-api", apiRequestAlerts()),
 			group("simplyblock-data-protection", dataProtectionAlerts()),
 			group("simplyblock-fencing", fencingAlerts()),
 		},

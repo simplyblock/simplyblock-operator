@@ -109,6 +109,17 @@ repeated here.
 | `SimplyblockCSINodePluginsNotReady`        | warning  | fewer workers run a ready node plugin than should                                              | 15m |
 | `SimplyblockObjectStoreDegraded`           | warning  | the ObjectStore phase is `Degraded`                                                            | 10m |
 | `SimplyblockSuperclusterMemberNotServing`  | warning  | a supercluster runs on fewer members than it was built with                                    | 5m  |
+| `SimplyblockAPIRequestLatencyHigh`         | warning  | requests to the management API take more than 5 s on average over the last 5 minutes           | 10m |
+| `SimplyblockAPIErrorRateHigh`              | warning  | more than 5% of the requests to the management API are answered with a server error (5xx)      | 10m |
+
+The two API alerts read the requests each management API pod counts
+(`http_requests_total` and `http_request_duration_seconds`, at `/_meta/metrics`,
+scraped by the `simplyblock_api` job), over the last 5 minutes. Requests for the
+API's own `/_meta` endpoints are left out, and only 5xx answers count as errors:
+a 4xx is the caller's. An API that does not answer at all is
+`SimplyblockControlPlaneNotReady`, which mutes both. For a slow API, check the
+API pods' CPU and restarts, then FoundationDB, which every request reads. For
+errors, the API pods' logs name the failing requests.
 
 ### Replication and backup
 
