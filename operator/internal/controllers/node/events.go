@@ -74,6 +74,11 @@ const (
 	// delete, or no stack in the core.
 	SpdkCoreAnalysisFailed = "SpdkCoreAnalysisFailed"
 
+	// SpdkCoreMissing says a crashed SPDK left no core to read, and why: the
+	// host's core_pattern keeps it where the SPDK container cannot read it,
+	// or none came. The CoreDumpsNotKept problem says so before any crash.
+	SpdkCoreMissing = "SpdkCoreMissing"
+
 	// PodSchedulingFailed says the node's storage pod cannot be placed, which is
 	// the one Kubernetes-side failure a node's own status cannot show.
 	PodSchedulingFailed = "PodSchedulingFailed"

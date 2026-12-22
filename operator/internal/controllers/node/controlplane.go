@@ -92,6 +92,10 @@ type NodeReading struct {
 	// LastSpdkTermination is the latest end of the node's SPDK process, nil when
 	// none was recorded or the control plane does not report it.
 	LastSpdkTermination *subscriptions.SpdkTermination `json:"last_spdk_termination,omitempty"`
+
+	// CoreDumps says whether a crash of the node's SPDK leaves a core its host
+	// keeps, nil when the control plane does not report it.
+	CoreDumps *subscriptions.CoreDumps `json:"core_dumps,omitempty"`
 }
 
 // The lifecycle values the control plane reports, in its own spelling. They are
