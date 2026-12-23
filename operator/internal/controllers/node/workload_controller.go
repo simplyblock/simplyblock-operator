@@ -87,6 +87,7 @@ type StorageNodeWorkloadReconciler struct {
 // +kubebuilder:rbac:groups="",resources=services;serviceaccounts;configmaps,verbs=get;list;watch;create;update;patch;delete
 // +kubebuilder:rbac:groups=discovery.k8s.io,resources=endpointslices,verbs=get;list;watch;create;update;patch;delete
 // +kubebuilder:rbac:groups=rbac.authorization.k8s.io,resources=clusterroles;clusterrolebindings,verbs=get;list;watch;create;update;patch
+// +kubebuilder:rbac:groups=rbac.authorization.k8s.io,resources=roles;rolebindings,verbs=get;list;watch;create;update;patch
 // +kubebuilder:rbac:groups=cert-manager.io,resources=certificates,verbs=get;list;watch;create;update;patch;delete
 
 // SetupWithManager registers the controller.
@@ -778,8 +779,8 @@ func (r *StorageNodeWorkloadReconciler) agentAddress(
 	return "", nil
 }
 
-// reconcileRBAC applies the ServiceAccount the storage-node pods run as and the
-// cluster role they need.
+// reconcileRBAC applies the ServiceAccount the storage-node pods run as, the
+// namespaced role for what they write, and the cluster role for what they read.
 //
 // The role and its binding are cluster-scoped, so they carry a managed-by label
 // rather than an owner reference: a cluster-scoped object cannot be owned by a
@@ -793,6 +794,12 @@ func (r *StorageNodeWorkloadReconciler) reconcileRBAC(
 
 	wl := cluster.Spec.StorageNodes
 	isOpenShift := wl != nil && wl.OpenShift != nil
+	if err := r.apply(ctx, utils.BuildStorageNodeSetRole(cluster.Namespace)); err != nil {
+		return err
+	}
+	if err := r.apply(ctx, utils.BuildStorageNodeSetRoleBinding(cluster.Namespace)); err != nil {
+		return err
+	}
 	if err := r.apply(ctx, utils.BuildStorageNodeSetClusterRole(isOpenShift)); err != nil {
 		return err
 	}
