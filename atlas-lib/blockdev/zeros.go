@@ -19,6 +19,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+
+	"github.com/simplyblock/atlas/errs/deferrers"
 )
 
 // FirstNonZero reports the offset of the first byte in the first n bytes of dev
@@ -40,7 +42,7 @@ func (p *Prober) FirstNonZero(ctx context.Context, dev Device, n int64) (int64, 
 	if err != nil {
 		return 0, false, fmt.Errorf("blockdev: open %s: %w", dev.Path, err)
 	}
-	defer func() { _ = r.Close() }()
+	defer deferrers.Close(r)
 
 	for off := int64(0); off < n; off += p.regionSize {
 		chunk, err := p.readAt(ctx, r, off, min(p.regionSize, n-off))
