@@ -167,6 +167,21 @@ has "NodeFailed  [ended after 8m by NodeOnline]"
 # Another node's recovery ends nothing of this one.
 has "NodeOffline  [open for 57m30s]"
 
+new_case "a device whose state went unknown with its node, and a driver short of plugins, end too"
+# Both were seen unpaired on a live cluster: a node that goes offline takes
+# its devices to DeviceStateUnknown, and the CSI driver to DriverDegraded.
+event 2026-12-23T11:00:00Z Warning DeviceStateUnknown StorageDevice vm02-d1 "$API" simplyblock storagedevice-controller "" "" "" '"state unknown"'
+event 2026-12-23T11:01:15Z Normal DeviceOnline StorageDevice vm02-d1 "$API" simplyblock storagedevice-controller "" "" "" '"online"'
+event 2026-12-23T11:00:10Z Warning DriverUnavailable SimplyblockDriver simplyblock "$API" simplyblock driver "" "" "" '"controller not running"'
+event 2026-12-23T11:00:20Z Warning DriverDegraded SimplyblockDriver simplyblock "$API" simplyblock driver "" 2 "" '"3 of 4"'
+event 2026-12-23T11:01:20Z Normal DriverReady SimplyblockDriver simplyblock "$API" simplyblock driver "" "" "" '"4 of 4"'
+event 2026-12-23T11:30:00Z Warning DriverDegraded SimplyblockDriver simplyblock "$API" simplyblock driver "" "" "" '"3 of 4 again"'
+view -n simplyblock
+has "DeviceStateUnknown  [ended after 1m15s by DeviceOnline]"
+has "DriverUnavailable  [ended after 1m10s by DriverReady]"
+has "DriverDegraded (x2)  [ended after 1m by DriverReady]"
+has "DriverDegraded  [open for 30m]"
+
 new_case "a recovery does not end a failure that came after it"
 event 2026-12-23T11:00:00Z Normal NodeOnline StorageNode vm02 "$API" simplyblock storagenode-controller "" "" "" '"online"'
 event 2026-12-23T11:05:00Z Warning NodeOffline StorageNode vm02 "$API" simplyblock storagenode-controller "" "" "" '"offline"'

@@ -180,12 +180,13 @@ BEGIN {
   pair("NodeOffline NodeFailed NodeDegraded NodeRestarting", "NodeOnline")
   pair("ClusterDegraded ClusterReadOnly ClusterSuspended ClusterUnavailable", "ClusterRecovered")
   pair("PoolInactive", "PoolActive")
-  pair("DeviceFailed DeviceDegraded", "DeviceOnline")
+  pair("DeviceFailed DeviceDegraded DeviceStateUnknown", "DeviceOnline")
   pair("DeviceSMARTFailing DeviceSMARTWarning", "DeviceSMARTRecovered")
   pair("DeviceSlow", "DevicePerformanceRecovered")
   pair("WorkerAway", "WorkerReturned")
   pair("NetworkAttachmentLost NetworkAttachmentFailed NetworkAttachmentNotFound", "NetworkAttached")
   pair("AllowedNodesUnresolved", "AllowedNodesResolved")
+  pair("DriverDegraded DriverUnavailable", "DriverReady")
 
   while ((getline row < parents_file) > 0) {
     split(row, p, "\t")

@@ -71,12 +71,13 @@ again. The failures the view pairs:
 | `NodeOffline`, `NodeFailed`, `NodeDegraded`, `NodeRestarting`        | `NodeOnline`                 |
 | `ClusterDegraded`, `ClusterReadOnly`, `ClusterSuspended`, `ClusterUnavailable` | `ClusterRecovered` |
 | `PoolInactive`                                                       | `PoolActive`                 |
-| `DeviceFailed`, `DeviceDegraded`                                     | `DeviceOnline`               |
+| `DeviceFailed`, `DeviceDegraded`, `DeviceStateUnknown`               | `DeviceOnline`               |
 | `DeviceSMARTFailing`, `DeviceSMARTWarning`                           | `DeviceSMARTRecovered`       |
 | `DeviceSlow`                                                         | `DevicePerformanceRecovered` |
 | `WorkerAway`                                                         | `WorkerReturned`             |
 | `NetworkAttachmentLost`, `NetworkAttachmentFailed`, `NetworkAttachmentNotFound` | `NetworkAttached` |
 | `AllowedNodesUnresolved`                                             | `AllowedNodesResolved`       |
+| `DriverDegraded`, `DriverUnavailable`                                | `DriverReady`                |
 
 The control plane's entries are not paired: `open` and `ended` are said of the
 operator's events only.
