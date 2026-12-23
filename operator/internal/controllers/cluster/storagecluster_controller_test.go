@@ -411,8 +411,8 @@ func TestStorageClusterSyncAuthenticatesAsTheClusterOnceItsSecretIsKnown(t *test
 func TestAFailedPostAdoptsAClusterThatAlreadyExists(t *testing.T) {
 	api := &fakeControlPlane{
 		create: func(atlascp.CreateClusterParams) (atlascp.Cluster, error) {
-			return atlascp.Cluster{}, &ControlPlaneError{
-				Status: http.StatusConflict, Body: "a cluster of that name exists",
+			return atlascp.Cluster{}, &atlascp.StatusError{
+				Op: "test", StatusCode: http.StatusConflict, Body: "a cluster of that name exists",
 			}
 		},
 		byName: func(string) (atlascp.Cluster, bool, error) {
@@ -468,8 +468,8 @@ func TestAdoptionRefusesAClusterWhoseFlexGeometryDiffers(t *testing.T) {
 			})}
 			if tc.byName {
 				api.create = func(atlascp.CreateClusterParams) (atlascp.Cluster, error) {
-					return atlascp.Cluster{}, &ControlPlaneError{
-						Status: http.StatusConflict, Body: "a cluster of that name exists",
+					return atlascp.Cluster{}, &atlascp.StatusError{
+						Op: "test", StatusCode: http.StatusConflict, Body: "a cluster of that name exists",
 					}
 				}
 				api.byName = func(string) (atlascp.Cluster, bool, error) { return backend, true, nil }
@@ -512,8 +512,8 @@ func TestAdoptionRefusesAClusterWhoseFlexGeometryDiffers(t *testing.T) {
 func TestARefusedCreationCarriesTheControlPlanesAnswer(t *testing.T) {
 	api := &fakeControlPlane{
 		create: func(atlascp.CreateClusterParams) (atlascp.Cluster, error) {
-			return atlascp.Cluster{}, &ControlPlaneError{
-				Status: http.StatusBadRequest, Body: "distr_ndcs must be positive",
+			return atlascp.Cluster{}, &atlascp.StatusError{
+				Op: "test", StatusCode: http.StatusBadRequest, Body: "distr_ndcs must be positive",
 			}
 		},
 	}
@@ -745,8 +745,12 @@ func TestAnUnreachableControlPlaneKeepsTheFinalizer(t *testing.T) {
 // list, read as the operator, is what says the cluster is gone.
 func TestADeleteRefusedForAClusterAlreadyGoneReleasesTheObject(t *testing.T) {
 	api := &fakeControlPlane{
-		deleteCall: func(string) error { return errors.New(`the control plane answered 401: {"detail":"Invalid token"}`) },
-		clusters:   func() ([]atlascp.Cluster, error) { return []atlascp.Cluster{{ID: "another-cluster"}}, nil },
+		deleteCall: func(string) error {
+			return &atlascp.StatusError{
+				Op: "test", StatusCode: http.StatusUnauthorized, Body: `{"detail":"Invalid token"}`,
+			}
+		},
+		clusters: func() ([]atlascp.Cluster, error) { return []atlascp.Cluster{{ID: "another-cluster"}}, nil },
 	}
 	now := metav1.Now()
 	deleting := newTestCluster(func(c *simplyblockv1alpha2.StorageCluster) {
@@ -880,39 +884,29 @@ const leakyRefusalBody = `{"error":"Preconditions are not met","detail":"distr_n
 
 // Regression: simplyblock-operator#1014 review. A refused creation put the
 // whole response body into the ClusterCreationFailed event and status.message,
-// for both the atlas client's StatusError and the operator's ControlPlaneError,
 // so a stack trace reached anyone who can read the StorageCluster.
 func TestARefusedCreationCarriesOnlyTheControlPlanesMessage(t *testing.T) {
-	for name, refusal := range map[string]error{
-		"the atlas client": &atlascp.StatusError{
-			Op: "create cluster", StatusCode: http.StatusBadRequest, Body: leakyRefusalBody,
-		},
-		"the operator's own client": &ControlPlaneError{
-			Status: http.StatusBadRequest, Body: leakyRefusalBody,
-		},
-	} {
-		t.Run(name, func(t *testing.T) {
-			api := &fakeControlPlane{
-				create: func(atlascp.CreateClusterParams) (atlascp.Cluster, error) {
-					return atlascp.Cluster{}, refusal
-				},
+	api := &fakeControlPlane{
+		create: func(atlascp.CreateClusterParams) (atlascp.Cluster, error) {
+			return atlascp.Cluster{}, &atlascp.StatusError{
+				Op: "create cluster", StatusCode: http.StatusBadRequest, Body: leakyRefusalBody,
 			}
-			rec := &recorder{}
-			r := newClusterReconciler(t, api, rec, newUncreatedCluster())
+		},
+	}
+	rec := &recorder{}
+	r := newClusterReconciler(t, api, rec, newUncreatedCluster())
 
-			cluster := reconcileCluster(t, r, 5)
-			for what, text := range map[string]string{
-				"event":          rec.noteFor(ClusterCreationFailed),
-				"status.message": cluster.Status.Message,
-			} {
-				if !strings.Contains(text, "distr_ndcs must be positive") {
-					t.Errorf("%s = %q, want the control plane's message", what, text)
-				}
-				if strings.Contains(text, "Traceback") || strings.Contains(text, `"detail"`) {
-					t.Errorf("%s = %q, want the message without the body around it", what, text)
-				}
-			}
-		})
+	cluster := reconcileCluster(t, r, 5)
+	for what, text := range map[string]string{
+		"event":          rec.noteFor(ClusterCreationFailed),
+		"status.message": cluster.Status.Message,
+	} {
+		if !strings.Contains(text, "distr_ndcs must be positive") {
+			t.Errorf("%s = %q, want the control plane's message", what, text)
+		}
+		if strings.Contains(text, "Traceback") || strings.Contains(text, `"detail"`) {
+			t.Errorf("%s = %q, want the message without the body around it", what, text)
+		}
 	}
 }
 

@@ -21,6 +21,7 @@ import (
 	"testing"
 	"time"
 
+	atlascp "github.com/simplyblock/atlas/controlplane"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/utils/ptr"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -322,8 +323,8 @@ func TestARestartAskedForAgainBacksOffAndStops(t *testing.T) {
 func TestARestartCallsAnswerIsReadAsTheControlPlaneMeansIt(t *testing.T) {
 	const reason = "Node node-1111 is part of a node removal"
 	t.Run("409", func(t *testing.T) {
-		_, err := answeredBy(t, simplyblockv1alpha2.StorageNodeOpsActionRestart, &ControlPlaneError{
-			Status: http.StatusConflict, Body: `{"detail":"` + reason + `"}`,
+		_, err := answeredBy(t, simplyblockv1alpha2.StorageNodeOpsActionRestart, &atlascp.StatusError{
+			Op: "test", StatusCode: http.StatusConflict, Body: `{"detail":"` + reason + `"}`,
 		})
 		var fatal *terminalStepError
 		if !errors.As(err, &fatal) || !strings.Contains(fatal.Error(), reason) {
@@ -331,8 +332,8 @@ func TestARestartCallsAnswerIsReadAsTheControlPlaneMeansIt(t *testing.T) {
 		}
 	})
 	t.Run("503", func(t *testing.T) {
-		done, err := answeredBy(t, simplyblockv1alpha2.StorageNodeOpsActionRestart, &ControlPlaneError{
-			Status: http.StatusServiceUnavailable, Body: `{"detail":"` + reason + `"}`,
+		done, err := answeredBy(t, simplyblockv1alpha2.StorageNodeOpsActionRestart, &atlascp.StatusError{
+			Op: "test", StatusCode: http.StatusServiceUnavailable, Body: `{"detail":"` + reason + `"}`,
 		})
 		var blocked *blockedStepError
 		if done || !errors.As(err, &blocked) || blocked.reason != ActionDeferred ||
@@ -363,7 +364,7 @@ func TestARestartAskedForAgainReadsTheCallsAnswer(t *testing.T) {
 	} {
 		t.Run(http.StatusText(c.status), func(t *testing.T) {
 			api := aControlPlane().reporting(nodeStatusOffline).answering(notNow, time.Now().Add(-time.Minute)).
-				refusing("RestartNode", &ControlPlaneError{Status: c.status, Body: `{"detail":"the call's answer"}`})
+				refusing("RestartNode", &atlascp.StatusError{Op: "test", StatusCode: c.status, Body: `{"detail":"the call's answer"}`})
 			ops := enteredAgo("a-restart", simplyblockv1alpha2.StorageNodeOpsActionRestart, stepAwaiting, 4*time.Minute)
 			r, apiClient := anOpsWorld(t, api, calledAgo(ops, 10*time.Minute, before, 0))
 			lockedBy(t, apiClient, "a-restart")

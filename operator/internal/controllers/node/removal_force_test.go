@@ -29,6 +29,7 @@ import (
 	"sync"
 	"testing"
 
+	atlascp "github.com/simplyblock/atlas/controlplane"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	"github.com/simplyblock/atlas/ptr"
@@ -152,7 +153,7 @@ func TestARemovalForcesItsCallsWhenTheSpecSetsIt(t *testing.T) {
 // prepare-removal that would take the cluster below a resource floor
 // (_check_ftt_allows_node_removal): a 409, which force gets past.
 func belowTheFloor() error {
-	return &ControlPlaneError{Status: http.StatusConflict,
+	return &atlascp.StatusError{Op: "test", StatusCode: http.StatusConflict,
 		Body: `{"detail":"removing the node leaves 2 nodes < floor 3 (n+2k)"}`}
 }
 
