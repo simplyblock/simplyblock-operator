@@ -6,7 +6,7 @@
 // A pNFS client reads and writes the export's namespace directly, so it holds
 // an NVMe-oF attach like a raw block volume does. These pin that the attach is
 // a stack like every other volume's: brought up at stage, released at unstage,
-// healed at publish and in the background, and known to the guardian. Without
+// healed in the background, and known to the guardian. Without
 // that, a namespace that lost every path stays gone, and the mount sends all
 // of its data through the metadata server until it is restaged.
 
@@ -17,6 +17,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net"
 	"os"
 	"path/filepath"
 	"slices"
@@ -54,6 +55,10 @@ func newPNFSServer(t *testing.T, runner stackRunner) *Server {
 	ns, _ := newStackedServer(t, runner)
 	ns.DefaultNodeServer = csicommon.NewDefaultNodeServer(
 		csicommon.NewCSIDriver(primeDriver, "test", "worker-3"))
+	// The targets of these tests do not exist, and a heal dials them.
+	dial := endpointAnswers
+	endpointAnswers = func(context.Context, lvol.Endpoint) bool { return true }
+	t.Cleanup(func() { endpointAnswers = dial })
 	return ns
 }
 
@@ -132,23 +137,23 @@ func TestUnstagingAPNFSVolumeReleasesItsNamespaceThroughTheStack(t *testing.T) {
 	}
 }
 
-// Regression: SFAM-2850 (2026-12-22-pnfs-client-path-loss-no-reattach) — a
-// publish is where a guardian restart lands, so it heals the namespace the
-// client reads and writes directly, as it heals a block volume's.
-func TestPublishingAPNFSVolumeHealsItsNamespace(t *testing.T) {
+// A publish binds the staged export and leaves the namespace to the layout
+// primer, which looks for it every primeInterval: the export serves without it,
+// and a heal waits on the control plane and the fabric.
+func TestPublishingAPNFSVolumeLeavesTheHealToThePrimer(t *testing.T) {
 	runner := newRecordingRunner()
 	ns := newPNFSServer(t, runner)
+	ns.pnfsConnectionFn = func(context.Context, string, map[string]string) (lvol.Connection, string, error) {
+		t.Error("a publish asked the control plane where the namespace is served")
+		return lvol.Connection{}, "", errors.New("not asked for")
+	}
 	parent := stashedAt(t, pnfsStagedContext())
 
 	if _, err := ns.NodePublishVolume(context.Background(), pnfsPublishRequest(t, parent)); err != nil {
 		t.Fatalf("publish: %v", err)
 	}
-
-	if !runner.called("heal") {
-		t.Fatalf("publishing a pNFS volume never healed its namespace; calls=%v", runner.calls)
-	}
-	if got := runner.plans["heal"]; !slices.Equal(got, []string{layerFabric}) {
-		t.Errorf("healed %v, want only the fabric", got)
+	if runner.called("heal") {
+		t.Errorf("a publish healed the namespace, holding the pod back; calls=%v", runner.calls)
 	}
 }
 
@@ -438,28 +443,132 @@ func TestAFailedOverPNFSVolumeIsTrackedUnderTheLvolItsDeviceIsWatchedAs(t *testi
 	}
 }
 
-// Regression: SFAM-2850 (2026-12-22-pnfs-client-path-loss-no-reattach), review
-// of #1278 — a publish does not fail on a heal, so a heal waiting for a
-// namespace that never appears must not hold the publish until kubelet's
-// deadline: the pod would not start although the export serves.
-func TestAPublishDoesNotWaitOutAHealThatHangs(t *testing.T) {
+// Regression: SFAM-2850 (2026-12-22-pnfs-heal-volume-lock), review of #1288 — a
+// heal held the volume's lock while it asked the control plane where the
+// namespace is served, so with the control plane unreachable every publish and
+// unpublish of the volume on the node waited out that lookup.
+func TestAHealWaitingOnTheControlPlaneDoesNotHoldUpAPublish(t *testing.T) {
+	ns := newPNFSServer(t, newRecordingRunner())
+	asked, answer := make(chan struct{}, 8), make(chan struct{})
+	ns.pnfsConnectionFn = func(context.Context, string, map[string]string) (lvol.Connection, string, error) {
+		asked <- struct{}{}
+		<-answer
+		return lvol.Connection{}, "", controlplane.ErrVolumeNotFound
+	}
+	parent := stashedAt(t, pnfsStagedContext())
+	healed, published := make(chan error, 1), make(chan error, 1)
+	go func() { healed <- ns.HealPNFSStagingMount(context.Background(), filepath.Join(parent, pnfsTestHandle)) }()
+	<-asked
+
+	req := pnfsPublishRequest(t, parent)
+	go func() {
+		_, err := ns.NodePublishVolume(context.Background(), req)
+		published <- err
+	}()
+	select {
+	case err := <-published:
+		if err != nil {
+			t.Errorf("publish: %v", err)
+		}
+		close(answer)
+	case <-time.After(3 * time.Second):
+		t.Error("the publish waited on a heal that was waiting on the control plane")
+		close(answer)
+		if err := <-published; err != nil {
+			t.Errorf("publish: %v", err)
+		}
+	}
+	if err := <-healed; !errors.Is(err, controlplane.ErrVolumeNotFound) {
+		t.Errorf("the heal returned %v, want the control plane's answer", err)
+	}
+}
+
+// The lookup runs beside other calls for the volume, so an unstage can finish
+// under it. The heal must not attach again what the unstage released: nothing
+// would come back for it.
+func TestAVolumeUnstagedDuringTheLookupIsNotReattached(t *testing.T) {
 	runner := newRecordingRunner()
-	runner.healBlocks = true
 	ns := newPNFSServer(t, runner)
 	parent := stashedAt(t, pnfsStagedContext())
-	savedPath, savedSettle := pnfsHealPathTimeout, pnfsHealSettleTimeout
-	pnfsHealPathTimeout, pnfsHealSettleTimeout = 25*time.Millisecond, 25*time.Millisecond
-	t.Cleanup(func() { pnfsHealPathTimeout, pnfsHealSettleTimeout = savedPath, savedSettle })
+	ns.pnfsConnectionFn = func(context.Context, string, map[string]string) (lvol.Connection, string, error) {
+		if err := cleanUpVolumeContext(parent); err != nil {
+			t.Errorf("remove the stash as an unstage does: %v", err)
+		}
+		return pnfsThreePaths(context.Background(), "", nil)
+	}
 
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancel()
-	start := time.Now()
-	if _, err := ns.NodePublishVolume(ctx, pnfsPublishRequest(t, parent)); err != nil {
-		t.Fatalf("publish: %v", err)
+	err := ns.HealPNFSStagingMount(context.Background(), filepath.Join(parent, pnfsTestHandle))
+	if err == nil {
+		t.Error("healing a volume that was unstaged meanwhile reported success")
 	}
-	if took := time.Since(start); took > 5*time.Second {
-		t.Errorf("the publish waited %v on a heal that hangs", took)
+	if runner.called("heal") {
+		t.Errorf("reattached the namespace of an unstaged volume; calls=%v", runner.calls)
 	}
+}
+
+// Regression: SFAM-2850 (2026-12-22-pnfs-heal-volume-lock), review of #1288 — a
+// heal connected to every path in turn under the volume's lock, up to 10 s for
+// each one that did not answer. With no target answering there is nothing to
+// connect, and the heal must not get as far as taking the lock.
+func TestAHealDoesNotTakeTheLockWhileNoTargetAnswers(t *testing.T) {
+	dial := endpointAnswers
+	runner := newRecordingRunner()
+	ns := newPNFSServer(t, runner)
+	endpointAnswers = dial
+	ns.pnfsConnectionFn = func(context.Context, string, map[string]string) (lvol.Connection, string, error) {
+		return lvol.Connection{UUID: pvcTestLvol, Endpoints: []lvol.Endpoint{closedEndpoint(t)}}, "", nil
+	}
+	parent := stashedAt(t, pnfsStagedContext())
+	unlock := ns.volumeLocks.Lock(pnfsTestHandle)
+
+	done := make(chan error, 1)
+	go func() { done <- ns.HealPNFSStagingMount(context.Background(), filepath.Join(parent, pnfsTestHandle)) }()
+	select {
+	case err := <-done:
+		unlock()
+		if err == nil {
+			t.Error("a heal with no target answering reported success")
+		}
+	case <-time.After(5 * time.Second):
+		t.Error("the heal waited for the volume's lock although no target answers")
+		unlock()
+		if err := <-done; err == nil {
+			t.Error("a heal with no target answering reported success")
+		}
+	}
+	if runner.called("heal") {
+		t.Errorf("connected to targets that do not answer; calls=%v", runner.calls)
+	}
+}
+
+// The negative pair: the paths that answer are kept in the control plane's order,
+// and one on a transport that cannot be dialed is left to the connect.
+func TestOnlyTheEndpointsThatAnswerAreConnected(t *testing.T) {
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("listen: %v", err)
+	}
+	defer func() { _ = l.Close() }()
+	open := lvol.Endpoint{Transport: "TCP", Address: "127.0.0.1", Port: l.Addr().(*net.TCPAddr).Port}
+	rdma := closedEndpoint(t)
+	rdma.Transport = "rdma"
+
+	got := answeringEndpoints(context.Background(), []lvol.Endpoint{closedEndpoint(t), open, rdma})
+
+	if !slices.Equal(got, []lvol.Endpoint{open, rdma}) {
+		t.Errorf("connecting %+v, want the open TCP target and then the RDMA one", got)
+	}
+}
+
+// closedEndpoint is a target on this host that refuses connections.
+func closedEndpoint(t *testing.T) lvol.Endpoint {
+	t.Helper()
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("listen: %v", err)
+	}
+	defer func() { _ = l.Close() }()
+	return lvol.Endpoint{Transport: "tcp", Address: "127.0.0.1", Port: l.Addr().(*net.TCPAddr).Port}
 }
 
 // Regression: SFAM-2850 (2026-12-22-pnfs-client-path-loss-no-reattach), review
@@ -671,21 +780,23 @@ func pnfsThreePaths(context.Context, string, map[string]string) (lvol.Connection
 
 // Regression: SFAM-2850 (2026-12-22-pnfs-guardian-heal), review of #1278 — the
 // paths are connected one after another, each given up to
-// nvmeof.DefaultPathTimeout, and a publish's heal had 15 s in all: with the
+// nvmeof.DefaultPathTimeout, and a heal had 15 s in all: with the
 // first two paths dead, the third was never tried, and the direct path came
 // back only with the next background heal.
-func TestAPublishHealGivesEveryPathItsTurn(t *testing.T) {
+func TestAHealGivesEveryPathItsTurn(t *testing.T) {
 	runner := newRecordingRunner()
 	ns := newPNFSServer(t, runner)
 	ns.pnfsConnectionFn = pnfsThreePaths
+	namespaceIdentityReturning(t, map[string][2]string{pnfsTestHandle: {"deadbeef", "/dev/nvme2n1"}})
+	deviceAliasRecording(t)
 	parent := stashedAt(t, pnfsStagedContext())
 
-	if _, err := ns.NodePublishVolume(context.Background(), pnfsPublishRequest(t, parent)); err != nil {
-		t.Fatalf("publish: %v", err)
+	if err := ns.HealPNFSStagingMount(context.Background(), filepath.Join(parent, pnfsTestHandle)); err != nil {
+		t.Fatalf("heal: %v", err)
 	}
 
 	if !runner.called("heal") {
-		t.Fatalf("the publish never healed; calls=%v", runner.calls)
+		t.Fatalf("the namespace was never healed; calls=%v", runner.calls)
 	}
 	if want := 3 * nvmeof.DefaultPathTimeout; runner.healDeadline < want {
 		t.Errorf("the heal of a namespace with three paths had %v, want at least %v", runner.healDeadline, want)
@@ -741,31 +852,5 @@ func TestAHealForgetsTheDeviceItReplaced(t *testing.T) {
 	if watched, ok := initiator.WatchedLvol(gone); ok {
 		t.Errorf("the device %s the heal replaced is still watched for %s: its removal would mark the healed volume broken",
 			gone, watched)
-	}
-}
-
-// Regression: SFAM-2850 (2026-12-22-pnfs-guardian-heal), review of #1288 — a
-// publish waits for a background heal holding the volume's lock, then runs its
-// own. With one allowance per path, the two together passed kubelet's
-// two-minute deadline on a namespace with four paths or more.
-func TestAPublishHealIsCappedWhateverTheNamespacesPaths(t *testing.T) {
-	runner := newRecordingRunner()
-	ns := newPNFSServer(t, runner)
-	ns.pnfsConnectionFn = func(
-		ctx context.Context, volumeID string, vc map[string]string,
-	) (lvol.Connection, string, error) {
-		connection, host, err := pnfsThreePaths(ctx, volumeID, vc)
-		connection.Endpoints = append(connection.Endpoints, connection.Endpoints...)
-		return connection, host, err
-	}
-	parent := stashedAt(t, pnfsStagedContext())
-
-	if _, err := ns.NodePublishVolume(context.Background(), pnfsPublishRequest(t, parent)); err != nil {
-		t.Fatalf("publish: %v", err)
-	}
-
-	if runner.healDeadline == 0 || runner.healDeadline > pnfsPublishHealCap {
-		t.Errorf("a publish's heal of a namespace with six paths had %v, want at most %v",
-			runner.healDeadline, pnfsPublishHealCap)
 	}
 }

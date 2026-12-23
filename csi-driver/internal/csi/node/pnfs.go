@@ -15,9 +15,11 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"net"
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -39,33 +41,24 @@ import (
 	"github.com/simplyblock/csi-driver/internal/initiator"
 )
 
-// A heal holds the volume's lock, and every other call for the volume on this
-// node waits behind it, so it is bounded: a publish does not fail on a heal,
-// and a heal that waits for a namespace that does not appear must not hold the
-// publish until kubelet gives up. The bound is taken in two parts, because the
-// paths are connected one after another, each given up to
-// nvmeof.DefaultPathTimeout, and a single bound for the whole heal cut a
-// namespace with dead paths off before its live one had its turn.
-var (
-	// pnfsHealLookupTimeout bounds the lookup of where the namespace is served.
+// The bounds of a heal. The volume's lock is held for the connect alone, and
+// only for paths that answered a dial, so the budget is a limit on a target that
+// accepts a connection and then stalls.
+const (
+	// pnfsHealLookupTimeout bounds asking where the namespace is served. The
+	// volume's lock is not held for it.
 	pnfsHealLookupTimeout = 15 * time.Second
-	// pnfsHealPathTimeout is allowed once for each of the namespace's paths.
-	pnfsHealPathTimeout = nvmeof.DefaultPathTimeout
+	// pnfsHealDialTimeout bounds the dial of one path.
+	pnfsHealDialTimeout = time.Second
 	// pnfsHealSettleTimeout is allowed once for the namespace to appear after
 	// its paths are connected.
 	pnfsHealSettleTimeout = 10 * time.Second
 )
 
-// pnfsPublishHealCap bounds a publish's heal as a whole. A publish may first
-// wait for a background heal holding the volume's lock, and the two together
-// must stay within kubelet's deadline whatever the namespace's paths. The
-// background heal goes on to the paths a capped publish heal did not reach.
-var pnfsPublishHealCap = 45 * time.Second
-
-// pnfsHealBudget is how long the heal of a namespace with the given number of
-// paths may take once its connection is known.
+// pnfsHealBudget is how long connecting the given number of paths may take.
+// They are connected one after another, each given nvmeof.DefaultPathTimeout.
 func pnfsHealBudget(paths int) time.Duration {
-	return pnfsHealSettleTimeout + time.Duration(max(paths, 1))*pnfsHealPathTimeout
+	return pnfsHealSettleTimeout + time.Duration(max(paths, 1))*nvmeof.DefaultPathTimeout
 }
 
 // aliasDir is where the kernel looks for the device the layout names.
@@ -324,9 +317,9 @@ func backingVolumeOf(volumeHandle string) (export.Spec, bool) {
 //
 // The namespace is a volume stack of its own, the fabric and nothing above it:
 // the client reads and writes the device directly and never mounts it. Being a
-// stack is what lets a publish and the layout primer heal it after it lost
-// every path (healPNFSBacking), and what lets an unstage release it from the
-// record when the control plane cannot be asked.
+// stack is what lets the layout primer heal it after it lost every path
+// (HealPNFSStagingMount), and what lets an unstage release it from the record
+// when the control plane cannot be asked.
 func (ns *Server) stagePNFSVolume(
 	ctx context.Context,
 	req *csi.NodeStageVolumeRequest,
@@ -385,8 +378,8 @@ func (ns *Server) stagePNFSVolume(
 }
 
 // pnfsBackingPlan is the stack a stage brings up, which a heal repairs (see
-// healPNFSBacking): the fabric alone, attached where the control plane says
-// the namespace is served now, or where the stashed context says when it
+// HealPNFSStagingMount): the fabric alone, attached where the control plane
+// says the namespace is served now, or where the stashed context says when it
 // cannot be asked.
 func (ns *Server) pnfsBackingPlan(
 	ctx context.Context, volumeID string, vc map[string]string,
@@ -479,9 +472,10 @@ func releaseDeletedBacking(ctx context.Context, subsystemNQN, volumeUUID string)
 	return nil
 }
 
-// healPNFSBacking repairs the backing namespace of the pNFS volume staged under
-// stagingParentPath, and points the device alias at what the repaired stack
-// exposes.
+// HealPNFSStagingMount reattaches the backing namespace of the pNFS staging
+// mount at stagingPath, and points the device alias at the new device. It is
+// the layout primer's heal, run when the mount's namespace is gone
+// (KeepLayoutsPrimed).
 //
 // The mount does not depend on the device: the client looks it up by the alias
 // when a layout names it. So a namespace that lost every path, which the kernel
@@ -489,21 +483,53 @@ func releaseDeletedBacking(ctx context.Context, subsystemNQN, volumeUUID string)
 // it is, every layout the client is given goes unused and its data goes through
 // the metadata server.
 //
-// A heal that brings the namespace back clears the guardian's broken mark,
-// since the volume's pods recovered without a restart.
-func (ns *Server) healPNFSBacking(ctx context.Context, volumeID, stagingParentPath string) error {
-	vc, err := lookupVolumeContext(stagingParentPath)
+// What can wait on something that is down, the control plane and the targets,
+// is asked before the volume's lock is taken, so a pod's publish and unpublish
+// do not wait for it. The stash is read again under the lock: an unstage or a
+// restage that finished meanwhile makes the answer out of date.
+func (ns *Server) HealPNFSStagingMount(ctx context.Context, stagingPath string) error {
+	volumeID, stagingParentPath := filepath.Base(stagingPath), filepath.Dir(stagingPath)
+	stashed, err := lookupVolumeContext(stagingParentPath)
 	if err != nil {
 		return fmt.Errorf("pnfs: lookup volume context of %s: %w", volumeID, err)
 	}
-	if !isPNFSVolume(vc) {
+	if !isPNFSVolume(stashed) {
 		return fmt.Errorf("pnfs: %s is not a staged pNFS volume", volumeID)
 	}
-	stashedLvolID := deviceLvolID(vc)
+	vc := maps.Clone(stashed)
 	connection, hostNQN, err := ns.pnfsHealConnection(ctx, volumeID, vc)
 	if err != nil {
 		return err
 	}
+	// A path left out here is connected later by the path repair
+	// (internal/reconnect), which works once the namespace has one path.
+	connection.Endpoints = answeringEndpoints(ctx, connection.Endpoints)
+	if len(connection.Endpoints) == 0 {
+		return fmt.Errorf("pnfs: no target of %s answers", volumeID)
+	}
+
+	unlock := ns.volumeLocks.Lock(volumeID)
+	defer unlock()
+	current, err := lookupVolumeContext(stagingParentPath)
+	if err != nil {
+		return fmt.Errorf("pnfs: %s was unstaged while its namespace was looked up: %w", volumeID, err)
+	}
+	if !maps.Equal(current, stashed) {
+		return fmt.Errorf("pnfs: %s was staged again while its namespace was looked up", volumeID)
+	}
+	return ns.reattachPNFSBacking(ctx, volumeID, stagingParentPath, stashed, vc, connection, hostNQN)
+}
+
+// reattachPNFSBacking connects the namespace and records what that changed. The
+// caller holds the volume's lock. stashed is the context the volume was found
+// with, and vc the refreshed one.
+//
+// The guardian and the path-loss watch are told that the volume recovered: its
+// pods need no restart, and the device it had before is no loss to report.
+func (ns *Server) reattachPNFSBacking(
+	ctx context.Context, volumeID, stagingParentPath string,
+	stashed, vc map[string]string, connection lvol.Connection, hostNQN string,
+) error {
 	if err := stashVolumeContext(vc, stagingParentPath); err != nil {
 		return fmt.Errorf("pnfs: stash the refreshed volume context of %s: %w", volumeID, err)
 	}
@@ -524,25 +550,20 @@ func (ns *Server) healPNFSBacking(ctx context.Context, volumeID, stagingParentPa
 	// The device the heal replaced, under a name the kernel did not give back,
 	// would be reported gone on the path-loss watch's next pass and mark the
 	// volume broken again. healStack recorded the current one in the stash.
+	lvolIDs := []string{deviceLvolID(stashed), deviceLvolID(vc)}
 	keep := []string{devicePath}
 	if healed, err := lookupVolumeContext(stagingParentPath); err == nil && healed["devicePath"] != "" {
 		keep = append(keep, healed["devicePath"])
 	}
-	initiator.ForgetReplacedDevices([]string{stashedLvolID, deviceLvolID(vc)}, keep...)
+	initiator.ForgetReplacedDevices(lvolIDs, keep...)
 	if ns.guardian != nil {
 		// Under both IDs: the mark is wherever the volume was registered, and
 		// a heal after a failover finds it under another than it was.
-		ns.guardian.MarkHealedLvol(stashedLvolID)
-		ns.guardian.MarkHealedLvol(deviceLvolID(vc))
+		for _, lvolID := range lvolIDs {
+			ns.guardian.MarkHealedLvol(lvolID)
+		}
 	}
 	return nil
-}
-
-// healPNFSBackingWithin is a publish's heal, bounded by pnfsPublishHealCap.
-func (ns *Server) healPNFSBackingWithin(ctx context.Context, volumeID, stagingParentPath string) error {
-	hctx, cancel := context.WithTimeout(ctx, pnfsPublishHealCap)
-	defer cancel()
-	return ns.healPNFSBacking(hctx, volumeID, stagingParentPath)
 }
 
 // pnfsHealConnection refreshes vc and answers where the namespace is served
@@ -558,14 +579,33 @@ func (ns *Server) pnfsHealConnection(
 	return ns.pnfsConnection(lctx, volumeID, vc)
 }
 
-// HealPNFSStagingMount heals the backing namespace of the pNFS staging mount at
-// stagingPath. It is the layout primer's heal, run when the mount's namespace
-// is gone (KeepLayoutsPrimed).
-func (ns *Server) HealPNFSStagingMount(ctx context.Context, stagingPath string) error {
-	volumeID := filepath.Base(stagingPath)
-	unlock := ns.volumeLocks.Lock(volumeID)
-	defer unlock()
-	return ns.healPNFSBacking(ctx, volumeID, filepath.Dir(stagingPath))
+// answeringEndpoints keeps the endpoints whose target answers, in the order the
+// control plane gave them.
+func answeringEndpoints(ctx context.Context, endpoints []lvol.Endpoint) []lvol.Endpoint {
+	var answering []lvol.Endpoint
+	for _, e := range endpoints {
+		if endpointAnswers(ctx, e) {
+			answering = append(answering, e)
+		}
+	}
+	return answering
+}
+
+// endpointAnswers reports whether e's target accepts a connection. Only TCP can
+// be dialed, so a target on another transport is taken to answer. A variable so
+// tests can stand in for the targets.
+var endpointAnswers = func(ctx context.Context, e lvol.Endpoint) bool {
+	if e.Transport != "" && !strings.EqualFold(e.Transport, "tcp") {
+		return true
+	}
+	dialer := net.Dialer{Timeout: pnfsHealDialTimeout}
+	conn, err := dialer.DialContext(ctx, "tcp", net.JoinHostPort(e.Address, strconv.Itoa(e.Port)))
+	if err != nil {
+		klog.V(2).Infof("pnfs: target %s:%d does not answer: %v", e.Address, e.Port, err)
+		return false
+	}
+	_ = conn.Close()
+	return true
 }
 
 // namespaceIdentity finds the attached namespace and reports its NGUID and
@@ -698,9 +738,12 @@ func (ns *Server) restagePNFSVolume(
 	}, stagingTargetPath)
 }
 
-// publishPNFSVolume heals the backing namespace and binds the staged export
-// into the pod. No filesystem type: a bind takes none, and the capability carries the pnfs
-// fsType, which would send mount(8) looking for a helper named after it.
+// publishPNFSVolume binds the staged export into the pod. No filesystem type: a
+// bind takes none, and the capability carries the pnfs fsType, which would send
+// mount(8) looking for a helper named after it.
+//
+// It does not heal the backing namespace: the export serves through the metadata
+// server without it, and the layout primer reattaches it (HealPNFSStagingMount).
 func (ns *Server) publishPNFSVolume(
 	ctx context.Context, req *csi.NodePublishVolumeRequest, stagingPath string,
 ) error {
@@ -712,12 +755,6 @@ func (ns *Server) publishPNFSVolume(
 		if err := ns.restagePNFSVolume(ctx, req, stagingPath); err != nil {
 			return err
 		}
-	} else if err := ns.healPNFSBackingWithin(ctx, req.GetVolumeId(), req.GetStagingTargetPath()); err != nil {
-		// Not fatal: the export serves through the metadata server without the
-		// device, and the layout primer keeps healing it in the background. A
-		// refused publish would keep the pod from running at all.
-		klog.Warningf("pnfs: could not heal the namespace of %s before publishing it: %v",
-			req.GetVolumeId(), err)
 	}
 
 	target := req.GetTargetPath()
