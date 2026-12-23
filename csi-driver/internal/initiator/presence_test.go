@@ -149,3 +149,27 @@ func TestPruneLeavesADeviceRecordedDuringTheScan(t *testing.T) {
 		t.Fatalf("PruneMissingDevices reported %v gone on the scan after it was recorded", missing)
 	}
 }
+
+// Regression: SFAM-2850 (2026-12-22-pnfs-guardian-heal), review of #1288 — a
+// heal reattached a pNFS volume's namespace under a new device name, and the
+// record kept the old one. The monitor's next pass reported the old device gone
+// and marked the healed volume broken, so the guardian restarted its pods. A
+// name the kernel gave to another volume since is that volume's and stays.
+func TestForgettingAVolumesReplacedDevicesKeepsEveryOtherDevice(t *testing.T) {
+	const healed, other = "4e8f8a42-01b6-4e36-8f6e-885d6f7a50f9", "edb5ab15-4417-46f0-b99a-3610034e6917"
+	withSysfs(t, sysfsDevices{paths: []string{"/dev/nvme3n1"}})
+	MarkDevicePresent("/dev/nvme0n1", healed)
+	MarkDevicePresent("/dev/nvme1n1", other)
+	MarkDevicePresent("/dev/nvme3n1", healed)
+
+	ForgetReplacedDevices([]string{healed}, "/dev/nvme3n1")
+
+	missing := PruneMissingDevices(context.Background())
+	want := MissingDevice{DevicePath: "/dev/nvme1n1", LvolID: other}
+	if len(missing) != 1 || missing[0] != want {
+		t.Fatalf("PruneMissingDevices = %v, want only the other volume's %v", missing, want)
+	}
+	if lvol, ok := WatchedLvol("/dev/nvme3n1"); !ok || lvol != healed {
+		t.Errorf("the healed volume's current device is recorded as %q, %v; want %q", lvol, ok, healed)
+	}
+}

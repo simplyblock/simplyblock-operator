@@ -80,11 +80,6 @@ const (
 	healRetryMax = time.Minute
 )
 
-// healTimeout bounds one heal, which waits for the namespace to appear. It
-// holds the volume's lock while it waits, and every other call for the volume
-// on this node waits behind it.
-const healTimeout = 30 * time.Second
-
 // failedProbeRetryMax is the longest a failed probe waits for its retry. The
 // wait starts at primeInterval and doubles with each failure in a row, so a
 // probe failing through a grace period is retried within seconds, and one a
@@ -481,9 +476,9 @@ func (p *layoutPrimer) startHeal(ctx context.Context, path string) {
 	}
 
 	go func() {
-		hctx, cancel := context.WithTimeout(ctx, healTimeout)
-		defer cancel()
-		err := p.heal(hctx, path)
+		// No deadline here: the heal bounds itself by the namespace's paths
+		// (pnfsHealBudget), which the primer does not know.
+		err := p.heal(ctx, path)
 		if err != nil {
 			klog.Warningf("pnfs: healing the namespace of %s: %v", path, err)
 		} else {
