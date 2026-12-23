@@ -537,10 +537,13 @@ func (r *StorageNodeOpsReconciler) migrateAwaitNode(
 // began: nothing but a caller restarts a parked node, and a serving node is
 // restarted by this relocation alone while the operation holds its lock. An
 // older one is not an answer to this relocation, and neither is one the
-// control plane does not date.
+// control plane does not date. A `not now` answer is no refusal: the control
+// plane says to call again, and the relocation restart is made again as it
+// was before refusals were reported.
 func refusedFor(reading NodeReading, ops *simplyblockv1alpha2.StorageNodeOps, target string) error {
+	refusal := reading.refusalForGood()
 	at := reading.LastRestartRefusalAt
-	if reading.LastRestartRefusal == "" || at == nil || ops.Status.StartedAt == nil ||
+	if refusal == "" || at == nil || ops.Status.StartedAt == nil ||
 		at.Before(ops.Status.StartedAt.Time) {
 		return nil
 	}
@@ -551,7 +554,7 @@ func refusedFor(reading NodeReading, ops *simplyblockv1alpha2.StorageNodeOps, ta
 	return fatalf(
 		"the control plane refused to restart node %s on worker %s: %s; the node stays %s, "+
 			"or can be migrated to a worker that can run it",
-		ops.Spec.NodeRef, target, reading.LastRestartRefusal, left)
+		ops.Spec.NodeRef, target, refusal, left)
 }
 
 // relocationStopped reports a Migrate waiting on a node that is offline with

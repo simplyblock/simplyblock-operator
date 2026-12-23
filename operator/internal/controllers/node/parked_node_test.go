@@ -16,6 +16,7 @@ package node
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -137,6 +138,41 @@ func TestARefusalFromBeforeTheRelocationDoesNotEndIt(t *testing.T) {
 	}
 	if asked := api.asked("RestartNode"); asked != 1 {
 		t.Errorf("RestartNode was issued %d time(s), want the relocation made", asked)
+	}
+}
+
+// A `not now` answer (sbcli#1924's StorageNode.RESTART_NOT_NOW_PREFIX) is no
+// refusal: the control plane says to call again, for example because the
+// node's agent did not answer. Dated after the operation began, it neither
+// fails the relocation nor stops the restart being made again, in either
+// step, as on a control plane that reports no answers (review of #1274).
+func TestANotNowAnswerDoesNotEndTheRelocation(t *testing.T) {
+	notNow := restartAnswerNotNow + "another node restarts"
+	for _, current := range []step{stepRelocating, stepAwaitingNode} {
+		for _, serving := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s/serving=%v", current, serving), func(t *testing.T) {
+				api := aControlPlane()
+				if serving {
+					api.refusedServing(time.Now().Add(-time.Minute))
+				} else {
+					api.refused(at(time.Now().Add(-time.Minute)))
+				}
+				reading := api.nodes[opsNodeID]
+				reading.RestartRefused, reading.LastRestartRefusal = "", notNow
+				api.nodes[opsNodeID] = reading
+				r, _ := anOpsWorld(t, api, aWorker(opsTarget, true))
+
+				_, err := performing(t, r, aStartedRelocation(), current)
+
+				var fatal *terminalStepError
+				if errors.As(err, &fatal) {
+					t.Fatalf("err = %v, want the relocation carried on after a `not now`", err)
+				}
+				if asked := api.asked("RestartNode"); asked != 1 {
+					t.Errorf("RestartNode was issued %d time(s), want the relocation restart made again", asked)
+				}
+			})
+		}
 	}
 }
 

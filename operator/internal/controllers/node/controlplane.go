@@ -28,6 +28,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"strings"
 	"sync"
 	"time"
 
@@ -100,17 +101,35 @@ type NodeReading struct {
 	// it is not, and from a control plane that does not report it.
 	RestartRefused string `json:"restart_refused"`
 
-	// LastRestartRefusal is the latest refusal for good of a restart of the
-	// node, and LastRestartRefusalAt when. It is every one: a serving node
-	// whose restart is refused is handed back online, not parked, and
-	// RestartRefused says nothing of it. Never cleared, so the time is what
-	// tells the refusal of a restart this operation made from an older one;
-	// nil from a control plane that does not report it.
+	// LastRestartRefusal is the control plane's latest answer to a restart of
+	// the node that it did not carry out, and LastRestartRefusalAt when. A
+	// refusal for good is every one: a serving node whose restart is refused
+	// is handed back online, not parked, and RestartRefused says nothing of
+	// it. An answer that starts with restartAnswerNotNow is no refusal
+	// (refusalForGood). Never cleared, so the time is what tells the answer to
+	// a restart this operation made from an older one; nil from a control
+	// plane that does not report it.
 	LastRestartRefusal   string     `json:"last_restart_refusal"`
 	LastRestartRefusalAt *time.Time `json:"last_restart_refusal_at,omitempty"`
+
 	// CoreDumps says whether a crash of the node's SPDK leaves a core its host
 	// keeps, nil when the control plane does not report it.
 	CoreDumps *subscriptions.CoreDumps `json:"core_dumps,omitempty"`
+}
+
+// restartAnswerNotNow starts a LastRestartRefusal that is no refusal: the
+// control plane did not carry the restart out now and says to call again, for
+// example when the node's agent did not answer (StorageNode.RESTART_NOT_NOW_PREFIX,
+// sbcli#1924). Every other answer is a refusal for good.
+const restartAnswerNotNow = "not now: "
+
+// refusalForGood is the node's latest restart refusal when it is one for good,
+// and "" when there is none or the latest answer is a `not now`.
+func (n NodeReading) refusalForGood() string {
+	if strings.HasPrefix(n.LastRestartRefusal, restartAnswerNotNow) {
+		return ""
+	}
+	return n.LastRestartRefusal
 }
 
 // The lifecycle values the control plane reports, in its own spelling. They are
