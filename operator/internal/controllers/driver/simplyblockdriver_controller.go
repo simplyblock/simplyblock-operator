@@ -552,9 +552,10 @@ func (r *SimplyblockDriverReconciler) desired(
 // leaving the object owned by nobody.
 
 // apply writes every object of the set and reports whether any of them was
-// already there, and whether the pass changed anything in the cluster. The apply is a server-side apply under a stable field manager,
-// which is what lets the same call create an object that is absent and take the
-// fields of one a Helm release left behind.
+// already there, and whether the pass changed anything in the cluster. The
+// apply is a server-side apply under a stable field manager, which is what lets
+// the same call create an object that is absent and take the fields of one a
+// Helm release left behind.
 func (r *SimplyblockDriverReconciler) apply(
 	ctx context.Context, d *simplyblockv1alpha2.SimplyblockDriver,
 ) (metExisting, changed bool, err error) {

@@ -49,4 +49,15 @@ func TestApplyReportsNoChangeWhenNothingChanged(t *testing.T) {
 	if changed {
 		t.Error("the second apply wrote the same objects again but reported a change")
 	}
+
+	// An object that already exists and does change must still count, or the
+	// log would go quiet on the updates it is there to report.
+	d.Spec.Image = "quay.io/simplyblock-io/spdkcsi:v26.2.7"
+	_, changed, err = r.apply(ctx, d)
+	if err != nil {
+		t.Fatalf("third apply: %v", err)
+	}
+	if !changed {
+		t.Error("the third apply rolled out a new image but reported no change")
+	}
 }
