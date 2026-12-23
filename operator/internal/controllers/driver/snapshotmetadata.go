@@ -51,8 +51,8 @@ const (
 	snapshotMetadataServicePort int32 = 6443
 
 	// snapshotMetadataHTTPEndpoint moves the sidecar's health and metrics
-	// server off its default :8080, which the health monitor's container
-	// declares in the same pod.
+	// server off its default :8080, where the health monitor serves its
+	// metrics in the same pod (utils.CSISidecarMetricsPorts).
 	snapshotMetadataHTTPEndpoint = ":8082"
 
 	snapshotMetadataVolumeName = "snapshot-metadata-tls"
@@ -141,7 +141,7 @@ func snapshotMetadataService(d *simplyblockv1alpha2.SimplyblockDriver) *corev1.S
 		Spec: corev1.ServiceSpec{
 			// The controller StatefulSet's pod label. Every replica runs the
 			// sidecar, and any of them can answer.
-			Selector: map[string]string{"app": "csi-controller"},
+			Selector: controllerLabels(),
 			Ports: []corev1.ServicePort{{
 				Name:       "grpc",
 				Port:       snapshotMetadataServicePort,

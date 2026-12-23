@@ -11,6 +11,7 @@
 package driver
 
 import (
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -89,6 +90,37 @@ func TestEverySidecarIsAppliedAndAddressedToThisDriver(t *testing.T) {
 	}
 }
 
+// U-125: every sidecar serves its metrics, on a port it declares and no other
+// container of the pod uses. Two sidecars on one port would leave the second in
+// a crash loop.
+func TestEverySidecarServesItsMetricsOnItsOwnPort(t *testing.T) {
+	d := withCSIAddons(testDriver("simplyblock"))
+	d.Spec.EnableSnapshotMetadata = ptr.To(true)
+	containers := controllerStatefulSet(d, testImage).Spec.Template.Spec.Containers
+
+	used := map[string]string{snapshotMetadataHTTPEndpoint: snapshotMetadataContainer}
+	for _, name := range []string{"csi-provisioner", "csi-snapshotter", "csi-attacher", "csi-resizer", "csi-health-monitor"} {
+		c := containerNamed(containers, name)
+		endpoint, ok := argValue(c, "--http-endpoint")
+		if !ok {
+			t.Errorf("%s serves no metrics: it has no --http-endpoint", name)
+			continue
+		}
+		if len(c.Ports) != 1 || endpoint != fmt.Sprintf(":%d", c.Ports[0].ContainerPort) {
+			t.Errorf("%s listens on %s and declares %v", name, endpoint, c.Ports)
+		}
+	}
+	for _, c := range containers {
+		for _, p := range c.Ports {
+			key := fmt.Sprintf(":%d", p.ContainerPort)
+			if other, taken := used[key]; taken {
+				t.Errorf("%s and %s both use port %s", other, c.Name, key)
+			}
+			used[key] = c.Name
+		}
+	}
+}
+
 // U-44: the snapshotter sidecar belongs to this driver's controller plugin and
 // is applied whatever the cluster's own snapshot-controller is doing.
 func TestSnapshotterSidecarIsAppliedRegardlessOfTheToggle(t *testing.T) {
@@ -101,9 +133,9 @@ func TestSnapshotterSidecarIsAppliedRegardlessOfTheToggle(t *testing.T) {
 }
 
 // The csi-addons sidecar is appended after the plugin container (index 6),
-// never inserted: containerStatefulSet's positional tweaks (containers[1]'s
-// SecurityContext, containers[4]'s Ports) only stay pointed at the snapshotter
-// and health-monitor if nothing ahead of them shifts.
+// never inserted: controllerStatefulSet's positional tweak (containers[1]'s
+// SecurityContext) only stays pointed at the snapshotter if nothing ahead of it
+// shifts.
 func TestCSIAddonsSidecarIsAppliedAfterThePlugin(t *testing.T) {
 	d := withCSIAddons(testDriver("simplyblock"))
 	containers := controllerStatefulSet(d, testImage).Spec.Template.Spec.Containers

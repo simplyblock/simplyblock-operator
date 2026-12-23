@@ -91,6 +91,7 @@ func prometheusObjects(cp *simplyblockv1alpha2.ControlPlane) []client.Object {
 		prometheusRoleBinding(ns),
 		rebalancerProbeMonitor(ns),
 		mdsMonitor(ns),
+		csiSidecarMonitor(ns),
 		// The job's Secret goes first: the operator syncs the resource at once,
 		// and fails against a Secret that does not exist yet.
 		prometheusScrapeConfigSecret(cp),
@@ -299,6 +300,20 @@ func mdsMonitor(namespace string) *unstructured.Unstructured {
 				"targetLabel":  "cluster",
 			}},
 		}},
+	})
+}
+
+// csiSidecarMonitor scrapes the CSI controller's sidecars, which report every
+// CSI call they make and its result as csi_sidecar_operations_seconds. It finds
+// them only where the driver runs in the control plane's namespace.
+func csiSidecarMonitor(namespace string) *unstructured.Unstructured {
+	endpoints := make([]any, 0, len(utils.CSISidecarMetricsPorts))
+	for _, m := range utils.CSISidecarMetricsPorts {
+		endpoints = append(endpoints, map[string]any{"port": m.PortName, "path": "/metrics"})
+	}
+	return monitoringObject(podMonitorGVK, namespace, "simplyblock-csi-sidecars", map[string]any{
+		"selector":            map[string]any{"matchLabels": map[string]any{"app": utils.CSIControllerAppLabel}},
+		"podMetricsEndpoints": endpoints,
 	})
 }
 
