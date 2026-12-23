@@ -573,44 +573,11 @@ func BuildStorageNodeSetClusterRole(isOpenShift bool) *rbacv1.ClusterRole {
 	baseRules := []rbacv1.PolicyRule{
 		{
 			// Read on every namespace: the hugepage count sums what the other
-			// pods on a worker request. Pod writes and exec are in the
+			// pods on a worker request. Everything the agent writes is in the
 			// namespaced role below (#204).
 			APIGroups: []string{""},
 			Resources: []string{"pods"},
 			Verbs:     []string{"list", "get", "watch"},
-		},
-		{
-			// The events about an SPDK pod (OOMKilling, Evicted, Killing), read
-			// by the pod's name into its termination record before the agent
-			// deletes it (sbcli termination_capture).
-			APIGroups: []string{""},
-			Resources: []string{"events"},
-			Verbs:     []string{"list"},
-		},
-		{
-			// The Service in front of an SPDK pod on the pod network: created
-			// with the pod, its ports set as the node's are allotted, deleted
-			// with the node.
-			APIGroups: []string{""},
-			Resources: []string{"services"},
-			Verbs:     []string{"get", "create", "update", "delete"},
-		},
-		{
-			// The agent copies a finished Job's pod log into its own log before
-			// it deletes the Job: on Talos the talosctl Job is the only record
-			// of what happened on the host side.
-			APIGroups: []string{""},
-			Resources: []string{"pods/log"},
-			Verbs:     []string{"get"},
-		},
-		{
-			// Read-only, for the pre-flight check that the Talos API
-			// credentials Secret exists before a Job is created to mount it;
-			// without it a missing Secret shows up as a Job pod stuck in
-			// ContainerCreating for the whole Job timeout.
-			APIGroups: []string{""},
-			Resources: []string{"secrets"},
-			Verbs:     []string{"get"},
 		},
 		{
 			// The kubelet's live configuration (nodes/<name>/proxy/configz), read
@@ -620,16 +587,6 @@ func BuildStorageNodeSetClusterRole(isOpenShift bool) *rbacv1.ClusterRole {
 			APIGroups: []string{""},
 			Resources: []string{"nodes/proxy"},
 			Verbs:     []string{"get"},
-		},
-		{
-			APIGroups: []string{"apps"},
-			Resources: []string{"deployments"},
-			Verbs:     []string{"create", "delete"},
-		},
-		{
-			APIGroups: []string{"batch"},
-			Resources: []string{"jobs"},
-			Verbs:     []string{"create", "delete", "get", "list", "watch"},
 		},
 		{
 			APIGroups: []string{""},
@@ -828,31 +785,42 @@ func NodeHostnameLabel(nodeName string) string {
 	return label
 }
 
-// storageNodePodRole names the namespaced role that lets the agent run its SPDK pods.
-const storageNodePodRole = "simplyblock-storage-node-pods"
+// storageNodeRole names the namespaced role of the storage-node agent.
+const storageNodeRole = "simplyblock-storage-node"
 
-// BuildStorageNodeSetPodRole grants the agent the pod writes and exec it needs
-// on the SPDK pods, which it runs in its own namespace (#204).
-func BuildStorageNodeSetPodRole(namespace string) *rbacv1.Role {
+// BuildStorageNodeSetRole grants the agent what it does in its own namespace,
+// where it runs the SPDK pods, their Services, and its node preparation Jobs (#204).
+func BuildStorageNodeSetRole(namespace string) *rbacv1.Role {
 	return &rbacv1.Role{
 		TypeMeta:   metav1.TypeMeta{Kind: "Role", APIVersion: "rbac.authorization.k8s.io/v1"},
-		ObjectMeta: metav1.ObjectMeta{Name: storageNodePodRole, Namespace: namespace},
+		ObjectMeta: metav1.ObjectMeta{Name: storageNodeRole, Namespace: namespace},
 		Rules: []rbacv1.PolicyRule{
+			// rbac-justified: the agent creates and deletes the SPDK pods, and execs into
+			// them, in this namespace only.
 			{APIGroups: []string{""}, Resources: []string{"pods"}, Verbs: []string{"create", "delete"}},
 			{APIGroups: []string{""}, Resources: []string{"pods/exec"}, Verbs: []string{"get", "create"}},
+			// A finished Job's log is copied into the agent's own before the Job is deleted.
+			{APIGroups: []string{""}, Resources: []string{"pods/log"}, Verbs: []string{"get"}},
+			// The events about an SPDK pod, kept in its termination record.
+			{APIGroups: []string{""}, Resources: []string{"events"}, Verbs: []string{"list"}},
+			// rbac-justified: the Talos API Secret is checked for before a Job mounts it.
+			{APIGroups: []string{""}, Resources: []string{"secrets"}, Verbs: []string{"get"}},
+			// The Service in front of an SPDK pod on the pod network.
+			{APIGroups: []string{""}, Resources: []string{"services"}, Verbs: []string{"get", "create", "update", "delete"}},
+			{APIGroups: []string{"batch"}, Resources: []string{"jobs"}, Verbs: []string{"create", "delete", "get", "list", "watch"}},
 		},
 	}
 }
 
-// BuildStorageNodeSetPodRoleBinding binds that role to the storage-node account.
-func BuildStorageNodeSetPodRoleBinding(namespace string) *rbacv1.RoleBinding {
+// BuildStorageNodeSetRoleBinding binds that role to the storage-node account.
+func BuildStorageNodeSetRoleBinding(namespace string) *rbacv1.RoleBinding {
 	return &rbacv1.RoleBinding{
 		TypeMeta:   metav1.TypeMeta{Kind: "RoleBinding", APIVersion: "rbac.authorization.k8s.io/v1"},
-		ObjectMeta: metav1.ObjectMeta{Name: storageNodePodRole, Namespace: namespace},
+		ObjectMeta: metav1.ObjectMeta{Name: storageNodeRole, Namespace: namespace},
 		Subjects: []rbacv1.Subject{{
 			Kind: "ServiceAccount", Name: "simplyblock-storage-node-sa", Namespace: namespace,
 		}},
-		RoleRef: rbacv1.RoleRef{Kind: "Role", Name: storageNodePodRole, APIGroup: "rbac.authorization.k8s.io"},
+		RoleRef: rbacv1.RoleRef{Kind: "Role", Name: storageNodeRole, APIGroup: "rbac.authorization.k8s.io"},
 	}
 }
 

@@ -1,9 +1,9 @@
 // SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
 // SPDX-License-Identifier: Apache-2.0
 
-// Where the storage-node agent may write and exec into pods (#204): in its own
-// namespace, where it runs the SPDK pods, and nowhere else. It reads pods on
-// every namespace to count the hugepages a worker's other pods hold.
+// Where the storage-node agent may write (#204): in its own namespace, where it
+// runs the SPDK pods and its Jobs, and nowhere else. It reads pods on every
+// namespace to count the hugepages a worker's other pods hold.
 
 package node
 
@@ -20,14 +20,17 @@ import (
 
 const storageNodeAccount = "simplyblock-storage-node-sa"
 
+// grant is one verb on one resource of an API group.
+type grant struct{ group, resource, verb string }
+
 // accountMay reports whether the bindings in c let the storage-node account in
-// accountNS do verb on a core resource in namespace.
-func accountMay(t *testing.T, c client.Client, accountNS, namespace, resource, verb string) bool {
+// accountNS have g in namespace.
+func accountMay(t *testing.T, c client.Client, accountNS, namespace string, g grant) bool {
 	t.Helper()
 	ctx := context.Background()
 	grants := func(rules []rbacv1.PolicyRule) bool {
 		for _, r := range rules {
-			if slices.Contains(r.APIGroups, "") && slices.Contains(r.Resources, resource) && slices.Contains(r.Verbs, verb) {
+			if slices.Contains(r.APIGroups, g.group) && slices.Contains(r.Resources, g.resource) && slices.Contains(r.Verbs, g.verb) {
 				return true
 			}
 		}
@@ -80,10 +83,11 @@ func accountMay(t *testing.T, c client.Client, accountNS, namespace, resource, v
 	return false
 }
 
-// Regression: #204. The agent creates, deletes, and execs into the SPDK pods in
-// its own namespace. A ClusterRoleBinding gave it those verbs on every pod in
-// the cluster, so one compromised storage node could exec into any pod.
-func TestTheStorageNodeWritesAndExecsPodsOnlyInItsNamespace(t *testing.T) {
+// Regression: #204. The agent runs the SPDK pods, their Services, and its node
+// preparation Jobs in its own namespace. A ClusterRoleBinding gave it those
+// writes, exec, and Secret reads in every namespace, so one compromised storage
+// node could exec into, or start a Job in, any namespace of the cluster.
+func TestTheStorageNodeWritesOnlyInItsNamespace(t *testing.T) {
 	cluster := aNamedCluster(secondCluster, secondClusterUUID, atlaskube.DerivedWorkloadNames(secondCluster))
 	r := aNamesReconciler(t, localControlPlaneSingleton(), cluster)
 	if err := r.reconcileRBAC(context.Background(), cluster); err != nil {
@@ -91,19 +95,36 @@ func TestTheStorageNodeWritesAndExecsPodsOnlyInItsNamespace(t *testing.T) {
 	}
 	ns := cluster.Namespace
 
-	for _, want := range []struct{ resource, verb string }{
-		{"pods", "create"}, {"pods", "delete"}, {"pods/exec", "create"}, {"pods/exec", "get"},
-	} {
-		if !accountMay(t, r.Client, ns, ns, want.resource, want.verb) {
-			t.Errorf("the agent cannot %s %s in its namespace %s", want.verb, want.resource, ns)
+	var inItsNamespace []grant
+	add := func(group, resource string, verbs ...string) {
+		for _, v := range verbs {
+			inItsNamespace = append(inItsNamespace, grant{group, resource, v})
 		}
-		if accountMay(t, r.Client, ns, "kube-system", want.resource, want.verb) {
-			t.Errorf("the agent may %s %s in kube-system", want.verb, want.resource)
+	}
+	add("", "pods", "create", "delete")
+	add("", "pods/exec", "create", "get")
+	add("", "pods/log", "get")
+	add("", "events", "list")
+	add("", "secrets", "get")
+	add("", "services", "get", "create", "update", "delete")
+	add("batch", "jobs", "create", "delete", "get", "list", "watch")
+	for _, g := range inItsNamespace {
+		if !accountMay(t, r.Client, ns, ns, g) {
+			t.Errorf("the agent cannot %s %s in its namespace %s", g.verb, g.resource, ns)
+		}
+		if accountMay(t, r.Client, ns, "kube-system", g) {
+			t.Errorf("the agent may %s %s in kube-system", g.verb, g.resource)
+		}
+	}
+	// The agent creates no Deployment anywhere.
+	for _, verb := range []string{"create", "delete"} {
+		if accountMay(t, r.Client, ns, ns, grant{"apps", "deployments", verb}) {
+			t.Errorf("the agent may %s deployments", verb)
 		}
 	}
 	// The hugepage count lists the pods of a worker in every namespace.
 	for _, verb := range []string{"get", "list", "watch"} {
-		if !accountMay(t, r.Client, ns, "kube-system", "pods", verb) {
+		if !accountMay(t, r.Client, ns, "kube-system", grant{"", "pods", verb}) {
 			t.Errorf("the agent cannot %s pods in other namespaces", verb)
 		}
 	}

@@ -780,7 +780,7 @@ func (r *StorageNodeWorkloadReconciler) agentAddress(
 }
 
 // reconcileRBAC applies the ServiceAccount the storage-node pods run as, the
-// namespaced role for the SPDK pods, and the cluster role they need.
+// namespaced role for what they write, and the cluster role for what they read.
 //
 // The role and its binding are cluster-scoped, so they carry a managed-by label
 // rather than an owner reference: a cluster-scoped object cannot be owned by a
@@ -794,10 +794,10 @@ func (r *StorageNodeWorkloadReconciler) reconcileRBAC(
 
 	wl := cluster.Spec.StorageNodes
 	isOpenShift := wl != nil && wl.OpenShift != nil
-	if err := r.apply(ctx, utils.BuildStorageNodeSetPodRole(cluster.Namespace)); err != nil {
+	if err := r.apply(ctx, utils.BuildStorageNodeSetRole(cluster.Namespace)); err != nil {
 		return err
 	}
-	if err := r.apply(ctx, utils.BuildStorageNodeSetPodRoleBinding(cluster.Namespace)); err != nil {
+	if err := r.apply(ctx, utils.BuildStorageNodeSetRoleBinding(cluster.Namespace)); err != nil {
 		return err
 	}
 	if err := r.apply(ctx, utils.BuildStorageNodeSetClusterRole(isOpenShift)); err != nil {

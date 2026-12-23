@@ -360,20 +360,28 @@ func TestUnstatedTalosIsNotTalos(t *testing.T) {
 // credentials Secret before creating a Job that mounts it; both need rules the
 // role did not carry (seen as HTTP 403 in the agent log on the first Talos run).
 func TestStorageNodeRoleLetsTheAgentReadJobLogsAndCheckSecrets(t *testing.T) {
-	granted := map[string][]string{}
-	for _, rule := range BuildStorageNodeSetClusterRole(false).Rules {
-		for _, group := range rule.APIGroups {
-			for _, res := range rule.Resources {
-				granted[group+"/"+res] = append(granted[group+"/"+res], rule.Verbs...)
-			}
-		}
-	}
+	granted := agentGrants()
 	for _, want := range []string{"/pods/log", "/secrets", "/nodes/proxy"} {
 		verbs := granted[want]
 		if len(verbs) != 1 || verbs[0] != "get" {
 			t.Errorf("%s verbs = %v, want exactly [get]", want, verbs)
 		}
 	}
+}
+
+// agentGrants is every verb the agent holds, by group/resource, from its
+// cluster role and the role in its namespace.
+func agentGrants() map[string][]string {
+	rules := slices.Concat(BuildStorageNodeSetClusterRole(false).Rules, BuildStorageNodeSetRole("ns").Rules)
+	granted := map[string][]string{}
+	for _, rule := range rules {
+		for _, group := range rule.APIGroups {
+			for _, res := range rule.Resources {
+				granted[group+"/"+res] = append(granted[group+"/"+res], rule.Verbs...)
+			}
+		}
+	}
+	return granted
 }
 
 // mainEnvOf is the agent container's environment, by name.
@@ -520,14 +528,7 @@ func TestTheStorageNodeAgentHealthChecksPresentACertificateUnderMutualTLS(t *tes
 // keeps the SPDK and proxy logs on the host, copied from the kubelet's files
 // under /var/log/pods. The agent only reads them.
 func TestTheStorageNodeAgentCanRecordWhatAnSPDKPodLeftBehind(t *testing.T) {
-	granted := map[string][]string{}
-	for _, rule := range BuildStorageNodeSetClusterRole(false).Rules {
-		for _, group := range rule.APIGroups {
-			for _, res := range rule.Resources {
-				granted[group+"/"+res] = append(granted[group+"/"+res], rule.Verbs...)
-			}
-		}
-	}
+	granted := agentGrants()
 	if verbs := granted["/events"]; !slices.Equal(verbs, []string{"list"}) {
 		t.Errorf("/events verbs = %v, want exactly [list]", verbs)
 	}
