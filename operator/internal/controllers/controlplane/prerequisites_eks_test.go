@@ -11,6 +11,7 @@ package controlplane
 import (
 	"context"
 	"slices"
+	"strings"
 	"testing"
 
 	corev1 "k8s.io/api/core/v1"
@@ -39,7 +40,7 @@ func plainNode(name string) *corev1.Node {
 }
 
 func wantedNames(cp *simplyblockv1alpha2.ControlPlane, chooseEBSClass bool) []string {
-	wanted := wantedPrerequisites(cp, chooseEBSClass, false)
+	wanted := wantedPrerequisites(cp, classChoice{viaEBS: chooseEBSClass}, false)
 	names := make([]string, 0, len(wanted))
 	for _, w := range wanted {
 		names = append(names, w.Name)
@@ -51,11 +52,11 @@ func chooses(t *testing.T, cp *simplyblockv1alpha2.ControlPlane, objs ...client.
 	t.Helper()
 	c := newClient(t, append([]client.Object{cp}, objs...)...)
 	r := &ControlPlaneReconciler{Client: c, Scheme: testScheme(t)}
-	got, err := r.choosesEBSClass(context.Background(), cp)
+	got, err := r.chooseStorageClass(context.Background(), cp)
 	if err != nil {
 		t.Fatal(err)
 	}
-	return got
+	return got.viaEBS
 }
 
 // On EKS the driver and the class replace local-path; elsewhere nothing changes.
@@ -105,7 +106,7 @@ func TestTheEBSClassIsChosenOnlyOnEKSBeforeTheDatabaseExists(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			if got := chooses(t, tc.cp, tc.objs...); got != tc.want {
-				t.Errorf("choosesEBSClass = %v, want %v", got, tc.want)
+				t.Errorf("viaEBS = %v, want %v", got, tc.want)
 			}
 		})
 	}
@@ -172,5 +173,76 @@ func TestAFreshEKSClusterGetsTheDriverAndTheClass(t *testing.T) {
 	}
 	if after.Status.StorageClassName != "simplyblock-gp3" {
 		t.Errorf("status.storageClassName = %q, want simplyblock-gp3", after.Status.StorageClassName)
+	}
+}
+
+// Regression: #1167: with a default class on the cluster, simplyblock-gp3 was
+// created and used all the same. The default class is recorded and no class is
+// created. The EBS CSI driver is installed only for a class it serves, the
+// in-tree gp2 class included, whose claims Kubernetes hands to that driver.
+func TestADefaultClassOnEKSIsRecordedAndNoneIsCreated(t *testing.T) { // U-231
+	for name, tc := range map[string]struct {
+		provisioner string
+		wantDriver  bool
+	}{
+		"another driver's class":      {"driver.longhorn.io", false},
+		"a class of the EBS driver":   {prerequisites.EBSCSIProvisioner, true},
+		"the in-tree EBS provisioner": {"kubernetes.io/aws-ebs", true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			ctx := context.Background()
+			cp := localControlPlane()
+			c := newClient(t, cp, eksNode("a"), class("theirs", tc.provisioner, true, 1))
+			r := &ControlPlaneReconciler{Client: c, Scheme: testScheme(t)}
+			if _, message, err := r.ensurePrerequisites(ctx, cp); err != nil {
+				t.Fatalf("ensurePrerequisites: %v (%s)", err, message)
+			}
+			if done, held, err := r.performInstallStep(ctx, cp, stepApplyingStorage); err != nil || !done {
+				t.Fatalf("done = %v, held = %q, err = %v", done, held, err)
+			}
+			var after simplyblockv1alpha2.ControlPlane
+			if err := c.Get(ctx, client.ObjectKeyFromObject(cp), &after); err != nil {
+				t.Fatal(err)
+			}
+			if after.Status.StorageClassName != "theirs" {
+				t.Errorf("status.storageClassName = %q, want theirs", after.Status.StorageClassName)
+			}
+			var classes storagev1.StorageClassList
+			if err := c.List(ctx, &classes); err != nil {
+				t.Fatal(err)
+			}
+			if len(classes.Items) != 1 {
+				t.Errorf("%d StorageClasses, want the default class alone", len(classes.Items))
+			}
+			var driver storagev1.CSIDriver
+			err := c.Get(ctx, client.ObjectKey{Name: prerequisites.EBSCSIProvisioner}, &driver)
+			if got := err == nil; got != tc.wantDriver {
+				t.Errorf("EBS CSI driver installed = %v, want %v", got, tc.wantDriver)
+			}
+		})
+	}
+}
+
+// A default class of the EBS CSI driver holds the install while the driver is
+// missing and its install is turned off, and is not recorded.
+func TestADefaultClassOnEKSWaitsForItsDriver(t *testing.T) { // U-232
+	ctx := context.Background()
+	off := false
+	cp := localControlPlane()
+	cp.Spec.Source.Local.Prerequisites.InstallEBSCSIDriver = &off
+	c := newClient(t, cp, eksNode("a"), class("gp2", prerequisites.EBSCSIProvisioner, true, 1))
+	r := &ControlPlaneReconciler{Client: c, Scheme: testScheme(t)}
+	held, message, err := r.ensurePrerequisites(ctx, cp)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !held || !strings.Contains(message, prerequisites.EBSCSIDriver.Name) {
+		t.Errorf("held = %v (%q), want a hold naming the driver", held, message)
+	}
+	if strings.Contains(message, prerequisites.EBSStorageClass.Name) {
+		t.Errorf("the hold names the gp3 class too: %q", message)
+	}
+	if cp.Status.StorageClassName != "" {
+		t.Errorf("status.storageClassName = %q before the driver exists", cp.Status.StorageClassName)
 	}
 }

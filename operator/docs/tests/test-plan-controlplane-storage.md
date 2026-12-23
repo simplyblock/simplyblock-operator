@@ -99,7 +99,7 @@ File: `operator/internal/controllers/controlplane/controlplane_storage_test.go` 
 | U-41 | `spec.source.local.foundationDB.storageClassName` set: it is used, and `status.storageClassName` is not written                                                | Positive | `TestAClassAlreadyDecidedIsNotChosenAgain`                                                                                                    |
 | U-42 | `status.storageClassName` set: it is used                                                                                                                      | Positive | `TestAClassAlreadyDecidedIsNotChosenAgain`                                                                                                    |
 | U-43 | Fresh install on a platform without a block-storage driver (vanilla, Talos, OpenShift on bare metal): `simplyblock-controlplane-storage` is recorded in status | Positive | `TestTheAllowlistChoosesThePlatformsClass`                                                                                                    |
-| U-44 | Fresh install on EKS: gp3 is chosen and the driver's objects are not applied                                                                                   | Negative | `TestEKSWantsTheEBSDriverAndAGP3ClassInsteadOfLocalPath`, `TestTheEBSClassIsChosenOnlyOnEKSBeforeTheDatabaseExists`, `TestEKSKeepsItsGP3Path` |
+| U-44 | Fresh install on EKS without a default class: gp3 is chosen, and the driver's objects are not applied                                                          | Negative | `TestEKSWantsTheEBSDriverAndAGP3ClassInsteadOfLocalPath`, `TestTheEBSClassIsChosenOnlyOnEKSBeforeTheDatabaseExists`, `TestEKSKeepsItsGP3Path` |
 | U-45 | `FoundationDBCluster` exists and no class is set anywhere: nothing is recorded, and the claim templates keep naming no class                                   | Negative | `TestAnUnsetStorageClassIsAbsentRatherThanEmpty`, `TestAClassAlreadyDecidedIsNotChosenAgain`                                                  |
 | U-46 | The spec names `simplyblock-controlplane-storage`: the driver's objects are applied                                                                            | Positive | `TestOnlyTheLocalClassBringsTheDriver`                                                                                                        |
 | U-47 | The spec names another class: the driver's objects are not applied, and no object of the driver is read or written                                             | Negative | `TestOnlyTheLocalClassBringsTheDriver`                                                                                                        |
@@ -225,13 +225,19 @@ File: `csi-driver/internal/controlplanestorage/backing_test.go` (planned)
 
 File: `operator/internal/controllers/controlplane/controlplane_storage_test.go` (planned)
 
-| #     | Scenario                                                                                                                                             | Type     | Test                                       |
-|-------|------------------------------------------------------------------------------------------------------------------------------------------------------|----------|--------------------------------------------|
-| U-104 | OpenShift with provider `aws` and the default class `gp3-csi` of `ebs.csi.aws.com`: it is recorded                                                   | Positive | `TestTheAllowlistChoosesThePlatformsClass` |
-| U-105 | OpenShift with provider `gce`, a default class of another driver, and `standard-csi` present: `standard-csi` is recorded                             | Positive | `TestTheAllowlistChoosesThePlatformsClass` |
-| U-106 | A vanilla distribution with provider `aws` and a default class of `ebs.csi.aws.com`: not allowlisted, `simplyblock-controlplane-storage` is recorded | Negative | `TestTheAllowlistChoosesThePlatformsClass` |
-| U-107 | OpenShift without a provider (bare metal): `simplyblock-controlplane-storage` is recorded                                                            | Negative | `TestTheAllowlistChoosesThePlatformsClass` |
-| U-108 | EKS whose nodes carry no `providerID`: not allowlisted, `simplyblock-controlplane-storage` is recorded                                               | Boundary | `TestTheAllowlistChoosesThePlatformsClass` |
+| #     | Scenario                                                                                                                                             | Type       | Test                                               |
+|-------|------------------------------------------------------------------------------------------------------------------------------------------------------|------------|----------------------------------------------------|
+| U-104 | OpenShift with provider `aws` and the default class `gp3-csi` of `ebs.csi.aws.com`: it is recorded                                                   | Positive   | `TestTheAllowlistChoosesThePlatformsClass`         |
+| U-105 | OpenShift with provider `gce`, a default class of another driver, and `standard-csi` present: `standard-csi` is recorded                             | Positive   | `TestTheAllowlistChoosesThePlatformsClass`         |
+| U-106 | A vanilla distribution with provider `aws` and a default class of `ebs.csi.aws.com`: not allowlisted, `simplyblock-controlplane-storage` is recorded | Negative   | `TestTheAllowlistChoosesThePlatformsClass`         |
+| U-107 | OpenShift without a provider (bare metal): `simplyblock-controlplane-storage` is recorded                                                            | Negative   | `TestTheAllowlistChoosesThePlatformsClass`         |
+| U-108 | EKS whose nodes carry no `providerID`: not allowlisted, `simplyblock-controlplane-storage` is recorded                                               | Boundary   | `TestTheAllowlistChoosesThePlatformsClass`         |
+| U-229 | EKS with a default class of any driver, also beside a gp3 class that is not the default: the default class is chosen (#1167)                         | Regression | `TestEKSUsesTheClustersDefaultClass`               |
+| U-230 | EKS whose default class is simplyblock's own or provisions no volume: it is passed over for an older default, else for gp3                           | Negative   | `TestEKSPassesOverADefaultClassItCannotUse`        |
+| U-231 | EKS with a default class: it is recorded, no class is created, and the EBS CSI driver is installed only for a class it serves (#1167)                | Regression | `TestADefaultClassOnEKSIsRecordedAndNoneIsCreated` |
+| U-232 | EKS with a default class of the EBS CSI driver, which is missing with its install turned off: the install holds, and nothing is recorded             | Negative   | `TestADefaultClassOnEKSWaitsForItsDriver`          |
+| U-233 | EKS with an encrypted EBS class: it is chosen over the default class, and of several the default, then the first by name (#1168)                     | Regression | `TestEKSPrefersAnEncryptedClass`                   |
+| U-234 | EKS with a class stating `encrypted: "false"`, or another driver's or simplyblock's stating `"true"`: the default class is chosen                    | Negative   | `TestEKSDoesNotTakeAnotherClassForEncrypted`       |
 ### Identity and Configuration (design §5.1, §5.2, §5.7)
 
 File: `csi-driver/internal/controlplanestorage/capacity_test.go`
@@ -612,7 +618,7 @@ Run against a live cluster with the operator installed from this branch. Data-pa
 
 | Class       | Scenarios | Covered | Not covered              |
 |-------------|-----------|---------|--------------------------|
-| Unit (`U-`) | 223       | 223     | none                     |
+| Unit (`U-`) | 229       | 229     | none                     |
 | Unit (`L-`) | 18        | 18      | none                     |
 | Integration | 18        | 18      | none                     |
 | E2E         | 19        | 0       | E-01 … E-09, E-11 … E-20 |

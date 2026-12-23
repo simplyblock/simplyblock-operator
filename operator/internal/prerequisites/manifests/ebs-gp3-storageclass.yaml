@@ -2,9 +2,10 @@
 # SPDX-License-Identifier: Apache-2.0
 
 # The gp3 StorageClass of the AWS EBS CSI driver for the control plane's volumes
-# on Amazon EKS. The operator creates it only when no StorageClass of the driver
-# provisions gp3 volumes already, under any name, and makes it the default only
-# on a cluster that has no default class. WaitForFirstConsumer creates each
+# on Amazon EKS. The operator creates it only when the cluster has no
+# encrypted EBS class, no default class the control plane can use, and no gp3
+# class of the driver under any name, and makes it the default only on a
+# cluster that has no default class. WaitForFirstConsumer creates each
 # volume in the availability zone of the node its pod is scheduled to.
 apiVersion: storage.k8s.io/v1
 kind: StorageClass

@@ -25,7 +25,7 @@ import (
 func TestOpenShiftWantsTheNamespacedPrometheusOperator(t *testing.T) {
 	for _, openShift := range []bool{true, false} {
 		names := map[string]bool{}
-		for _, w := range wantedPrerequisites(localControlPlane(), false, openShift) {
+		for _, w := range wantedPrerequisites(localControlPlane(), classChoice{}, openShift) {
 			names[w.Name] = true
 		}
 		if names[prerequisites.PrometheusOperatorOpenShift.Name] != openShift ||
