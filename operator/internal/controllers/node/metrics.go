@@ -129,6 +129,18 @@ var (
 		[]string{"cluster", "node"},
 	)
 
+	// nodeInfo says which backend node an object is. The management API's
+	// metrics name a node by the control plane's id (snode) and these gauges
+	// by its object: a rule joins the two on it, so an alert of the control
+	// plane's carries the object's name (controlplane/alert_feed.go).
+	nodeInfo = prometheus.NewGaugeVec(
+		prometheus.GaugeOpts{
+			Name: "simplyblock_storagenode_info",
+			Help: "1 for the backend node (snode, the control plane's id) the StorageNode is. Absent until it has one.",
+		},
+		[]string{"cluster", "node", "snode"},
+	)
+
 	nodePhaseState = prometheus.NewGaugeVec(
 		prometheus.GaugeOpts{
 			Name: "simplyblock_storagenode_phase_state",
@@ -193,10 +205,21 @@ func init() {
 		drainVolumesMigratedTotal,
 		maintenanceHoldSeconds,
 		nodePhaseState,
+		nodeInfo,
 		provisioningDurationSeconds,
 		networkAttached,
 		networkHostReachable,
 		networkAttachFailuresTotal,
 		networkPreflightSeconds,
 	)
+}
+
+// observeNodeInfo publishes which backend node the object is, once it has one.
+// An earlier one is dropped first: a node that is replaced keeps its object,
+// and two series would name two ids as this node.
+func observeNodeInfo(cluster, node, uuid string) {
+	nodeInfo.DeletePartialMatch(prometheus.Labels{"cluster": cluster, "node": node})
+	if uuid != "" {
+		nodeInfo.WithLabelValues(cluster, node, uuid).Set(1)
+	}
 }

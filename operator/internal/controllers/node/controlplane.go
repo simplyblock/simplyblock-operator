@@ -108,6 +108,9 @@ type NodeReading struct {
 	// nil from a control plane that does not report it.
 	LastRestartRefusal   string     `json:"last_restart_refusal"`
 	LastRestartRefusalAt *time.Time `json:"last_restart_refusal_at,omitempty"`
+	// CoreDumps says whether a crash of the node's SPDK leaves a core its host
+	// keeps, nil when the control plane does not report it.
+	CoreDumps *subscriptions.CoreDumps `json:"core_dumps,omitempty"`
 }
 
 // The lifecycle values the control plane reports, in its own spelling. They are

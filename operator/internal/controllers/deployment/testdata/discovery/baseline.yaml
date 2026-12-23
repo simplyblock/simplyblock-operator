@@ -17,7 +17,7 @@ spec:
     enableDriveFormat: true
     enableMetadataJournal: true
     maxSubsystemCount: 30
-    minHugePagesSize: 16G
+    minHugePagesSize: 16Gi
     network:
       spdkOnHostNetwork: true
     stripe:

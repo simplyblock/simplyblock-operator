@@ -53,6 +53,16 @@ var (
 		append(append([]string{}, deviceLabelNames...), "phase"),
 	)
 
+	// deviceInfo says which backend device an object is, as nodeInfo does for
+	// a node: device_id is the control plane's id of the device.
+	deviceInfo = prometheus.NewGaugeVec(
+		prometheus.GaugeOpts{
+			Name: "simplyblock_storagedevice_info",
+			Help: "1 for the backend device (device_id, the control plane's id) the StorageDevice is.",
+		},
+		append(append([]string{}, deviceLabelNames...), "device_id"),
+	)
+
 	nodeDeviceCount = prometheus.NewGaugeVec(
 		prometheus.GaugeOpts{
 			Name: "simplyblock_storagenode_devices_count",
@@ -78,6 +88,7 @@ func init() {
 		deviceCapacityBytes,
 		deviceUsedBytes,
 		devicePhaseState,
+		deviceInfo,
 		nodeDeviceCount,
 		nodeDeviceFailedCount,
 	)
@@ -91,6 +102,7 @@ func resetDeviceMetrics() {
 	deviceCapacityBytes.Reset()
 	deviceUsedBytes.Reset()
 	devicePhaseState.Reset()
+	deviceInfo.Reset()
 	nodeDeviceCount.Reset()
 	nodeDeviceFailedCount.Reset()
 }

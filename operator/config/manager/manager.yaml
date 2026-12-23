@@ -101,8 +101,6 @@ spec:
         # The accounts below carry config/default's namePrefix. The management
         # API trusts only the accounts it is told to, and the chart's operator
         # account is built in, so a bundle install names its own.
-        - name: SB_NODEPROBE_SERVICE_ACCOUNT
-          value: simplyblock-operator-nodeprobe
         - name: POD_NAMESPACE
           valueFrom:
             fieldRef:

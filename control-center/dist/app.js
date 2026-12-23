@@ -21102,10 +21102,7 @@ const HEADLINES = {
     spec: [row("spec.approved", {
       type: "bool",
       fmt: F.bool
-    }), ro("spec.clusterRef"), ro("spec.environment"), row("spec.edgeCluster", {
-      type: "bool",
-      fmt: F.bool
-    }), row("spec.cluster.name"), row("spec.cluster.vcpuCount", {
+    }), ro("spec.clusterRef"), ro("spec.environment"), row("spec.cluster.name"), row("spec.cluster.vcpuCount", {
       type: "number"
     }), row("spec.cluster.maxSubsystemCount", {
       type: "number"

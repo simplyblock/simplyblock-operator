@@ -1213,6 +1213,7 @@ Both kinds are new, so both tables are new infrastructure.
 | Event                                                    | Type      | Reason                             | On                        |
 |----------------------------------------------------------|-----------|------------------------------------|---------------------------|
 | A draft names a worker that does not exist               | `Warning` | `WorkerNotFound`                   | `ClusterDeploymentConfig` |
+| A draft's `minHugePagesSize` is not a size               | `Warning` | `InvalidHugePagesSize`             | `ClusterDeploymentConfig` |
 | A draft names two workers with one first DNS label       | `Warning` | `WorkersShareAHostname`            | `ClusterDeploymentConfig` |
 | A draft names a device no node advertises                | `Warning` | `DeviceNotFound`                   | `ClusterDeploymentConfig` |
 | A draft's devices are not the class its cluster uses     | `Warning` | `DeviceClassMismatch`              | `ClusterDeploymentConfig` |

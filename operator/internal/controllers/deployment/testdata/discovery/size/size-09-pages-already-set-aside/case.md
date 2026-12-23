@@ -7,7 +7,7 @@
 
 **Mutation.** 512 × 1 GiB pages pre-allocated, 256 free per node
 
-**Expected.** **Contested.** `minHugePagesSize: 256G`: another workload's reservation becomes simplyblock's own floor. See §14, gap G-14
+**Expected.** **Contested.** `minHugePagesSize: 256Gi`: another workload's reservation becomes simplyblock's own floor. See §14, gap G-14
 
 **Harness.** `CM`
 

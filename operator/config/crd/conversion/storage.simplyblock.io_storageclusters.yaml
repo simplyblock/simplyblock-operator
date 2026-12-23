@@ -401,6 +401,13 @@ spec:
                   properties:
                     bucket:
                       type: string
+                    caBundleSecretRef:
+                      properties:
+                        name:
+                          default: ""
+                          type: string
+                      type: object
+                      x-kubernetes-map-type: atomic
                     credentials:
                       properties:
                         secretRef:
@@ -445,6 +452,10 @@ spec:
                       rule: has(self.credentialsSecretRef) || has(self.credentials)
                     - message: credentials and the deprecated credentialsSecretRef are exclusive
                       rule: '!(has(self.credentialsSecretRef) && has(self.credentials))'
+                    - message: caBundleSecretRef requires an https endpoint
+                      rule: '!has(self.caBundleSecretRef) || url(self.endpoint).getScheme() == ''https'''
+                    - message: caBundleSecretRef.name is required
+                      rule: '!has(self.caBundleSecretRef) || (has(self.caBundleSecretRef.name) && size(self.caBundleSecretRef.name) > 0)'
                 clientDataIfname:
                   type: string
                   x-kubernetes-validations:

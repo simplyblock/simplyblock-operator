@@ -120,7 +120,7 @@ func ParseSize(input string, mode string, assumeUnit string, strict bool) *int64
 		if err != nil {
 			return nil
 		}
-		return ptr.To(n * int64Pow(base, exp))
+		return scaled(n, base, exp)
 	}
 
 	re := regexp.MustCompile(`^(?P<size>[0-9]+)\s*(?P<unit>\w+)?$`)
@@ -129,7 +129,11 @@ func ParseSize(input string, mode string, assumeUnit string, strict bool) *int64
 		return nil
 	}
 
-	sizeVal, _ := strconv.ParseInt(m[re.SubexpIndex("size")], 10, 64)
+	sizeVal, err := strconv.ParseInt(m[re.SubexpIndex("size")], 10, 64)
+	if err != nil {
+		// More digits than an int64 holds.
+		return nil
+	}
 	unit := m[re.SubexpIndex("unit")]
 	if unit == "" {
 		unit = assumeUnit
@@ -140,7 +144,40 @@ func ParseSize(input string, mode string, assumeUnit string, strict bool) *int64
 		return nil
 	}
 
-	return ptr.To(sizeVal * int64Pow(base, exp))
+	return scaled(sizeVal, base, exp)
+}
+
+// scaled is n × base^exp, or nil when that does not fit an int64. A product that
+// wrapped would be a size nobody wrote: 137438953472G reads as about 8 EB.
+func scaled(n int64, base, exp int) *int64 {
+	unit := int64(1)
+	for i := 0; i < exp; i++ {
+		if unit > math.MaxInt64/int64(base) {
+			return nil
+		}
+		unit *= int64(base)
+	}
+	if n > math.MaxInt64/unit || n < math.MinInt64/unit {
+		return nil
+	}
+	return ptr.To(n * unit)
+}
+
+// ParseHugePagesSize reads a minHugePagesSize as bytes. A bare number is
+// gigabytes, as the field documents; a unit is decimal (16G is 16 × 10⁹) unless
+// it says binary (16Gi is 16 × 2³⁰).
+//
+// It returns an error rather than ParseSize's nil, because every caller either
+// refuses the value or sends it: a nil that became "unset" on the way to the
+// control plane would have the node size itself and nothing say the stated
+// floor was dropped.
+func ParseHugePagesSize(raw string) (int64, error) {
+	size := ParseSize(raw, "si/iec", "G", false)
+	if size == nil || *size <= 0 {
+		return 0, fmt.Errorf("minHugePagesSize is %q, which is not a size. Write a number of "+
+			"gigabytes, optionally with a decimal or binary unit such as 16G or 16Gi", raw)
+	}
+	return *size, nil
 }
 
 func ternary(cond bool, a, b string) string {
@@ -148,14 +185,6 @@ func ternary(cond bool, a, b string) string {
 		return a
 	}
 	return b
-}
-
-func int64Pow(base, exp int) int64 {
-	result := int64(1)
-	for i := 0; i < exp; i++ {
-		result *= int64(base)
-	}
-	return result
 }
 
 func HumanBytes(size int64, mode string) string {

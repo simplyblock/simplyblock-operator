@@ -157,7 +157,7 @@ const HEADLINES = {
     status: [row("status.phase"), row("status.message"), row("status.version"), row("status.controllerReady", {fmt: F.bool}), row("status.nodesReady"), row("status.nodesTotal"), row("status.snapshotSupport"), row("status.origin"), row("status.observedGeneration")]
   },
   ClusterDeploymentConfig: {
-    spec: [row("spec.approved", {type: "bool", fmt: F.bool}), ro("spec.clusterRef"), ro("spec.environment"), row("spec.edgeCluster", {type: "bool", fmt: F.bool}),
+    spec: [row("spec.approved", {type: "bool", fmt: F.bool}), ro("spec.clusterRef"), ro("spec.environment"),
       row("spec.cluster.name"), row("spec.cluster.vcpuCount", {type: "number"}), row("spec.cluster.maxSubsystemCount", {type: "number"}), row("spec.cluster.minHugePagesSize"), row("spec.cluster.fabricType"), row("spec.cluster.clusterMode", {type: "select"}),
       row("spec.cluster.stripe.dataChunks", {type: "number"}), row("spec.cluster.stripe.parityChunks", {type: "number"}), row("spec.cluster.nodesPerSocket", {type: "number"}), row("spec.cluster.nodeProvisioningBudget", {type: "number"}),
       row("spec.cluster.enableFailureDomains", {type: "bool", fmt: F.bool}), row("spec.cluster.enableJournalDevice", {type: "bool", fmt: F.bool}), row("spec.cluster.enableDriveFormat", {type: "bool", fmt: F.bool}),

@@ -185,19 +185,15 @@ func (ns *Server) NodeUnstageVolume(
 	cleanupCtx, cleanupCancel := context.WithTimeout(context.WithoutCancel(ctx), teardownTimeout)
 	defer cleanupCancel()
 
-	// Unstages the way it staged: mount and alias off, then the namespace this
-	// node connected goes back. It has no volume stack, so the teardown plan
-	// below cannot be built for one.
+	// Unstages the way it staged: mount and alias off, then the backing
+	// namespace's stack goes back. That stack is the fabric alone, so the
+	// teardown plan below is not the one built for it.
 	if isPNFSVolume(volumeContext) {
-		spec, ok := backingVolumeOf(volumeID)
-		if !ok {
-			return nil, status.Errorf(codes.Internal, "volume %s has no readable handle", volumeID)
-		}
 		unstage := ns.unstagePNFSVolume
 		if ns.unstagePNFSFn != nil {
 			unstage = ns.unstagePNFSFn
 		}
-		if err := unstage(cleanupCtx, stagingTargetPath, spec); err != nil {
+		if err := unstage(cleanupCtx, volumeID, stagingTargetPath, volumeContext); err != nil {
 			klog.Errorf("failed to unstage pNFS volume %s: %v", volumeID, err)
 			return nil, status.Error(codes.Internal, err.Error())
 		}
@@ -643,6 +639,14 @@ func (ns *Server) publishedConnection(
 	if cpErr == nil {
 		return connection, hostNQN, nil
 	}
+	return ns.stashedConnection(volumeID, vc, cpErr)
+}
+
+// stashedConnection is the connection the stashed context names, for a volume
+// the control plane did not answer for with cpErr.
+func (ns *Server) stashedConnection(
+	volumeID string, vc map[string]string, cpErr error,
+) (lvol.Connection, string, error) {
 	// A subsystem a consistency-group move holds is the one case the stash
 	// must not stand in for: the stash names the subsystem the move is
 	// replacing, and a path to it taken now is one the move never suspends.
@@ -651,7 +655,7 @@ func (ns *Server) publishedConnection(
 		return lvol.Connection{}, "", fmt.Errorf("volume %s: %w", volumeID, cpErr)
 	}
 
-	connection = connectionFromContext(vc)
+	connection := connectionFromContext(vc)
 	if connection.NQN == "" {
 		return lvol.Connection{}, "", noEndpointError(volumeID, cpErr)
 	}

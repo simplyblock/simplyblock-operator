@@ -8,7 +8,7 @@ metadata:
 spec:
   cluster:
     enableNodeAffinity: true
-    minHugePagesSize: 256G
+    minHugePagesSize: 256Gi
     name: discovered-discover-size-09-cluster
     stripe:
       dataChunks: 1

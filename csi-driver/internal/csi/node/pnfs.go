@@ -5,14 +5,16 @@
 //
 // A client is an NVMe-oF initiator for the same namespace the MDS made the
 // filesystem on, which is why the data path bypasses the metadata server. So:
-// the ordinary connect, plus a device alias the kernel resolves the layout
-// through, plus an NFSv4.1 mount.
+// the namespace attached as a volume stack of its own, plus a device alias the
+// kernel resolves the layout through, plus an NFSv4.2 mount.
 
 package node
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -26,12 +28,21 @@ import (
 
 	"github.com/simplyblock/atlas/lvol"
 	export "github.com/simplyblock/atlas/nfsexport"
+	"github.com/simplyblock/atlas/nqn"
 	"github.com/simplyblock/atlas/nvme"
+	"github.com/simplyblock/atlas/nvmeof"
 	"github.com/simplyblock/atlas/storage"
+	"github.com/simplyblock/atlas/volstack"
 
+	"github.com/simplyblock/csi-driver/internal/controlplane"
 	csicommon "github.com/simplyblock/csi-driver/internal/csi/common"
-	"github.com/simplyblock/csi-driver/internal/nfsexport"
+	"github.com/simplyblock/csi-driver/internal/initiator"
 )
+
+// pnfsPublishHealTimeout bounds the heal a publish runs. A publish does not
+// fail on a heal, so a heal that waits for a namespace that does not appear
+// must not hold the publish, and the volume's lock, until kubelet gives up.
+var pnfsPublishHealTimeout = 15 * time.Second
 
 // aliasDir is where the kernel looks for the device the layout names.
 const aliasDir = "/dev/disk/by-id"
@@ -285,63 +296,219 @@ func backingVolumeOf(volumeHandle string) (export.Spec, bool) {
 	}, true
 }
 
-// stagePNFSVolume connects the backing namespace and mounts the export.
+// stagePNFSVolume brings the backing namespace up and mounts the export.
 //
-// The connect is this path's own: the block branch of NodeStageVolume is the
-// one a pNFS volume does not take, so nothing else runs it.
+// The namespace is a volume stack of its own, the fabric and nothing above it:
+// the client reads and writes the device directly and never mounts it. Being a
+// stack is what lets a publish and the layout primer heal it after it lost
+// every path (healPNFSBacking), and what lets an unstage release it from the
+// record when the control plane cannot be asked.
 func (ns *Server) stagePNFSVolume(
 	ctx context.Context,
 	req *csi.NodeStageVolumeRequest,
 	stagingTargetPath string,
 ) error {
-	volumeContext := req.GetVolumeContext()
-	service := volumeContext[csicommon.CtxExportService]
-	exportPath := volumeContext[csicommon.CtxExportPath]
+	volumeID := req.GetVolumeId()
+	vc := maps.Clone(req.GetVolumeContext())
+	if vc == nil {
+		vc = map[string]string{}
+	}
+	service := vc[csicommon.CtxExportService]
+	exportPath := vc[csicommon.CtxExportPath]
 	if service == "" || exportPath == "" {
 		return fmt.Errorf(
 			"pnfs: volume %s has no export address yet (service=%q path=%q)",
-			req.GetVolumeId(), service, exportPath)
+			volumeID, service, exportPath)
+	}
+	if _, ok := backingVolumeOf(volumeID); !ok {
+		return fmt.Errorf("pnfs: %q is not a pNFS volume handle", volumeID)
 	}
 
-	spec, ok := backingVolumeOf(req.GetVolumeId())
-	if !ok {
-		return fmt.Errorf("pnfs: %q is not a pNFS volume handle", req.GetVolumeId())
-	}
-	if err := ns.attachBacking(ctx, spec); err != nil {
+	// The host identity and where the namespace is served, as a block stage
+	// resolves them. Stashed with the rest, so a heal and an unstage name the
+	// same namespace this attached.
+	ns.refreshVolumeContext(ctx, volumeID, vc)
+	plan, err := ns.pnfsBackingPlan(ctx, volumeID, vc)
+	if err != nil {
 		return err
+	}
+	artifact, err := ns.bringUp(ctx, volumeID, plan, vc)
+	if err != nil {
+		return fmt.Errorf("pnfs: attaching the namespace of %s: %w", volumeID, err)
+	}
+	if device, ok := artifact.Device(); ok {
+		vc["devicePath"] = device.Path
+		// Watched like a block volume's, so a loss of every path reaches the
+		// guardian rather than going unnoticed.
+		watchDevice(device.Path, deviceLvolID(vc))
 	}
 
 	// Read from the attached device, the only place it can come from: the
 	// target assigns it.
-	nguid, devicePath, err := namespaceIdentity(ctx, req.GetVolumeId())
+	nguid, devicePath, err := namespaceIdentity(ctx, volumeID, deviceLvolID(vc))
 	if err != nil {
 		return err
 	}
 
 	if err := stagePNFS(ctx, ns.mounter, stagingTargetPath,
-		service, exportPath, nguid, devicePath, mountOptionsFor(volumeContext)); err != nil {
+		service, exportPath, nguid, devicePath, mountOptionsFor(vc)); err != nil {
 		return err
 	}
 
-	// Stashed like every other volume's, so unstage and publish can tell what
-	// they are holding without reading it out of the handle.
-	return stashVolumeContext(volumeContext, req.GetStagingTargetPath())
+	// Stashed like every other volume's, so unstage, publish, and a heal can
+	// tell what they are holding without reading it out of the handle.
+	return stashVolumeContext(vc, req.GetStagingTargetPath())
 }
 
-// attachBacking connects the namespace, through the same path the metadata
-// server uses, so the two cannot disagree about how or under which identity.
-func (ns *Server) attachBacking(ctx context.Context, spec export.Spec) error {
-	return nfsexport.Attach(ctx, spec, ns.hostNQN())
+// pnfsBackingPlan is the stack a stage brings up and a heal repairs: the
+// fabric alone, attached where the control plane says the namespace is served
+// now, or where the stashed context says when it cannot be asked.
+func (ns *Server) pnfsBackingPlan(
+	ctx context.Context, volumeID string, vc map[string]string,
+) (volstack.Plan, error) {
+	connection, hostNQN, err := ns.pnfsConnection(ctx, volumeID, vc)
+	if err != nil {
+		return nil, err
+	}
+	return ns.stack.node(hostNQN, nil).RawBlock(connection), nil
 }
 
-// detachBacking gives it up again, after the export has been unmounted.
-func (ns *Server) detachBacking(ctx context.Context, spec export.Spec) error {
-	return nfsexport.Detach(ctx, spec, ns.hostNQN())
+// errPNFSVolumeDeleted is a pNFS volume the control plane no longer knows,
+// or whose cluster the driver no longer knows. Its namespace is not attached
+// again, and its release cannot wait on the subsystem's controllers.
+var errPNFSVolumeDeleted = errors.New("the control plane no longer knows the volume")
+
+// pnfsConnection is publishedConnection, except that a volume the control
+// plane deleted is reported as errPNFSVolumeDeleted rather than attached from
+// the stash: the subsystem the stash names was removed with it.
+func (ns *Server) pnfsConnection(
+	ctx context.Context, volumeID string, vc map[string]string,
+) (lvol.Connection, string, error) {
+	var (
+		connection lvol.Connection
+		hostNQN    string
+		cpErr      error
+	)
+	if ns.pnfsConnectionFn != nil {
+		connection, hostNQN, cpErr = ns.pnfsConnectionFn(ctx, volumeID, vc)
+	} else {
+		handle, err := csicommon.ParseVolumeHandle(volumeID)
+		if err != nil {
+			handle = nil
+		}
+		connection, hostNQN, cpErr = ns.controlPlaneConnection(ctx, vc, handle)
+	}
+	switch {
+	case cpErr == nil:
+		return connection, hostNQN, nil
+	case errors.Is(cpErr, controlplane.ErrVolumeNotFound), errors.Is(cpErr, controlplane.ErrClusterNotFound):
+		return lvol.Connection{}, "", fmt.Errorf("pnfs: volume %s: %w: %w", volumeID, errPNFSVolumeDeleted, cpErr)
+	}
+	return ns.stashedConnection(volumeID, vc, cpErr)
 }
 
-// hostNQN is the one derivation, shared with the metadata-server side.
-func (ns *Server) hostNQN() nfsexport.HostNQNFunc {
-	return nfsexport.HostNQN(ns.Driver.GetNodeID(), ns.kubeClient)
+// pnfsTeardownConnection is the namespace an unstage releases. It is built from
+// the stashed context and the record, never the control plane: a volume being
+// unstaged may already be deleted there.
+//
+// A volume staged by a release before the backing namespace was a stack has
+// neither, and is named by its handle: the namespace's UUID, in the subsystem
+// named after the volume, which is where that release attached it. The
+// subsystem is filled in for any connection that lacks one, because a
+// namespace named by its UUID alone cannot be released once the UUID is gone.
+func (ns *Server) pnfsTeardownConnection(volumeID string, vc map[string]string) (lvol.Connection, error) {
+	record, err := ns.stack.store.Load(volumeID)
+	if err != nil && !errors.Is(err, volstack.ErrNoRecord) {
+		return lvol.Connection{}, err
+	}
+	spec, ok := backingVolumeOf(volumeID)
+	connection, err := teardownConnection(record, vc)
+	if err != nil {
+		if !ok {
+			return lvol.Connection{}, err
+		}
+		connection = lvol.Connection{UUID: spec.VolumeUUID}
+	}
+	if connection.NQN == "" && ok {
+		connection.NQN = nqn.Make(spec.ClusterID, spec.VolumeUUID)
+	}
+	return connection, nil
+}
+
+// releaseDeletedBacking releases the subsystem of a volume the control plane
+// deleted, unless it still serves another volume. See
+// nvmeof.ReleaseDeletedVolume.
+func releaseDeletedBacking(ctx context.Context, subsystemNQN, volumeUUID string) error {
+	subs := nvme.NewSysfsSubsystemResolver(nvme.SysfsConfig{})
+	out, err := nvmeof.ReleaseDeletedVolume(ctx, nvmeof.NewCLIConnector(subs), subs, subsystemNQN, volumeUUID)
+	if err != nil {
+		return err
+	}
+	switch {
+	case out.Disconnected:
+		klog.Infof("pnfs: volume %s is deleted; disconnected its subsystem %s", volumeUUID, subsystemNQN)
+	case out.SharedSubsystem:
+		klog.Infof("pnfs: volume %s is deleted; its subsystem %s still serves other volumes, kept",
+			volumeUUID, subsystemNQN)
+	}
+	return nil
+}
+
+// healPNFSBacking repairs the backing namespace of the pNFS volume staged under
+// stagingParentPath, and points the device alias at what the repaired stack
+// exposes.
+//
+// The mount does not depend on the device: the client looks it up by the alias
+// when a layout names it. So a namespace that lost every path, which the kernel
+// removes, is reattached in place, and nothing above it needs restaging. Until
+// it is, every layout the client is given goes unused and its data goes through
+// the metadata server.
+func (ns *Server) healPNFSBacking(ctx context.Context, volumeID, stagingParentPath string) error {
+	vc, err := lookupVolumeContext(stagingParentPath)
+	if err != nil {
+		return fmt.Errorf("pnfs: lookup volume context of %s: %w", volumeID, err)
+	}
+	if !isPNFSVolume(vc) {
+		return fmt.Errorf("pnfs: %s is not a staged pNFS volume", volumeID)
+	}
+	// Refreshed first: after a failover or a move the stash names where the
+	// volume was, and the control plane's answer is where it is now.
+	ns.refreshVolumeContext(ctx, volumeID, vc)
+	plan, err := ns.pnfsBackingPlan(ctx, volumeID, vc)
+	if err != nil {
+		return err
+	}
+	if err := stashVolumeContext(vc, stagingParentPath); err != nil {
+		return fmt.Errorf("pnfs: stash the refreshed volume context of %s: %w", volumeID, err)
+	}
+	if err := ns.healStack(ctx, volumeID, plan, stagingParentPath); err != nil {
+		return err
+	}
+	nguid, devicePath, err := namespaceIdentity(ctx, volumeID, deviceLvolID(vc))
+	if err != nil {
+		return err
+	}
+	if _, err := deviceAlias(nguid, devicePath); err != nil {
+		return fmt.Errorf("pnfs: refreshing the device alias of %s: %w", volumeID, err)
+	}
+	return nil
+}
+
+// healPNFSBackingWithin is a publish's heal, bounded by pnfsPublishHealTimeout.
+func (ns *Server) healPNFSBackingWithin(ctx context.Context, volumeID, stagingParentPath string) error {
+	hctx, cancel := context.WithTimeout(ctx, pnfsPublishHealTimeout)
+	defer cancel()
+	return ns.healPNFSBacking(hctx, volumeID, stagingParentPath)
+}
+
+// HealPNFSStagingMount heals the backing namespace of the pNFS staging mount at
+// stagingPath. It is the layout primer's heal, run when the mount's namespace
+// is gone (KeepLayoutsPrimed).
+func (ns *Server) HealPNFSStagingMount(ctx context.Context, stagingPath string) error {
+	volumeID := filepath.Base(stagingPath)
+	unlock := ns.volumeLocks.Lock(volumeID)
+	defer unlock()
+	return ns.healPNFSBacking(ctx, volumeID, filepath.Dir(stagingPath))
 }
 
 // namespaceIdentity finds the attached namespace and reports its NGUID and
@@ -354,35 +521,52 @@ func (ns *Server) hostNQN() nfsexport.HostNQNFunc {
 // need to stand in for a live NVMe-oF attach.
 var namespaceIdentity = func(
 	ctx context.Context,
-	volumeHandle string,
+	volumeHandle, lvolID string,
 ) (nguid, devicePath string, err error) {
 	handle, ok := lvol.ParseHandle(lvol.VolumeHandle(volumeHandle))
 	if !ok {
 		return "", "", fmt.Errorf("pnfs: %q is not a volume handle", volumeHandle)
 	}
-	device, err := storage.Local(nvme.SysfsConfig{}).DeviceByUUID(ctx, handle.VolumeID)
+	if lvolID == "" {
+		lvolID = handle.VolumeID
+	}
+	device, err := storage.Local(nvme.SysfsConfig{}).DeviceByUUID(ctx, lvolID)
 	if err != nil {
-		return "", "", fmt.Errorf("pnfs: finding the namespace for %s: %w", handle.VolumeID, err)
+		return "", "", fmt.Errorf("pnfs: finding the namespace for %s: %w", lvolID, err)
 	}
 	return device.Namespace.NGUID, device.Namespace.DevicePath, nil
 }
 
-// unstagePNFSVolume unmounts the export, drops the alias, and detaches.
+// unstagePNFSVolume unmounts the export, drops the alias, and releases the
+// backing namespace's stack.
 //
 // Staging's order reversed, and it matters: detaching under a live mount
 // leaves a filesystem over a device that is gone. The NGUID is read first
 // because after detaching there is nothing left to ask.
 func (ns *Server) unstagePNFSVolume(
-	ctx context.Context, stagingTargetPath string, spec export.Spec,
+	ctx context.Context, volumeID, stagingTargetPath string, vc map[string]string,
 ) error {
+	connection, err := ns.pnfsTeardownConnection(volumeID, vc)
+	if err != nil {
+		return err
+	}
 	var nguid string
-	if device, err := storage.Local(nvme.SysfsConfig{}).DeviceByUUID(ctx, spec.VolumeUUID); err == nil {
-		nguid = device.Namespace.NGUID
+	if id, _, err := namespaceIdentity(ctx, volumeID, deviceLvolID(vc)); err == nil {
+		nguid = id
 	}
 	if err := unstagePNFS(ns.mounter, stagingTargetPath, nguid); err != nil {
 		return err
 	}
-	return ns.detachBacking(ctx, spec)
+	if err := ns.stack.runner.Down(ctx, volumeID, ns.stack.node("", nil).RawBlock(connection)); err != nil {
+		if err := ns.releaseIfDeleted(ctx, volumeID, vc, connection, err); err != nil {
+			return fmt.Errorf("pnfs: releasing the namespace of %s: %w", volumeID, err)
+		}
+	}
+	if devicePath := vc["devicePath"]; devicePath != "" {
+		// Released here, not lost: forgotten rather than reported as gone.
+		initiator.ForgetDevice(devicePath)
+	}
+	return nil
 }
 
 // isPNFSVolume reads the stash a pNFS stage leaves. The handle does not say:
@@ -392,8 +576,46 @@ func isPNFSVolume(volumeContext map[string]string) bool {
 	return volumeContext[csicommon.CtxAccessProtocol] == csicommon.AccessProtocolNFS
 }
 
+// releaseIfDeleted releases the namespace of a volume whose ordinary release
+// failed, when the control plane deleted it. The external provisioner deletes
+// a pNFS volume once its claim is gone, which can be before kubelet unstages
+// it. The target removed the subsystem, so this host's controllers only
+// reconnect, and the ordinary release cannot tell whether it is shared. A
+// failure of a volume the control plane still knows is returned unchanged.
+func (ns *Server) releaseIfDeleted(
+	ctx context.Context, volumeID string, vc map[string]string, connection lvol.Connection, downErr error,
+) error {
+	if _, _, cpErr := ns.pnfsConnection(ctx, volumeID, vc); !errors.Is(cpErr, errPNFSVolumeDeleted) {
+		return downErr
+	}
+	release := releaseDeletedBacking
+	if ns.releaseDeletedFn != nil {
+		release = ns.releaseDeletedFn
+	}
+	return release(ctx, connection.NQN, connection.UUID)
+}
+
+// registerPNFSPublish tracks a published pNFS volume in the guardian under the
+// lvol the path-loss watch reports its namespace as: the clone's after a
+// failover, and the volume's own otherwise. The handle stands in for what the
+// stash does not say.
+func (ns *Server) registerPNFSPublish(volumeID string, vc map[string]string, targetPath string) {
+	spec, _ := backingVolumeOf(volumeID)
+	clusterID, lvolID := vc[csicommon.ParamClusterID], deviceLvolID(vc)
+	if clusterID == "" {
+		clusterID = spec.ClusterID
+	}
+	if lvolID == "" {
+		lvolID = spec.VolumeUUID
+	}
+	if lvolID == "" {
+		return
+	}
+	ns.guardian.RegisterPublish(clusterID, lvolID, targetPath)
+}
+
 // restagePNFSVolume repairs a dead pNFS staging mount. It takes the volume
-// context from the request, because a pNFS stage writes no stash.
+// context from the request: a stage resolves the rest again.
 func (ns *Server) restagePNFSVolume(
 	ctx context.Context,
 	req *csi.NodePublishVolumeRequest,
@@ -412,13 +634,14 @@ func (ns *Server) restagePNFSVolume(
 		return fmt.Errorf("pnfs: clearing the dead mount at %s: %w", stagingTargetPath, err)
 	}
 	return ns.stagePNFSVolume(ctx, &csi.NodeStageVolumeRequest{
-		VolumeId:      req.GetVolumeId(),
-		VolumeContext: req.GetVolumeContext(),
+		VolumeId:          req.GetVolumeId(),
+		StagingTargetPath: req.GetStagingTargetPath(),
+		VolumeContext:     req.GetVolumeContext(),
 	}, stagingTargetPath)
 }
 
-// publishPNFSVolume binds the staged export into the pod. No volume stack, and
-// no filesystem type: a bind takes none, and the capability carries the pnfs
+// publishPNFSVolume heals the backing namespace and binds the staged export
+// into the pod. No filesystem type: a bind takes none, and the capability carries the pnfs
 // fsType, which would send mount(8) looking for a helper named after it.
 func (ns *Server) publishPNFSVolume(
 	ctx context.Context, req *csi.NodePublishVolumeRequest, stagingPath string,
@@ -431,6 +654,12 @@ func (ns *Server) publishPNFSVolume(
 		if err := ns.restagePNFSVolume(ctx, req, stagingPath); err != nil {
 			return err
 		}
+	} else if err := ns.healPNFSBackingWithin(ctx, req.GetVolumeId(), req.GetStagingTargetPath()); err != nil {
+		// Not fatal: the export serves through the metadata server without the
+		// device, and the layout primer keeps healing it in the background. A
+		// refused publish would keep the pod from running at all.
+		klog.Warningf("pnfs: could not heal the namespace of %s before publishing it: %v",
+			req.GetVolumeId(), err)
 	}
 
 	target := req.GetTargetPath()

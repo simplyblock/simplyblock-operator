@@ -329,6 +329,63 @@ spec:
                             - Never
                             - IfNotPresent
                           type: string
+                        localStorage:
+                          properties:
+                            encryption:
+                              properties:
+                                keyStore:
+                                  enum:
+                                    - Secret
+                                    - KMIP
+                                  type: string
+                                kmip:
+                                  properties:
+                                    credentialsSecretRef:
+                                      properties:
+                                        name:
+                                          default: ""
+                                          type: string
+                                      type: object
+                                      x-kubernetes-map-type: atomic
+                                      x-kubernetes-validations:
+                                        - message: credentialsSecretRef needs the name of a Secret
+                                          rule: size(self.name) > 0
+                                    endpoint:
+                                      pattern: ^([a-zA-Z0-9.-]+|\[[0-9a-fA-F:.]+\]):([1-9][0-9]{0,3}|[1-5][0-9]{4}|6[0-4][0-9]{3}|65[0-4][0-9]{2}|655[0-2][0-9]|6553[0-5])$
+                                      type: string
+                                    keyExchange:
+                                      default: PostQuantumPreferred
+                                      enum:
+                                        - PostQuantumPreferred
+                                        - PostQuantumRequired
+                                      type: string
+                                    keyName:
+                                      default: simplyblock-controlplane-storage
+                                      maxLength: 255
+                                      minLength: 1
+                                      type: string
+                                  required:
+                                    - credentialsSecretRef
+                                    - endpoint
+                                  type: object
+                                recoveryKey:
+                                  maxLength: 1624
+                                  minLength: 1624
+                                  pattern: ^[A-Za-z0-9+/]+==$
+                                  type: string
+                              required:
+                                - keyStore
+                              type: object
+                              x-kubernetes-validations:
+                                - message: keyStore KMIP needs the kmip block
+                                  rule: self.keyStore != 'KMIP' || has(self.kmip)
+                            reservePercent:
+                              default: 15
+                              format: int32
+                              maximum: 90
+                              minimum: 0
+                              type: integer
+                          type: object
                         nodeSelector:
                           additionalProperties:
                             type: string
@@ -350,6 +407,30 @@ spec:
                               rule: '!has(self.secretRef) || (has(self.secretRef.name) && size(self.secretRef.name) > 0)'
                             - message: 'enableMonitoring requires secretRef: the control plane cannot provision the monitoring stack without its admin password'
                               rule: '!has(self.enableMonitoring) || !self.enableMonitoring || has(self.secretRef)'
+                        peerAPI:
+                          properties:
+                            advertisedAddress:
+                              maxLength: 261
+                              pattern: ^[A-Za-z0-9.-]+(:[0-9]{1,5})?$
+                              type: string
+                            expose:
+                              default: LoadBalancer
+                              enum:
+                                - LoadBalancer
+                                - NodePort
+                              type: string
+                            port:
+                              format: int32
+                              maximum: 65535
+                              minimum: 1
+                              type: integer
+                              x-kubernetes-validations:
+                                - message: peerAPI.port cannot be 5000, the port of the storage nodes' own API
+                                  rule: self != 5000
+                          type: object
+                          x-kubernetes-validations:
+                            - message: 'peerAPI.advertisedAddress is required with expose NodePort: a node port has no address of its own to report'
+                              rule: '!has(self.expose) || self.expose != ''NodePort'' || has(self.advertisedAddress)'
                         prerequisites:
                           default: {}
                           properties:
@@ -561,11 +642,29 @@ spec:
                 lastChecked:
                   format: date-time
                   type: string
+                localStorage:
+                  properties:
+                    unboundedNodes:
+                      items:
+                        type: string
+                      type: array
+                      x-kubernetes-list-type: set
+                  type: object
                 message:
                   type: string
                 observedGeneration:
                   format: int64
                   type: integer
+                peerAPI:
+                  properties:
+                    endpoint:
+                      type: string
+                    message:
+                      type: string
+                    trustedPeerCAs:
+                      format: int32
+                      type: integer
+                  type: object
                 phase:
                   enum:
                     - Installing
@@ -598,7 +697,7 @@ spec:
                   type: object
                   x-kubernetes-validations:
                     - message: unknown step
-                      rule: '!has(self.state) || self.state in [''ApplyingFoundationDB'',''AwaitingFoundationDB'',''BuildingIndices'',''ApplyingAPI'',''AwaitingAPI'',''Installed'']'
+                      rule: '!has(self.state) || self.state in [''ApplyingStorage'',''AwaitingStorage'',''ApplyingFoundationDB'',''AwaitingFoundationDB'',''BuildingIndices'',''ApplyingAPI'',''AwaitingAPI'',''Installed'']'
                 storageClassName:
                   type: string
                 version:

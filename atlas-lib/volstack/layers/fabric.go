@@ -84,12 +84,19 @@ func (f *Fabric) coordinates() nvme.DeviceSelector {
 // so that whichever answers, the same rule picks between several matches: a
 // stale controller leaves two namespaces carrying one volume and only one of
 // them can take I/O.
+//
+// Coordinates without a subsystem are not asked. A selector that sets nothing
+// matches every NVMe device on the host, and a volume named by its UUID alone
+// whose namespace is gone would then find, and release, another volume's.
 func (f *Fabric) selectors() []nvme.DeviceSelector {
-	primary := f.selector()
-	if coordinates := f.coordinates(); primary != coordinates {
-		return []nvme.DeviceSelector{primary, coordinates}
+	var out []nvme.DeviceSelector
+	if uuid := f.cfg.Connection.UUID; uuid != "" {
+		out = append(out, nvme.DeviceSelector{UUID: uuid})
 	}
-	return []nvme.DeviceSelector{primary}
+	if f.cfg.Connection.NQN != "" {
+		out = append(out, f.coordinates())
+	}
+	return out
 }
 
 // Observe maps what the kernel has onto the stack's states.

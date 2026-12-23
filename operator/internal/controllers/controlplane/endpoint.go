@@ -55,12 +55,17 @@ var caBundleKeys = []string{"ca.crt", "tls.crt"}
 // status.endpoint, which this is published as, so the scheme reaches all of them
 // at once.
 func localEndpoint(cp *simplyblockv1alpha2.ControlPlane) string {
-	scheme := "http"
-	if cp.Spec.Source.Local.ServesTLS() {
-		scheme = "https"
-	}
 	return fmt.Sprintf("%s://%s:%d",
-		scheme, utils.ServiceDNSName(ComponentWebAPI, cp.Namespace), webAPIPort)
+		servingScheme(cp), utils.ServiceDNSName(ComponentWebAPI, cp.Namespace), webAPIPort)
+}
+
+// servingScheme is the URL scheme the installed management API answers on,
+// inside the cluster and on the peer API alike.
+func servingScheme(cp *simplyblockv1alpha2.ControlPlane) string {
+	if cp.Spec.Source.Local.ServesTLS() {
+		return "https"
+	}
+	return "http"
 }
 
 // localAccess is where an installed control plane answers and what to reach it
