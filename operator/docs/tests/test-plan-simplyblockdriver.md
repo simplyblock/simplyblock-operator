@@ -323,6 +323,7 @@ defaulting rules are admission and cannot be exercised any other way.
 | I-23     | A malformed `spec.sidecarImages` entry: rejected                             | Negative     | —                                                           |
 | I-24     | `spec.image` of the empty string: rejected, since Required admits it         | Negative     | —                                                           |
 | I-25     | The chart's object admitted while the operator is not yet serving            | Regression   | `TestBootstrapDriverIsAdmittedWhileTheOperatorIsNotServing` |
+| I-26     | An unchanged set applied a second time reports no change                     | Regression   | `TestApplyReportsNoChangeWhenNothingChanged`                |
 
 `I-12` asserted that two drivers in one namespace were accepted, which design
 §3.4 now rejects. The row keeps its ID struck through, and `I-18` is what replaced
