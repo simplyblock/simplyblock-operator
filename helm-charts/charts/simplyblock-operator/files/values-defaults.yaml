@@ -847,6 +847,16 @@ controlplane:
     # -- Password of the observability stack (Grafana admin, Graylog MongoDB user). Must be overridden
     # in production.
     secret: "sWbpOgba1bKnCfcPkVQi"
+    # The dashboards are ConfigMaps with the label grafana_dashboard, which the
+    # Grafana of kube-prometheus-stack loads by itself. That Grafana needs a
+    # datasource for the control plane's Prometheus,
+    # http://simplyblock-prometheus.<namespace>:9090, which is then picked in
+    # each dashboard.
+    dashboards:
+      # -- Installs the Grafana dashboards without the rest of the stack, for a Grafana the cluster
+      # already runs. With `controlplane.observability.enabled`, they are installed whatever this
+      # says. The FoundationDB dashboard comes only with the stack, which runs its exporter.
+      enabled: false
     mongodb:
       # Whether the chart applies the MongoDBCommunity CRD it carries. Graylog
       # stores its configuration in a MongoDBCommunity, so the kind has to be

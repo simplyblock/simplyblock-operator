@@ -146,6 +146,13 @@
           "type": "object",
           "additionalProperties": true,
           "properties": {
+            "dashboards": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "enabled": { "type": "boolean" }
+              }
+            },
             "grafana": {
               "type": "object",
               "additionalProperties": true,

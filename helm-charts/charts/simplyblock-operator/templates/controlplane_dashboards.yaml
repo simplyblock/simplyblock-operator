@@ -1,7 +1,10 @@
 # SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
 # SPDX-License-Identifier: Apache-2.0
 
-{{- if .Values.controlplane.observability.enabled }}
+{{- /* With the stack, its Grafana mounts them. Without it, dashboards.enabled
+installs them for a Grafana the cluster already runs. */}}
+{{- $observability := .Values.controlplane.observability }}
+{{- if or $observability.enabled ($observability.dashboards).enabled }}
 apiVersion: v1
 kind: ConfigMap
 metadata:
@@ -51,7 +54,7 @@ data:
             {
                 "datasource": {
                     "type": "prometheus",
-                    "uid": "PBFA97CFB590B2093"
+                    "uid": "${datasource}"
                 },
                 "fieldConfig": {
                     "defaults": {
@@ -129,7 +132,7 @@ data:
                     {
                         "datasource": {
                             "type": "prometheus",
-                            "uid": "PBFA97CFB590B2093"
+                            "uid": "${datasource}"
                         },
                         "editorMode": "builder",
                         "expr": "simplyblock_cluster_size_total_bytes{cluster=\"$Cluster\"}",
@@ -144,7 +147,7 @@ data:
             {
                 "datasource": {
                     "type": "prometheus",
-                    "uid": "PBFA97CFB590B2093"
+                    "uid": "${datasource}"
                 },
                 "fieldConfig": {
                     "defaults": {
@@ -222,7 +225,7 @@ data:
                     {
                         "datasource": {
                             "type": "prometheus",
-                            "uid": "PBFA97CFB590B2093"
+                            "uid": "${datasource}"
                         },
                         "editorMode": "builder",
                         "expr": "simplyblock_cluster_size_free_bytes{cluster=\"$Cluster\"}",
@@ -237,7 +240,7 @@ data:
             {
                 "datasource": {
                     "type": "prometheus",
-                    "uid": "PBFA97CFB590B2093"
+                    "uid": "${datasource}"
                 },
                 "fieldConfig": {
                     "defaults": {
@@ -315,7 +318,7 @@ data:
                     {
                         "datasource": {
                             "type": "prometheus",
-                            "uid": "PBFA97CFB590B2093"
+                            "uid": "${datasource}"
                         },
                         "editorMode": "builder",
                         "expr": "simplyblock_cluster_size_used_bytes{cluster=\"$Cluster\"}",
@@ -330,7 +333,7 @@ data:
             {
                 "datasource": {
                     "type": "prometheus",
-                    "uid": "PBFA97CFB590B2093"
+                    "uid": "${datasource}"
                 },
                 "fieldConfig": {
                     "defaults": {
@@ -408,7 +411,7 @@ data:
                     {
                         "datasource": {
                             "type": "prometheus",
-                            "uid": "PBFA97CFB590B2093"
+                            "uid": "${datasource}"
                         },
                         "editorMode": "builder",
                         "expr": "simplyblock_cluster_size_provisioned_bytes{cluster=\"$Cluster\"}",
@@ -423,7 +426,7 @@ data:
             {
                 "datasource": {
                     "type": "prometheus",
-                    "uid": "PBFA97CFB590B2093"
+                    "uid": "${datasource}"
                 },
                 "fieldConfig": {
                     "defaults": {
@@ -501,7 +504,7 @@ data:
                     {
                         "datasource": {
                             "type": "prometheus",
-                            "uid": "PBFA97CFB590B2093"
+                            "uid": "${datasource}"
                         },
                         "editorMode": "builder",
                         "expr": "100 * simplyblock_cluster_size_provisioned_bytes{cluster=\"$Cluster\"} / simplyblock_cluster_size_total_bytes{cluster=\"$Cluster\"}",
@@ -516,7 +519,7 @@ data:
             {
                 "datasource": {
                     "type": "prometheus",
-                    "uid": "PBFA97CFB590B2093"
+                    "uid": "${datasource}"
                 },
                 "fieldConfig": {
                     "defaults": {
@@ -594,7 +597,7 @@ data:
                     {
                         "datasource": {
                             "type": "prometheus",
-                            "uid": "PBFA97CFB590B2093"
+                            "uid": "${datasource}"
                         },
                         "editorMode": "builder",
                         "expr": "100 * simplyblock_cluster_size_used_bytes{cluster=\"$Cluster\"} / simplyblock_cluster_size_total_bytes{cluster=\"$Cluster\"}",
@@ -622,7 +625,7 @@ data:
             {
                 "datasource": {
                     "type": "prometheus",
-                    "uid": "PBFA97CFB590B2093"
+                    "uid": "${datasource}"
                 },
                 "fieldConfig": {
                     "defaults": {
@@ -699,7 +702,7 @@ data:
                     {
                         "datasource": {
                             "type": "prometheus",
-                            "uid": "PBFA97CFB590B2093"
+                            "uid": "${datasource}"
                         },
                         "editorMode": "builder",
                         "expr": "simplyblock_cluster_write_bytes_total{cluster=\"$Cluster\"}",
@@ -714,7 +717,7 @@ data:
             {
                 "datasource": {
                     "type": "prometheus",
-                    "uid": "PBFA97CFB590B2093"
+                    "uid": "${datasource}"
                 },
                 "fieldConfig": {
                     "defaults": {
@@ -791,7 +794,7 @@ data:
                     {
                         "datasource": {
                             "type": "prometheus",
-                            "uid": "PBFA97CFB590B2093"
+                            "uid": "${datasource}"
                         },
                         "editorMode": "builder",
                         "expr": "rate(simplyblock_cluster_write_bytes_total{cluster=\"$Cluster\"}[$__rate_interval])",
@@ -806,7 +809,7 @@ data:
             {
                 "datasource": {
                     "type": "prometheus",
-                    "uid": "PBFA97CFB590B2093"
+                    "uid": "${datasource}"
                 },
                 "fieldConfig": {
                     "defaults": {
@@ -883,7 +886,7 @@ data:
                     {
                         "datasource": {
                             "type": "prometheus",
-                            "uid": "PBFA97CFB590B2093"
+                            "uid": "${datasource}"
                         },
                         "editorMode": "builder",
                         "expr": "rate(simplyblock_cluster_write_latency_ticks_total{cluster=\"$Cluster\"}[$__rate_interval]) / 1000",
@@ -898,7 +901,7 @@ data:
             {
                 "datasource": {
                     "type": "prometheus",
-                    "uid": "PBFA97CFB590B2093"
+                    "uid": "${datasource}"
                 },
                 "fieldConfig": {
                     "defaults": {
@@ -974,7 +977,7 @@ data:
                     {
                         "datasource": {
                             "type": "prometheus",
-                            "uid": "PBFA97CFB590B2093"
+                            "uid": "${datasource}"
                         },
                         "editorMode": "builder",
                         "expr": "simplyblock_cluster_write_operations_total{cluster=\"$Cluster\"}",
@@ -989,7 +992,7 @@ data:
             {
                 "datasource": {
                     "type": "prometheus",
-                    "uid": "PBFA97CFB590B2093"
+                    "uid": "${datasource}"
                 },
                 "fieldConfig": {
                     "defaults": {
@@ -1065,7 +1068,7 @@ data:
                     {
                         "datasource": {
                             "type": "prometheus",
-                            "uid": "PBFA97CFB590B2093"
+                            "uid": "${datasource}"
                         },
                         "editorMode": "builder",
                         "expr": "rate(simplyblock_cluster_write_operations_total{cluster=\"$Cluster\"}[$__rate_interval])",
@@ -1080,7 +1083,7 @@ data:
             {
                 "datasource": {
                     "type": "prometheus",
-                    "uid": "PBFA97CFB590B2093"
+                    "uid": "${datasource}"
                 },
                 "fieldConfig": {
                     "defaults": {
@@ -1156,7 +1159,7 @@ data:
                     {
                         "datasource": {
                             "type": "prometheus",
-                            "uid": "PBFA97CFB590B2093"
+                            "uid": "${datasource}"
                         },
                         "editorMode": "builder",
                         "expr": "simplyblock_cluster_write_latency_ticks_total{cluster=\"$Cluster\"}",
@@ -1184,7 +1187,7 @@ data:
             {
                 "datasource": {
                     "type": "prometheus",
-                    "uid": "PBFA97CFB590B2093"
+                    "uid": "${datasource}"
                 },
                 "fieldConfig": {
                     "defaults": {
@@ -1261,7 +1264,7 @@ data:
                     {
                         "datasource": {
                             "type": "prometheus",
-                            "uid": "PBFA97CFB590B2093"
+                            "uid": "${datasource}"
                         },
                         "editorMode": "builder",
                         "expr": "simplyblock_cluster_read_bytes_total{cluster=\"$Cluster\"}",
@@ -1276,7 +1279,7 @@ data:
             {
                 "datasource": {
                     "type": "prometheus",
-                    "uid": "PBFA97CFB590B2093"
+                    "uid": "${datasource}"
                 },
                 "fieldConfig": {
                     "defaults": {
@@ -1353,7 +1356,7 @@ data:
                     {
                         "datasource": {
                             "type": "prometheus",
-                            "uid": "PBFA97CFB590B2093"
+                            "uid": "${datasource}"
                         },
                         "editorMode": "builder",
                         "expr": "rate(simplyblock_cluster_read_bytes_total{cluster=\"$Cluster\"}[$__rate_interval])",
@@ -1368,7 +1371,7 @@ data:
             {
                 "datasource": {
                     "type": "prometheus",
-                    "uid": "PBFA97CFB590B2093"
+                    "uid": "${datasource}"
                 },
                 "fieldConfig": {
                     "defaults": {
@@ -1445,7 +1448,7 @@ data:
                     {
                         "datasource": {
                             "type": "prometheus",
-                            "uid": "PBFA97CFB590B2093"
+                            "uid": "${datasource}"
                         },
                         "editorMode": "builder",
                         "expr": "rate(simplyblock_cluster_read_latency_ticks_total{cluster=\"$Cluster\"}[$__rate_interval])",
@@ -1460,7 +1463,7 @@ data:
             {
                 "datasource": {
                     "type": "prometheus",
-                    "uid": "PBFA97CFB590B2093"
+                    "uid": "${datasource}"
                 },
                 "fieldConfig": {
                     "defaults": {
@@ -1536,7 +1539,7 @@ data:
                     {
                         "datasource": {
                             "type": "prometheus",
-                            "uid": "PBFA97CFB590B2093"
+                            "uid": "${datasource}"
                         },
                         "editorMode": "builder",
                         "expr": "simplyblock_cluster_read_operations_total{cluster=\"$Cluster\"}",
@@ -1551,7 +1554,7 @@ data:
             {
                 "datasource": {
                     "type": "prometheus",
-                    "uid": "PBFA97CFB590B2093"
+                    "uid": "${datasource}"
                 },
                 "fieldConfig": {
                     "defaults": {
@@ -1627,7 +1630,7 @@ data:
                     {
                         "datasource": {
                             "type": "prometheus",
-                            "uid": "PBFA97CFB590B2093"
+                            "uid": "${datasource}"
                         },
                         "editorMode": "builder",
                         "expr": "rate(simplyblock_cluster_read_operations_total{cluster=\"$Cluster\"}[$__rate_interval])",
@@ -1642,7 +1645,7 @@ data:
             {
                 "datasource": {
                     "type": "prometheus",
-                    "uid": "PBFA97CFB590B2093"
+                    "uid": "${datasource}"
                 },
                 "fieldConfig": {
                     "defaults": {
@@ -1718,7 +1721,7 @@ data:
                     {
                         "datasource": {
                             "type": "prometheus",
-                            "uid": "PBFA97CFB590B2093"
+                            "uid": "${datasource}"
                         },
                         "editorMode": "builder",
                         "expr": "simplyblock_cluster_read_latency_ticks_total{cluster=\"$Cluster\"}",
@@ -1746,7 +1749,7 @@ data:
             {
                 "datasource": {
                     "type": "prometheus",
-                    "uid": "PBFA97CFB590B2093"
+                    "uid": "${datasource}"
                 },
                 "fieldConfig": {
                     "defaults": {
@@ -1822,7 +1825,7 @@ data:
                     {
                         "datasource": {
                             "type": "prometheus",
-                            "uid": "PBFA97CFB590B2093"
+                            "uid": "${datasource}"
                         },
                         "editorMode": "builder",
                         "expr": "simplyblock_cluster_unmap_latency_ticks_total{cluster=\"$Cluster\"}",
@@ -1837,7 +1840,7 @@ data:
             {
                 "datasource": {
                     "type": "prometheus",
-                    "uid": "PBFA97CFB590B2093"
+                    "uid": "${datasource}"
                 },
                 "fieldConfig": {
                     "defaults": {
@@ -1914,7 +1917,7 @@ data:
                     {
                         "datasource": {
                             "type": "prometheus",
-                            "uid": "PBFA97CFB590B2093"
+                            "uid": "${datasource}"
                         },
                         "editorMode": "builder",
                         "expr": "rate(simplyblock_cluster_unmap_bytes_total{cluster=\"$Cluster\"}[$__rate_interval])",
@@ -1929,7 +1932,7 @@ data:
             {
                 "datasource": {
                     "type": "prometheus",
-                    "uid": "PBFA97CFB590B2093"
+                    "uid": "${datasource}"
                 },
                 "description": "",
                 "fieldConfig": {
@@ -2007,7 +2010,7 @@ data:
                     {
                         "datasource": {
                             "type": "prometheus",
-                            "uid": "PBFA97CFB590B2093"
+                            "uid": "${datasource}"
                         },
                         "editorMode": "builder",
                         "expr": "rate(simplyblock_cluster_unmap_latency_ticks_total{cluster=\"$Cluster\"}[$__rate_interval])",
@@ -2022,7 +2025,7 @@ data:
             {
                 "datasource": {
                     "type": "prometheus",
-                    "uid": "PBFA97CFB590B2093"
+                    "uid": "${datasource}"
                 },
                 "fieldConfig": {
                     "defaults": {
@@ -2123,7 +2126,7 @@ data:
                     {
                         "datasource": {
                             "type": "prometheus",
-                            "uid": "PBFA97CFB590B2093"
+                            "uid": "${datasource}"
                         },
                         "editorMode": "builder",
                         "expr": "rate(simplyblock_cluster_unmap_operations_total{cluster=\"$Cluster\"}[$__rate_interval])",
@@ -2138,7 +2141,7 @@ data:
             {
                 "datasource": {
                     "type": "prometheus",
-                    "uid": "PBFA97CFB590B2093"
+                    "uid": "${datasource}"
                 },
                 "fieldConfig": {
                     "defaults": {
@@ -2214,7 +2217,7 @@ data:
                     {
                         "datasource": {
                             "type": "prometheus",
-                            "uid": "PBFA97CFB590B2093"
+                            "uid": "${datasource}"
                         },
                         "editorMode": "builder",
                         "expr": "simplyblock_cluster_unmap_operations_total{cluster=\"$Cluster\"}",
@@ -2229,7 +2232,7 @@ data:
             {
                 "datasource": {
                     "type": "prometheus",
-                    "uid": "PBFA97CFB590B2093"
+                    "uid": "${datasource}"
                 },
                 "fieldConfig": {
                     "defaults": {
@@ -2306,7 +2309,7 @@ data:
                     {
                         "datasource": {
                             "type": "prometheus",
-                            "uid": "PBFA97CFB590B2093"
+                            "uid": "${datasource}"
                         },
                         "editorMode": "builder",
                         "expr": "simplyblock_cluster_unmap_bytes_total{cluster=\"$Cluster\"}",
@@ -2325,6 +2328,19 @@ data:
         "tags": [],
         "templating": {
             "list": [
+              {
+                "name": "datasource",
+                "label": "Data source",
+                "type": "datasource",
+                "query": "prometheus",
+                "current": {},
+                "hide": 0,
+                "includeAll": false,
+                "multi": false,
+                "options": [],
+                "refresh": 1,
+                "regex": ""
+              },
                 {
                     "current": {
                         "selected": false,
@@ -2333,7 +2349,7 @@ data:
                     },
                     "datasource": {
                         "type": "prometheus",
-                        "uid": "PBFA97CFB590B2093"
+                        "uid": "${datasource}"
                     },
                     "definition": "query_result((cluster_read_io{cluster=~\".*\"}  and on() (absent(_{_=\"admin\"}) and absent(_{_=\"${__user.login}\"}))) or on() (cluster_read_io{cluster=\"${__user.login}\"}  unless on() (absent(_{_!=\"admin\"}) and absent(_{_=\"${user.login}\"}))))",
                     "description": "Cluster",
@@ -2416,7 +2432,7 @@ data:
             {
                 "datasource": {
                     "type": "prometheus",
-                    "uid": "PBFA97CFB590B2093"
+                    "uid": "${datasource}"
                 },
                 "fieldConfig": {
                     "defaults": {
@@ -2494,7 +2510,7 @@ data:
                     {
                         "datasource": {
                             "type": "prometheus",
-                            "uid": "PBFA97CFB590B2093"
+                            "uid": "${datasource}"
                         },
                         "editorMode": "code",
                         "expr": "simplyblock_device_size_total_bytes{cluster=~\"$cluster\",snode=~\"$node\",device=~\"$device\"}",
@@ -2509,7 +2525,7 @@ data:
             {
                 "datasource": {
                     "type": "prometheus",
-                    "uid": "PBFA97CFB590B2093"
+                    "uid": "${datasource}"
                 },
                 "fieldConfig": {
                     "defaults": {
@@ -2587,7 +2603,7 @@ data:
                     {
                         "datasource": {
                             "type": "prometheus",
-                            "uid": "PBFA97CFB590B2093"
+                            "uid": "${datasource}"
                         },
                         "editorMode": "code",
                         "expr": "simplyblock_device_size_free_bytes{cluster=~\"$cluster\",snode=~\"$node\",device=~\"$device\"}",
@@ -2602,7 +2618,7 @@ data:
             {
                 "datasource": {
                     "type": "prometheus",
-                    "uid": "PBFA97CFB590B2093"
+                    "uid": "${datasource}"
                 },
                 "fieldConfig": {
                     "defaults": {
@@ -2680,7 +2696,7 @@ data:
                     {
                         "datasource": {
                             "type": "prometheus",
-                            "uid": "PBFA97CFB590B2093"
+                            "uid": "${datasource}"
                         },
                         "editorMode": "code",
                         "expr": "simplyblock_device_size_used_bytes{cluster=~\"$cluster\",snode=~\"$node\",device=~\"$device\"}",
@@ -2695,7 +2711,7 @@ data:
             {
                 "datasource": {
                     "type": "prometheus",
-                    "uid": "PBFA97CFB590B2093"
+                    "uid": "${datasource}"
                 },
                 "fieldConfig": {
                     "defaults": {
@@ -2773,7 +2789,7 @@ data:
                     {
                         "datasource": {
                             "type": "prometheus",
-                            "uid": "PBFA97CFB590B2093"
+                            "uid": "${datasource}"
                         },
                         "editorMode": "code",
                         "expr": "100 * simplyblock_device_size_used_bytes{cluster=~\"$cluster\",snode=~\"$node\",device=~\"$device\"} / simplyblock_device_size_total_bytes{cluster=~\"$cluster\",snode=~\"$node\",device=~\"$device\"}",
@@ -2801,7 +2817,7 @@ data:
             {
                 "datasource": {
                     "type": "prometheus",
-                    "uid": "PBFA97CFB590B2093"
+                    "uid": "${datasource}"
                 },
                 "fieldConfig": {
                     "defaults": {
@@ -2879,7 +2895,7 @@ data:
                     {
                         "datasource": {
                             "type": "prometheus",
-                            "uid": "PBFA97CFB590B2093"
+                            "uid": "${datasource}"
                         },
                         "editorMode": "code",
                         "expr": "simplyblock_device_write_bytes_total{cluster=~\"$cluster\",snode=~\"$node\",device=~\"$device\"}",
@@ -2894,7 +2910,7 @@ data:
             {
                 "datasource": {
                     "type": "prometheus",
-                    "uid": "PBFA97CFB590B2093"
+                    "uid": "${datasource}"
                 },
                 "fieldConfig": {
                     "defaults": {
@@ -2972,7 +2988,7 @@ data:
                     {
                         "datasource": {
                             "type": "prometheus",
-                            "uid": "PBFA97CFB590B2093"
+                            "uid": "${datasource}"
                         },
                         "editorMode": "code",
                         "expr": "rate(simplyblock_device_write_bytes_total{cluster=~\"$cluster\",snode=~\"$node\",device=~\"$device\"}[$__rate_interval])",
@@ -2987,7 +3003,7 @@ data:
             {
                 "datasource": {
                     "type": "prometheus",
-                    "uid": "PBFA97CFB590B2093"
+                    "uid": "${datasource}"
                 },
                 "description": "",
                 "fieldConfig": {
@@ -3066,7 +3082,7 @@ data:
                     {
                         "datasource": {
                             "type": "prometheus",
-                            "uid": "PBFA97CFB590B2093"
+                            "uid": "${datasource}"
                         },
                         "editorMode": "code",
                         "expr": "rate(simplyblock_device_write_latency_ticks_total{cluster=~\"$cluster\",snode=~\"$node\",device=~\"$device\"}[$__rate_interval]) / 1000",
@@ -3081,7 +3097,7 @@ data:
             {
                 "datasource": {
                     "type": "prometheus",
-                    "uid": "PBFA97CFB590B2093"
+                    "uid": "${datasource}"
                 },
                 "fieldConfig": {
                     "defaults": {
@@ -3158,7 +3174,7 @@ data:
                     {
                         "datasource": {
                             "type": "prometheus",
-                            "uid": "PBFA97CFB590B2093"
+                            "uid": "${datasource}"
                         },
                         "editorMode": "code",
                         "expr": "simplyblock_device_write_operations_total{cluster=~\"$cluster\",snode=~\"$node\",device=~\"$device\"}",
@@ -3173,7 +3189,7 @@ data:
             {
                 "datasource": {
                     "type": "prometheus",
-                    "uid": "PBFA97CFB590B2093"
+                    "uid": "${datasource}"
                 },
                 "fieldConfig": {
                     "defaults": {
@@ -3250,7 +3266,7 @@ data:
                     {
                         "datasource": {
                             "type": "prometheus",
-                            "uid": "PBFA97CFB590B2093"
+                            "uid": "${datasource}"
                         },
                         "editorMode": "code",
                         "expr": "rate(simplyblock_device_write_operations_total{cluster=~\"$cluster\",snode=~\"$node\",device=~\"$device\"}[$__rate_interval])",
@@ -3265,7 +3281,7 @@ data:
             {
                 "datasource": {
                     "type": "prometheus",
-                    "uid": "PBFA97CFB590B2093"
+                    "uid": "${datasource}"
                 },
                 "fieldConfig": {
                     "defaults": {
@@ -3342,7 +3358,7 @@ data:
                     {
                         "datasource": {
                             "type": "prometheus",
-                            "uid": "PBFA97CFB590B2093"
+                            "uid": "${datasource}"
                         },
                         "editorMode": "code",
                         "expr": "simplyblock_device_write_latency_ticks_total{cluster=~\"$cluster\",snode=~\"$node\",device=~\"$device\"}",
@@ -3370,7 +3386,7 @@ data:
             {
                 "datasource": {
                     "type": "prometheus",
-                    "uid": "PBFA97CFB590B2093"
+                    "uid": "${datasource}"
                 },
                 "fieldConfig": {
                     "defaults": {
@@ -3448,7 +3464,7 @@ data:
                     {
                         "datasource": {
                             "type": "prometheus",
-                            "uid": "PBFA97CFB590B2093"
+                            "uid": "${datasource}"
                         },
                         "editorMode": "code",
                         "expr": "simplyblock_device_read_bytes_total{cluster=~\"$cluster\",snode=~\"$node\",device=~\"$device\"}",
@@ -3463,7 +3479,7 @@ data:
             {
                 "datasource": {
                     "type": "prometheus",
-                    "uid": "PBFA97CFB590B2093"
+                    "uid": "${datasource}"
                 },
                 "fieldConfig": {
                     "defaults": {
@@ -3541,7 +3557,7 @@ data:
                     {
                         "datasource": {
                             "type": "prometheus",
-                            "uid": "PBFA97CFB590B2093"
+                            "uid": "${datasource}"
                         },
                         "editorMode": "code",
                         "expr": "rate(simplyblock_device_read_bytes_total{cluster=~\"$cluster\",snode=~\"$node\",device=~\"$device\"}[$__rate_interval])",
@@ -3556,7 +3572,7 @@ data:
             {
                 "datasource": {
                     "type": "prometheus",
-                    "uid": "PBFA97CFB590B2093"
+                    "uid": "${datasource}"
                 },
                 "fieldConfig": {
                     "defaults": {
@@ -3634,7 +3650,7 @@ data:
                     {
                         "datasource": {
                             "type": "prometheus",
-                            "uid": "PBFA97CFB590B2093"
+                            "uid": "${datasource}"
                         },
                         "editorMode": "code",
                         "expr": "rate(simplyblock_device_read_latency_ticks_total{cluster=~\"$cluster\",snode=~\"$node\",device=~\"$device\"}[$__rate_interval])",
@@ -3649,7 +3665,7 @@ data:
             {
                 "datasource": {
                     "type": "prometheus",
-                    "uid": "PBFA97CFB590B2093"
+                    "uid": "${datasource}"
                 },
                 "fieldConfig": {
                     "defaults": {
@@ -3726,7 +3742,7 @@ data:
                     {
                         "datasource": {
                             "type": "prometheus",
-                            "uid": "PBFA97CFB590B2093"
+                            "uid": "${datasource}"
                         },
                         "editorMode": "code",
                         "expr": "simplyblock_device_read_operations_total{cluster=~\"$cluster\",snode=~\"$node\",device=~\"$device\"}",
@@ -3741,7 +3757,7 @@ data:
             {
                 "datasource": {
                     "type": "prometheus",
-                    "uid": "PBFA97CFB590B2093"
+                    "uid": "${datasource}"
                 },
                 "fieldConfig": {
                     "defaults": {
@@ -3818,7 +3834,7 @@ data:
                     {
                         "datasource": {
                             "type": "prometheus",
-                            "uid": "PBFA97CFB590B2093"
+                            "uid": "${datasource}"
                         },
                         "editorMode": "code",
                         "expr": "rate(simplyblock_device_read_operations_total{cluster=~\"$cluster\",snode=~\"$node\",device=~\"$device\"}[$__rate_interval])",
@@ -3833,7 +3849,7 @@ data:
             {
                 "datasource": {
                     "type": "prometheus",
-                    "uid": "PBFA97CFB590B2093"
+                    "uid": "${datasource}"
                 },
                 "fieldConfig": {
                     "defaults": {
@@ -3910,7 +3926,7 @@ data:
                     {
                         "datasource": {
                             "type": "prometheus",
-                            "uid": "PBFA97CFB590B2093"
+                            "uid": "${datasource}"
                         },
                         "editorMode": "code",
                         "expr": "simplyblock_device_read_latency_ticks_total{cluster=~\"$cluster\",snode=~\"$node\",device=~\"$device\"}",
@@ -3938,7 +3954,7 @@ data:
             {
                 "datasource": {
                     "type": "prometheus",
-                    "uid": "PBFA97CFB590B2093"
+                    "uid": "${datasource}"
                 },
                 "fieldConfig": {
                     "defaults": {
@@ -4015,7 +4031,7 @@ data:
                     {
                         "datasource": {
                             "type": "prometheus",
-                            "uid": "PBFA97CFB590B2093"
+                            "uid": "${datasource}"
                         },
                         "editorMode": "code",
                         "expr": "simplyblock_device_unmap_latency_ticks_total{cluster=~\"$cluster\",snode=~\"$node\",device=~\"$device\"}",
@@ -4030,7 +4046,7 @@ data:
             {
                 "datasource": {
                     "type": "prometheus",
-                    "uid": "PBFA97CFB590B2093"
+                    "uid": "${datasource}"
                 },
                 "fieldConfig": {
                     "defaults": {
@@ -4108,7 +4124,7 @@ data:
                     {
                         "datasource": {
                             "type": "prometheus",
-                            "uid": "PBFA97CFB590B2093"
+                            "uid": "${datasource}"
                         },
                         "editorMode": "code",
                         "expr": "rate(simplyblock_device_unmap_bytes_total{cluster=~\"$cluster\",snode=~\"$node\",device=~\"$device\"}[$__rate_interval])",
@@ -4123,7 +4139,7 @@ data:
             {
                 "datasource": {
                     "type": "prometheus",
-                    "uid": "PBFA97CFB590B2093"
+                    "uid": "${datasource}"
                 },
                 "description": "",
                 "fieldConfig": {
@@ -4202,7 +4218,7 @@ data:
                     {
                         "datasource": {
                             "type": "prometheus",
-                            "uid": "PBFA97CFB590B2093"
+                            "uid": "${datasource}"
                         },
                         "editorMode": "code",
                         "expr": "rate(simplyblock_device_unmap_latency_ticks_total{cluster=~\"$cluster\",snode=~\"$node\",device=~\"$device\"}[$__rate_interval])",
@@ -4217,7 +4233,7 @@ data:
             {
                 "datasource": {
                     "type": "prometheus",
-                    "uid": "PBFA97CFB590B2093"
+                    "uid": "${datasource}"
                 },
                 "fieldConfig": {
                     "defaults": {
@@ -4319,7 +4335,7 @@ data:
                     {
                         "datasource": {
                             "type": "prometheus",
-                            "uid": "PBFA97CFB590B2093"
+                            "uid": "${datasource}"
                         },
                         "editorMode": "code",
                         "expr": "rate(simplyblock_device_unmap_operations_total{cluster=~\"$cluster\",snode=~\"$node\",device=~\"$device\"}[$__rate_interval])",
@@ -4334,7 +4350,7 @@ data:
             {
                 "datasource": {
                     "type": "prometheus",
-                    "uid": "PBFA97CFB590B2093"
+                    "uid": "${datasource}"
                 },
                 "fieldConfig": {
                     "defaults": {
@@ -4411,7 +4427,7 @@ data:
                     {
                         "datasource": {
                             "type": "prometheus",
-                            "uid": "PBFA97CFB590B2093"
+                            "uid": "${datasource}"
                         },
                         "editorMode": "code",
                         "expr": "simplyblock_device_unmap_operations_total{cluster=~\"$cluster\",snode=~\"$node\",device=~\"$device\"}",
@@ -4426,7 +4442,7 @@ data:
             {
                 "datasource": {
                     "type": "prometheus",
-                    "uid": "PBFA97CFB590B2093"
+                    "uid": "${datasource}"
                 },
                 "fieldConfig": {
                     "defaults": {
@@ -4504,7 +4520,7 @@ data:
                     {
                         "datasource": {
                             "type": "prometheus",
-                            "uid": "PBFA97CFB590B2093"
+                            "uid": "${datasource}"
                         },
                         "editorMode": "code",
                         "expr": "simplyblock_device_unmap_bytes_total{cluster=~\"$cluster\",snode=~\"$node\",device=~\"$device\"}",
@@ -4523,6 +4539,19 @@ data:
         "tags": [],
         "templating": {
             "list": [
+              {
+                "name": "datasource",
+                "label": "Data source",
+                "type": "datasource",
+                "query": "prometheus",
+                "current": {},
+                "hide": 0,
+                "includeAll": false,
+                "multi": false,
+                "options": [],
+                "refresh": 1,
+                "regex": ""
+              },
                 {
                     "current": {
                         "selected": false,
@@ -4531,7 +4560,7 @@ data:
                     },
                     "datasource": {
                         "type": "prometheus",
-                        "uid": "PBFA97CFB590B2093"
+                        "uid": "${datasource}"
                     },
                     "definition": "query_result((cluster_read_io{cluster=~\".*\"}  and on() (absent(_{_=\"admin\"}) and absent(_{_=\"${__user.login}\"}))) or on() (cluster_read_io{cluster=\"${__user.login}\"}  unless on() (absent(_{_!=\"admin\"}) and absent(_{_=\"${user.login}\"}))))",
                     "description": "cluster",
@@ -4564,7 +4593,7 @@ data:
                     },
                     "datasource": {
                         "type": "prometheus",
-                        "uid": "PBFA97CFB590B2093"
+                        "uid": "${datasource}"
                     },
                     "definition": "query_result(device_size_total{cluster=~\"$cluster\"})",
                     "hide": 0,
@@ -4592,7 +4621,7 @@ data:
                     },
                     "datasource": {
                         "type": "prometheus",
-                        "uid": "PBFA97CFB590B2093"
+                        "uid": "${datasource}"
                     },
                     "definition": "query_result(device_size_total{cluster=~\"$cluster\",snode=~\"$node\"})",
                     "hide": 0,
@@ -4673,7 +4702,7 @@ data:
             {
                 "datasource": {
                     "type": "prometheus",
-                    "uid": "PBFA97CFB590B2093"
+                    "uid": "${datasource}"
                 },
                 "fieldConfig": {
                     "defaults": {
@@ -4751,7 +4780,7 @@ data:
                     {
                         "datasource": {
                             "type": "prometheus",
-                            "uid": "PBFA97CFB590B2093"
+                            "uid": "${datasource}"
                         },
                         "editorMode": "code",
                         "expr": "simplyblock_lvol_size_total_bytes{cluster=~\"$cluster\",pool_name=~\"$pool\",lvol=~\"$lvol\"}",
@@ -4766,7 +4795,7 @@ data:
             {
                 "datasource": {
                     "type": "prometheus",
-                    "uid": "PBFA97CFB590B2093"
+                    "uid": "${datasource}"
                 },
                 "fieldConfig": {
                     "defaults": {
@@ -4844,7 +4873,7 @@ data:
                     {
                         "datasource": {
                             "type": "prometheus",
-                            "uid": "PBFA97CFB590B2093"
+                            "uid": "${datasource}"
                         },
                         "editorMode": "code",
                         "expr": "simplyblock_lvol_size_free_bytes{cluster=~\"$cluster\",pool_name=~\"$pool\",lvol=~\"$lvol\"}",
@@ -4859,7 +4888,7 @@ data:
             {
                 "datasource": {
                     "type": "prometheus",
-                    "uid": "PBFA97CFB590B2093"
+                    "uid": "${datasource}"
                 },
                 "fieldConfig": {
                     "defaults": {
@@ -4937,7 +4966,7 @@ data:
                     {
                         "datasource": {
                             "type": "prometheus",
-                            "uid": "PBFA97CFB590B2093"
+                            "uid": "${datasource}"
                         },
                         "editorMode": "code",
                         "expr": "simplyblock_lvol_size_used_bytes{cluster=~\"$cluster\",pool_name=~\"$pool\",lvol=~\"$lvol\"}",
@@ -4952,7 +4981,7 @@ data:
             {
                 "datasource": {
                     "type": "prometheus",
-                    "uid": "PBFA97CFB590B2093"
+                    "uid": "${datasource}"
                 },
                 "fieldConfig": {
                     "defaults": {
@@ -5030,7 +5059,7 @@ data:
                     {
                         "datasource": {
                             "type": "prometheus",
-                            "uid": "PBFA97CFB590B2093"
+                            "uid": "${datasource}"
                         },
                         "editorMode": "code",
                         "expr": "100 * simplyblock_lvol_size_used_bytes{cluster=~\"$cluster\",pool_name=~\"$pool\",lvol=~\"$lvol\"} / simplyblock_lvol_size_total_bytes{cluster=~\"$cluster\",pool_name=~\"$pool\",lvol=~\"$lvol\"}",
@@ -5058,7 +5087,7 @@ data:
             {
                 "datasource": {
                     "type": "prometheus",
-                    "uid": "PBFA97CFB590B2093"
+                    "uid": "${datasource}"
                 },
                 "fieldConfig": {
                     "defaults": {
@@ -5136,7 +5165,7 @@ data:
                     {
                         "datasource": {
                             "type": "prometheus",
-                            "uid": "PBFA97CFB590B2093"
+                            "uid": "${datasource}"
                         },
                         "editorMode": "code",
                         "expr": "simplyblock_lvol_write_bytes_total{cluster=~\"$cluster\",pool_name=~\"$pool\",lvol=~\"$lvol\"}",
@@ -5151,7 +5180,7 @@ data:
             {
                 "datasource": {
                     "type": "prometheus",
-                    "uid": "PBFA97CFB590B2093"
+                    "uid": "${datasource}"
                 },
                 "fieldConfig": {
                     "defaults": {
@@ -5228,7 +5257,7 @@ data:
                     {
                         "datasource": {
                             "type": "prometheus",
-                            "uid": "PBFA97CFB590B2093"
+                            "uid": "${datasource}"
                         },
                         "editorMode": "code",
                         "expr": "rate(simplyblock_lvol_write_operations_total{cluster=~\"$cluster\",pool_name=~\"$pool\",lvol=~\"$lvol\"}[$__rate_interval])",
@@ -5243,7 +5272,7 @@ data:
             {
                 "datasource": {
                     "type": "prometheus",
-                    "uid": "PBFA97CFB590B2093"
+                    "uid": "${datasource}"
                 },
                 "fieldConfig": {
                     "defaults": {
@@ -5320,7 +5349,7 @@ data:
                     {
                         "datasource": {
                             "type": "prometheus",
-                            "uid": "PBFA97CFB590B2093"
+                            "uid": "${datasource}"
                         },
                         "editorMode": "code",
                         "expr": "simplyblock_lvol_write_latency_ticks_total{cluster=~\"$cluster\",pool_name=~\"$pool\",lvol=~\"$lvol\"}",
@@ -5335,7 +5364,7 @@ data:
             {
                 "datasource": {
                     "type": "prometheus",
-                    "uid": "PBFA97CFB590B2093"
+                    "uid": "${datasource}"
                 },
                 "fieldConfig": {
                     "defaults": {
@@ -5412,7 +5441,7 @@ data:
                     {
                         "datasource": {
                             "type": "prometheus",
-                            "uid": "PBFA97CFB590B2093"
+                            "uid": "${datasource}"
                         },
                         "editorMode": "code",
                         "expr": "simplyblock_lvol_write_operations_total{cluster=~\"$cluster\",pool_name=~\"$pool\",lvol=~\"$lvol\"}",
@@ -5427,7 +5456,7 @@ data:
             {
                 "datasource": {
                     "type": "prometheus",
-                    "uid": "PBFA97CFB590B2093"
+                    "uid": "${datasource}"
                 },
                 "fieldConfig": {
                     "defaults": {
@@ -5505,7 +5534,7 @@ data:
                     {
                         "datasource": {
                             "type": "prometheus",
-                            "uid": "PBFA97CFB590B2093"
+                            "uid": "${datasource}"
                         },
                         "editorMode": "code",
                         "expr": "rate(simplyblock_lvol_write_bytes_total{cluster=~\"$cluster\",pool_name=~\"$pool\",lvol=~\"$lvol\"}[$__rate_interval])",
@@ -5520,7 +5549,7 @@ data:
             {
                 "datasource": {
                     "type": "prometheus",
-                    "uid": "PBFA97CFB590B2093"
+                    "uid": "${datasource}"
                 },
                 "fieldConfig": {
                     "defaults": {
@@ -5598,7 +5627,7 @@ data:
                     {
                         "datasource": {
                             "type": "prometheus",
-                            "uid": "PBFA97CFB590B2093"
+                            "uid": "${datasource}"
                         },
                         "editorMode": "code",
                         "expr": "rate(simplyblock_lvol_write_latency_ticks_total{cluster=~\"$cluster\",pool_name=~\"$pool\",lvol=~\"$lvol\"}[$__rate_interval]) / 1000",
@@ -5626,7 +5655,7 @@ data:
             {
                 "datasource": {
                     "type": "prometheus",
-                    "uid": "PBFA97CFB590B2093"
+                    "uid": "${datasource}"
                 },
                 "fieldConfig": {
                     "defaults": {
@@ -5704,7 +5733,7 @@ data:
                     {
                         "datasource": {
                             "type": "prometheus",
-                            "uid": "PBFA97CFB590B2093"
+                            "uid": "${datasource}"
                         },
                         "editorMode": "code",
                         "expr": "simplyblock_lvol_read_bytes_total{cluster=~\"$cluster\",pool_name=~\"$pool\",lvol=~\"$lvol\"}",
@@ -5719,7 +5748,7 @@ data:
             {
                 "datasource": {
                     "type": "prometheus",
-                    "uid": "PBFA97CFB590B2093"
+                    "uid": "${datasource}"
                 },
                 "fieldConfig": {
                     "defaults": {
@@ -5797,7 +5826,7 @@ data:
                     {
                         "datasource": {
                             "type": "prometheus",
-                            "uid": "PBFA97CFB590B2093"
+                            "uid": "${datasource}"
                         },
                         "editorMode": "code",
                         "expr": "rate(simplyblock_lvol_read_bytes_total{cluster=~\"$cluster\",pool_name=~\"$pool\",lvol=~\"$lvol\"}[$__rate_interval])",
@@ -5812,7 +5841,7 @@ data:
             {
                 "datasource": {
                     "type": "prometheus",
-                    "uid": "PBFA97CFB590B2093"
+                    "uid": "${datasource}"
                 },
                 "fieldConfig": {
                     "defaults": {
@@ -5890,7 +5919,7 @@ data:
                     {
                         "datasource": {
                             "type": "prometheus",
-                            "uid": "PBFA97CFB590B2093"
+                            "uid": "${datasource}"
                         },
                         "editorMode": "code",
                         "expr": "rate(simplyblock_lvol_read_latency_ticks_total{cluster=~\"$cluster\",pool_name=~\"$pool\",lvol=~\"$lvol\"}[$__rate_interval])",
@@ -5905,7 +5934,7 @@ data:
             {
                 "datasource": {
                     "type": "prometheus",
-                    "uid": "PBFA97CFB590B2093"
+                    "uid": "${datasource}"
                 },
                 "fieldConfig": {
                     "defaults": {
@@ -5982,7 +6011,7 @@ data:
                     {
                         "datasource": {
                             "type": "prometheus",
-                            "uid": "PBFA97CFB590B2093"
+                            "uid": "${datasource}"
                         },
                         "editorMode": "code",
                         "expr": "simplyblock_lvol_read_operations_total{cluster=~\"$cluster\",pool_name=~\"$pool\",lvol=~\"$lvol\"}",
@@ -5997,7 +6026,7 @@ data:
             {
                 "datasource": {
                     "type": "prometheus",
-                    "uid": "PBFA97CFB590B2093"
+                    "uid": "${datasource}"
                 },
                 "fieldConfig": {
                     "defaults": {
@@ -6074,7 +6103,7 @@ data:
                     {
                         "datasource": {
                             "type": "prometheus",
-                            "uid": "PBFA97CFB590B2093"
+                            "uid": "${datasource}"
                         },
                         "editorMode": "code",
                         "expr": "rate(simplyblock_lvol_read_operations_total{cluster=~\"$cluster\",pool_name=~\"$pool\",lvol=~\"$lvol\"}[$__rate_interval])",
@@ -6089,7 +6118,7 @@ data:
             {
                 "datasource": {
                     "type": "prometheus",
-                    "uid": "PBFA97CFB590B2093"
+                    "uid": "${datasource}"
                 },
                 "fieldConfig": {
                     "defaults": {
@@ -6166,7 +6195,7 @@ data:
                     {
                         "datasource": {
                             "type": "prometheus",
-                            "uid": "PBFA97CFB590B2093"
+                            "uid": "${datasource}"
                         },
                         "editorMode": "code",
                         "expr": "simplyblock_lvol_read_latency_ticks_total{cluster=~\"$cluster\",pool_name=~\"$pool\",lvol=~\"$lvol\"}",
@@ -6194,7 +6223,7 @@ data:
             {
                 "datasource": {
                     "type": "prometheus",
-                    "uid": "PBFA97CFB590B2093"
+                    "uid": "${datasource}"
                 },
                 "fieldConfig": {
                     "defaults": {
@@ -6271,7 +6300,7 @@ data:
                     {
                         "datasource": {
                             "type": "prometheus",
-                            "uid": "PBFA97CFB590B2093"
+                            "uid": "${datasource}"
                         },
                         "editorMode": "code",
                         "expr": "simplyblock_lvol_unmap_latency_ticks_total{cluster=~\"$cluster\",pool_name=~\"$pool\",lvol=~\"$lvol\"}",
@@ -6286,7 +6315,7 @@ data:
             {
                 "datasource": {
                     "type": "prometheus",
-                    "uid": "PBFA97CFB590B2093"
+                    "uid": "${datasource}"
                 },
                 "fieldConfig": {
                     "defaults": {
@@ -6364,7 +6393,7 @@ data:
                     {
                         "datasource": {
                             "type": "prometheus",
-                            "uid": "PBFA97CFB590B2093"
+                            "uid": "${datasource}"
                         },
                         "editorMode": "code",
                         "expr": "rate(simplyblock_lvol_unmap_bytes_total{cluster=~\"$cluster\",pool_name=~\"$pool\",lvol=~\"$lvol\"}[$__rate_interval])",
@@ -6379,7 +6408,7 @@ data:
             {
                 "datasource": {
                     "type": "prometheus",
-                    "uid": "PBFA97CFB590B2093"
+                    "uid": "${datasource}"
                 },
                 "description": "",
                 "fieldConfig": {
@@ -6458,7 +6487,7 @@ data:
                     {
                         "datasource": {
                             "type": "prometheus",
-                            "uid": "PBFA97CFB590B2093"
+                            "uid": "${datasource}"
                         },
                         "editorMode": "code",
                         "expr": "rate(simplyblock_lvol_unmap_latency_ticks_total{cluster=~\"$cluster\",pool_name=~\"$pool\",lvol=~\"$lvol\"}[$__rate_interval])",
@@ -6473,7 +6502,7 @@ data:
             {
                 "datasource": {
                     "type": "prometheus",
-                    "uid": "PBFA97CFB590B2093"
+                    "uid": "${datasource}"
                 },
                 "fieldConfig": {
                     "defaults": {
@@ -6575,7 +6604,7 @@ data:
                     {
                         "datasource": {
                             "type": "prometheus",
-                            "uid": "PBFA97CFB590B2093"
+                            "uid": "${datasource}"
                         },
                         "editorMode": "code",
                         "expr": "rate(simplyblock_lvol_unmap_operations_total{cluster=~\"$cluster\",pool_name=~\"$pool\",lvol=~\"$lvol\"}[$__rate_interval])",
@@ -6590,7 +6619,7 @@ data:
             {
                 "datasource": {
                     "type": "prometheus",
-                    "uid": "PBFA97CFB590B2093"
+                    "uid": "${datasource}"
                 },
                 "fieldConfig": {
                     "defaults": {
@@ -6667,7 +6696,7 @@ data:
                     {
                         "datasource": {
                             "type": "prometheus",
-                            "uid": "PBFA97CFB590B2093"
+                            "uid": "${datasource}"
                         },
                         "editorMode": "code",
                         "expr": "simplyblock_lvol_unmap_operations_total{cluster=~\"$cluster\",pool_name=~\"$pool\",lvol=~\"$lvol\"}",
@@ -6682,7 +6711,7 @@ data:
             {
                 "datasource": {
                     "type": "prometheus",
-                    "uid": "PBFA97CFB590B2093"
+                    "uid": "${datasource}"
                 },
                 "fieldConfig": {
                     "defaults": {
@@ -6760,7 +6789,7 @@ data:
                     {
                         "datasource": {
                             "type": "prometheus",
-                            "uid": "PBFA97CFB590B2093"
+                            "uid": "${datasource}"
                         },
                         "editorMode": "code",
                         "expr": "simplyblock_lvol_unmap_bytes_total{cluster=~\"$cluster\",pool_name=~\"$pool\",lvol=~\"$lvol\"}",
@@ -6788,7 +6817,7 @@ data:
             {
                 "datasource": {
                     "type": "prometheus",
-                    "uid": "PBFA97CFB590B2093"
+                    "uid": "${datasource}"
                 },
                 "fieldConfig": {
                     "defaults": {
@@ -6865,7 +6894,7 @@ data:
                     {
                         "datasource": {
                             "type": "prometheus",
-                            "uid": "PBFA97CFB590B2093"
+                            "uid": "${datasource}"
                         },
                         "editorMode": "code",
                         "expr": "simplyblock_lvol_health_check{cluster=~\"$cluster\",pool_name=~\"$pool\",lvol=~\"$lvol\"}",
@@ -6884,6 +6913,19 @@ data:
         "tags": [],
         "templating": {
             "list": [
+              {
+                "name": "datasource",
+                "label": "Data source",
+                "type": "datasource",
+                "query": "prometheus",
+                "current": {},
+                "hide": 0,
+                "includeAll": false,
+                "multi": false,
+                "options": [],
+                "refresh": 1,
+                "regex": ""
+              },
                 {
                     "current": {
                         "selected": false,
@@ -6892,7 +6934,7 @@ data:
                     },
                     "datasource": {
                         "type": "prometheus",
-                        "uid": "PBFA97CFB590B2093"
+                        "uid": "${datasource}"
                     },
                     "definition": "query_result((cluster_read_io{cluster=~\".*\"}  and on() (absent(_{_=\"admin\"}) and absent(_{_=\"${__user.login}\"}))) or on() (cluster_read_io{cluster=\"${__user.login}\"}  unless on() (absent(_{_!=\"admin\"}) and absent(_{_=\"${user.login}\"}))))",
                     "description": "cluster",
@@ -6925,7 +6967,7 @@ data:
                     },
                     "datasource": {
                         "type": "prometheus",
-                        "uid": "PBFA97CFB590B2093"
+                        "uid": "${datasource}"
                     },
                     "definition": "query_result(lvol_size_total{cluster=~\"$cluster\"})",
                     "hide": 0,
@@ -6957,7 +6999,7 @@ data:
                     },
                     "datasource": {
                         "type": "prometheus",
-                        "uid": "PBFA97CFB590B2093"
+                        "uid": "${datasource}"
                     },
                     "definition": "query_result(lvol_size_total{cluster=~\"$cluster\",pool=~\"$pool\"})",
                     "hide": 0,
@@ -7039,7 +7081,7 @@ data:
             {
                 "datasource": {
                     "type": "prometheus",
-                    "uid": "PBFA97CFB590B2093"
+                    "uid": "${datasource}"
                 },
                 "fieldConfig": {
                     "defaults": {
@@ -7142,7 +7184,7 @@ data:
                     {
                         "datasource": {
                             "type": "prometheus",
-                            "uid": "PBFA97CFB590B2093"
+                            "uid": "${datasource}"
                         },
                         "editorMode": "code",
                         "expr": "simplyblock_snode_size_total_bytes{cluster=~\"$cluster\",snode=~\"$node\"}",
@@ -7157,7 +7199,7 @@ data:
             {
                 "datasource": {
                     "type": "prometheus",
-                    "uid": "PBFA97CFB590B2093"
+                    "uid": "${datasource}"
                 },
                 "fieldConfig": {
                     "defaults": {
@@ -7235,7 +7277,7 @@ data:
                     {
                         "datasource": {
                             "type": "prometheus",
-                            "uid": "PBFA97CFB590B2093"
+                            "uid": "${datasource}"
                         },
                         "editorMode": "code",
                         "expr": "simplyblock_snode_size_free_bytes{cluster=~\"$cluster\",snode=~\"$node\"}",
@@ -7250,7 +7292,7 @@ data:
             {
                 "datasource": {
                     "type": "prometheus",
-                    "uid": "PBFA97CFB590B2093"
+                    "uid": "${datasource}"
                 },
                 "fieldConfig": {
                     "defaults": {
@@ -7328,7 +7370,7 @@ data:
                     {
                         "datasource": {
                             "type": "prometheus",
-                            "uid": "PBFA97CFB590B2093"
+                            "uid": "${datasource}"
                         },
                         "editorMode": "code",
                         "expr": "simplyblock_snode_size_used_bytes{cluster=~\"$cluster\",snode=~\"$node\"}",
@@ -7343,7 +7385,7 @@ data:
             {
                 "datasource": {
                     "type": "prometheus",
-                    "uid": "PBFA97CFB590B2093"
+                    "uid": "${datasource}"
                 },
                 "fieldConfig": {
                     "defaults": {
@@ -7421,7 +7463,7 @@ data:
                     {
                         "datasource": {
                             "type": "prometheus",
-                            "uid": "PBFA97CFB590B2093"
+                            "uid": "${datasource}"
                         },
                         "editorMode": "code",
                         "expr": "simplyblock_snode_size_provisioned_bytes{cluster=~\"$cluster\",snode=~\"$node\"}",
@@ -7436,7 +7478,7 @@ data:
             {
                 "datasource": {
                     "type": "prometheus",
-                    "uid": "PBFA97CFB590B2093"
+                    "uid": "${datasource}"
                 },
                 "fieldConfig": {
                     "defaults": {
@@ -7514,7 +7556,7 @@ data:
                     {
                         "datasource": {
                             "type": "prometheus",
-                            "uid": "PBFA97CFB590B2093"
+                            "uid": "${datasource}"
                         },
                         "editorMode": "code",
                         "expr": "100 * simplyblock_snode_size_provisioned_bytes{cluster=~\"$cluster\",snode=~\"$node\"} / simplyblock_snode_size_total_bytes{cluster=~\"$cluster\",snode=~\"$node\"}",
@@ -7529,7 +7571,7 @@ data:
             {
                 "datasource": {
                     "type": "prometheus",
-                    "uid": "PBFA97CFB590B2093"
+                    "uid": "${datasource}"
                 },
                 "fieldConfig": {
                     "defaults": {
@@ -7607,7 +7649,7 @@ data:
                     {
                         "datasource": {
                             "type": "prometheus",
-                            "uid": "PBFA97CFB590B2093"
+                            "uid": "${datasource}"
                         },
                         "editorMode": "code",
                         "expr": "100 * simplyblock_snode_size_used_bytes{cluster=~\"$cluster\",snode=~\"$node\"} / simplyblock_snode_size_total_bytes{cluster=~\"$cluster\",snode=~\"$node\"}",
@@ -7635,7 +7677,7 @@ data:
             {
                 "datasource": {
                     "type": "prometheus",
-                    "uid": "PBFA97CFB590B2093"
+                    "uid": "${datasource}"
                 },
                 "fieldConfig": {
                     "defaults": {
@@ -7713,7 +7755,7 @@ data:
                     {
                         "datasource": {
                             "type": "prometheus",
-                            "uid": "PBFA97CFB590B2093"
+                            "uid": "${datasource}"
                         },
                         "editorMode": "code",
                         "expr": "simplyblock_snode_write_bytes_total{cluster=~\"$cluster\",snode=~\"$node\"}",
@@ -7728,7 +7770,7 @@ data:
             {
                 "datasource": {
                     "type": "prometheus",
-                    "uid": "PBFA97CFB590B2093"
+                    "uid": "${datasource}"
                 },
                 "fieldConfig": {
                     "defaults": {
@@ -7806,7 +7848,7 @@ data:
                     {
                         "datasource": {
                             "type": "prometheus",
-                            "uid": "PBFA97CFB590B2093"
+                            "uid": "${datasource}"
                         },
                         "editorMode": "code",
                         "expr": "rate(simplyblock_snode_write_bytes_total{cluster=~\"$cluster\",snode=~\"$node\"}[$__rate_interval])",
@@ -7821,7 +7863,7 @@ data:
             {
                 "datasource": {
                     "type": "prometheus",
-                    "uid": "PBFA97CFB590B2093"
+                    "uid": "${datasource}"
                 },
                 "fieldConfig": {
                     "defaults": {
@@ -7898,7 +7940,7 @@ data:
                     {
                         "datasource": {
                             "type": "prometheus",
-                            "uid": "PBFA97CFB590B2093"
+                            "uid": "${datasource}"
                         },
                         "editorMode": "code",
                         "expr": "simplyblock_snode_write_latency_ticks_total{cluster=~\"$cluster\",snode=~\"$node\"}",
@@ -7913,7 +7955,7 @@ data:
             {
                 "datasource": {
                     "type": "prometheus",
-                    "uid": "PBFA97CFB590B2093"
+                    "uid": "${datasource}"
                 },
                 "fieldConfig": {
                     "defaults": {
@@ -7990,7 +8032,7 @@ data:
                     {
                         "datasource": {
                             "type": "prometheus",
-                            "uid": "PBFA97CFB590B2093"
+                            "uid": "${datasource}"
                         },
                         "editorMode": "code",
                         "expr": "simplyblock_snode_write_operations_total{cluster=~\"$cluster\",snode=~\"$node\"}",
@@ -8005,7 +8047,7 @@ data:
             {
                 "datasource": {
                     "type": "prometheus",
-                    "uid": "PBFA97CFB590B2093"
+                    "uid": "${datasource}"
                 },
                 "fieldConfig": {
                     "defaults": {
@@ -8082,7 +8124,7 @@ data:
                     {
                         "datasource": {
                             "type": "prometheus",
-                            "uid": "PBFA97CFB590B2093"
+                            "uid": "${datasource}"
                         },
                         "editorMode": "code",
                         "expr": "rate(simplyblock_snode_write_operations_total{cluster=~\"$cluster\",snode=~\"$node\"}[$__rate_interval])",
@@ -8097,7 +8139,7 @@ data:
             {
                 "datasource": {
                     "type": "prometheus",
-                    "uid": "PBFA97CFB590B2093"
+                    "uid": "${datasource}"
                 },
                 "fieldConfig": {
                     "defaults": {
@@ -8175,7 +8217,7 @@ data:
                     {
                         "datasource": {
                             "type": "prometheus",
-                            "uid": "PBFA97CFB590B2093"
+                            "uid": "${datasource}"
                         },
                         "editorMode": "code",
                         "expr": "rate(simplyblock_snode_write_latency_ticks_total{cluster=~\"$cluster\",snode=~\"$node\"}[$__rate_interval]) / 1000",
@@ -8203,7 +8245,7 @@ data:
             {
                 "datasource": {
                     "type": "prometheus",
-                    "uid": "PBFA97CFB590B2093"
+                    "uid": "${datasource}"
                 },
                 "fieldConfig": {
                     "defaults": {
@@ -8281,7 +8323,7 @@ data:
                     {
                         "datasource": {
                             "type": "prometheus",
-                            "uid": "PBFA97CFB590B2093"
+                            "uid": "${datasource}"
                         },
                         "editorMode": "code",
                         "expr": "simplyblock_snode_read_bytes_total{cluster=~\"$cluster\",snode=~\"$node\"}",
@@ -8296,7 +8338,7 @@ data:
             {
                 "datasource": {
                     "type": "prometheus",
-                    "uid": "PBFA97CFB590B2093"
+                    "uid": "${datasource}"
                 },
                 "fieldConfig": {
                     "defaults": {
@@ -8374,7 +8416,7 @@ data:
                     {
                         "datasource": {
                             "type": "prometheus",
-                            "uid": "PBFA97CFB590B2093"
+                            "uid": "${datasource}"
                         },
                         "editorMode": "code",
                         "expr": "rate(simplyblock_snode_read_bytes_total{cluster=~\"$cluster\",snode=~\"$node\"}[$__rate_interval])",
@@ -8389,7 +8431,7 @@ data:
             {
                 "datasource": {
                     "type": "prometheus",
-                    "uid": "PBFA97CFB590B2093"
+                    "uid": "${datasource}"
                 },
                 "fieldConfig": {
                     "defaults": {
@@ -8467,7 +8509,7 @@ data:
                     {
                         "datasource": {
                             "type": "prometheus",
-                            "uid": "PBFA97CFB590B2093"
+                            "uid": "${datasource}"
                         },
                         "editorMode": "code",
                         "expr": "rate(simplyblock_snode_read_latency_ticks_total{cluster=~\"$cluster\",snode=~\"$node\"}[$__rate_interval])",
@@ -8482,7 +8524,7 @@ data:
             {
                 "datasource": {
                     "type": "prometheus",
-                    "uid": "PBFA97CFB590B2093"
+                    "uid": "${datasource}"
                 },
                 "fieldConfig": {
                     "defaults": {
@@ -8559,7 +8601,7 @@ data:
                     {
                         "datasource": {
                             "type": "prometheus",
-                            "uid": "PBFA97CFB590B2093"
+                            "uid": "${datasource}"
                         },
                         "editorMode": "code",
                         "expr": "simplyblock_snode_read_operations_total{cluster=~\"$cluster\",snode=~\"$node\"}",
@@ -8574,7 +8616,7 @@ data:
             {
                 "datasource": {
                     "type": "prometheus",
-                    "uid": "PBFA97CFB590B2093"
+                    "uid": "${datasource}"
                 },
                 "fieldConfig": {
                     "defaults": {
@@ -8651,7 +8693,7 @@ data:
                     {
                         "datasource": {
                             "type": "prometheus",
-                            "uid": "PBFA97CFB590B2093"
+                            "uid": "${datasource}"
                         },
                         "editorMode": "code",
                         "expr": "rate(simplyblock_snode_read_operations_total{cluster=~\"$cluster\",snode=~\"$node\"}[$__rate_interval])",
@@ -8666,7 +8708,7 @@ data:
             {
                 "datasource": {
                     "type": "prometheus",
-                    "uid": "PBFA97CFB590B2093"
+                    "uid": "${datasource}"
                 },
                 "fieldConfig": {
                     "defaults": {
@@ -8743,7 +8785,7 @@ data:
                     {
                         "datasource": {
                             "type": "prometheus",
-                            "uid": "PBFA97CFB590B2093"
+                            "uid": "${datasource}"
                         },
                         "editorMode": "code",
                         "expr": "simplyblock_snode_read_latency_ticks_total{cluster=~\"$cluster\",snode=~\"$node\"}",
@@ -8771,7 +8813,7 @@ data:
             {
                 "datasource": {
                     "type": "prometheus",
-                    "uid": "PBFA97CFB590B2093"
+                    "uid": "${datasource}"
                 },
                 "fieldConfig": {
                     "defaults": {
@@ -8848,7 +8890,7 @@ data:
                     {
                         "datasource": {
                             "type": "prometheus",
-                            "uid": "PBFA97CFB590B2093"
+                            "uid": "${datasource}"
                         },
                         "editorMode": "code",
                         "expr": "simplyblock_snode_unmap_latency_ticks_total{cluster=~\"$cluster\",snode=~\"$node\"}",
@@ -8863,7 +8905,7 @@ data:
             {
                 "datasource": {
                     "type": "prometheus",
-                    "uid": "PBFA97CFB590B2093"
+                    "uid": "${datasource}"
                 },
                 "fieldConfig": {
                     "defaults": {
@@ -8941,7 +8983,7 @@ data:
                     {
                         "datasource": {
                             "type": "prometheus",
-                            "uid": "PBFA97CFB590B2093"
+                            "uid": "${datasource}"
                         },
                         "editorMode": "code",
                         "expr": "rate(simplyblock_snode_unmap_bytes_total{cluster=~\"$cluster\",snode=~\"$node\"}[$__rate_interval])",
@@ -8956,7 +8998,7 @@ data:
             {
                 "datasource": {
                     "type": "prometheus",
-                    "uid": "PBFA97CFB590B2093"
+                    "uid": "${datasource}"
                 },
                 "description": "",
                 "fieldConfig": {
@@ -9035,7 +9077,7 @@ data:
                     {
                         "datasource": {
                             "type": "prometheus",
-                            "uid": "PBFA97CFB590B2093"
+                            "uid": "${datasource}"
                         },
                         "editorMode": "code",
                         "expr": "rate(simplyblock_snode_unmap_latency_ticks_total{cluster=~\"$cluster\",snode=~\"$node\"}[$__rate_interval])",
@@ -9050,7 +9092,7 @@ data:
             {
                 "datasource": {
                     "type": "prometheus",
-                    "uid": "PBFA97CFB590B2093"
+                    "uid": "${datasource}"
                 },
                 "fieldConfig": {
                     "defaults": {
@@ -9152,7 +9194,7 @@ data:
                     {
                         "datasource": {
                             "type": "prometheus",
-                            "uid": "PBFA97CFB590B2093"
+                            "uid": "${datasource}"
                         },
                         "editorMode": "code",
                         "expr": "rate(simplyblock_snode_unmap_operations_total{cluster=~\"$cluster\",snode=~\"$node\"}[$__rate_interval])",
@@ -9167,7 +9209,7 @@ data:
             {
                 "datasource": {
                     "type": "prometheus",
-                    "uid": "PBFA97CFB590B2093"
+                    "uid": "${datasource}"
                 },
                 "fieldConfig": {
                     "defaults": {
@@ -9244,7 +9286,7 @@ data:
                     {
                         "datasource": {
                             "type": "prometheus",
-                            "uid": "PBFA97CFB590B2093"
+                            "uid": "${datasource}"
                         },
                         "editorMode": "code",
                         "expr": "simplyblock_snode_unmap_operations_total{cluster=~\"$cluster\",snode=~\"$node\"}",
@@ -9259,7 +9301,7 @@ data:
             {
                 "datasource": {
                     "type": "prometheus",
-                    "uid": "PBFA97CFB590B2093"
+                    "uid": "${datasource}"
                 },
                 "fieldConfig": {
                     "defaults": {
@@ -9337,7 +9379,7 @@ data:
                     {
                         "datasource": {
                             "type": "prometheus",
-                            "uid": "PBFA97CFB590B2093"
+                            "uid": "${datasource}"
                         },
                         "editorMode": "code",
                         "expr": "simplyblock_snode_unmap_bytes_total{cluster=~\"$cluster\",snode=~\"$node\"}",
@@ -9365,7 +9407,7 @@ data:
             {
                 "datasource": {
                     "type": "prometheus",
-                    "uid": "PBFA97CFB590B2093"
+                    "uid": "${datasource}"
                 },
                 "fieldConfig": {
                     "defaults": {
@@ -9442,7 +9484,7 @@ data:
                     {
                         "datasource": {
                             "type": "prometheus",
-                            "uid": "PBFA97CFB590B2093"
+                            "uid": "${datasource}"
                         },
                         "editorMode": "code",
                         "expr": "simplyblock_snode_health_check{cluster=~\"$cluster\",snode=~\"$node\"}",
@@ -9470,7 +9512,7 @@ data:
             {
                 "datasource": {
                     "type": "prometheus",
-                    "uid": "PBFA97CFB590B2093"
+                    "uid": "${datasource}"
                 },
                 "fieldConfig": {
                     "defaults": {
@@ -9547,7 +9589,7 @@ data:
                     {
                         "datasource": {
                             "type": "prometheus",
-                            "uid": "PBFA97CFB590B2093"
+                            "uid": "${datasource}"
                         },
                         "editorMode": "code",
                         "expr": "100 * rate(simplyblock_snode_thread_busy_ticks_total{cluster=~\"$cluster\",snode=~\"$node\"}[$__rate_interval]) / on(cluster,cluster_name,snode,hostname,core_id) group_left(thread_name) (rate(simplyblock_snode_reactor_busy_ticks_total{cluster=~\"$cluster\",snode=~\"$node\"}[$__rate_interval]) + rate(simplyblock_snode_reactor_idle_ticks_total{cluster=~\"$cluster\",snode=~\"$node\"}[$__rate_interval]))",
@@ -9562,7 +9604,7 @@ data:
             {
                 "datasource": {
                     "type": "prometheus",
-                    "uid": "PBFA97CFB590B2093"
+                    "uid": "${datasource}"
                 },
                 "fieldConfig": {
                     "defaults": {
@@ -9639,7 +9681,7 @@ data:
                     {
                         "datasource": {
                             "type": "prometheus",
-                            "uid": "PBFA97CFB590B2093"
+                            "uid": "${datasource}"
                         },
                         "editorMode": "code",
                         "expr": "100 * (rate(simplyblock_snode_reactor_busy_ticks_total{cluster=~\"$cluster\",snode=~\"$node\"}[$__rate_interval]) + rate(simplyblock_snode_reactor_irq_ticks_total{cluster=~\"$cluster\",snode=~\"$node\"}[$__rate_interval]) + rate(simplyblock_snode_reactor_sys_ticks_total{cluster=~\"$cluster\",snode=~\"$node\"}[$__rate_interval])) / ((rate(simplyblock_snode_reactor_busy_ticks_total{cluster=~\"$cluster\",snode=~\"$node\"}[$__rate_interval]) + rate(simplyblock_snode_reactor_irq_ticks_total{cluster=~\"$cluster\",snode=~\"$node\"}[$__rate_interval]) + rate(simplyblock_snode_reactor_sys_ticks_total{cluster=~\"$cluster\",snode=~\"$node\"}[$__rate_interval])) + rate(simplyblock_snode_reactor_idle_ticks_total{cluster=~\"$cluster\",snode=~\"$node\"}[$__rate_interval]))",
@@ -9658,6 +9700,19 @@ data:
         "tags": [],
         "templating": {
             "list": [
+              {
+                "name": "datasource",
+                "label": "Data source",
+                "type": "datasource",
+                "query": "prometheus",
+                "current": {},
+                "hide": 0,
+                "includeAll": false,
+                "multi": false,
+                "options": [],
+                "refresh": 1,
+                "regex": ""
+              },
                 {
                     "current": {
                         "selected": false,
@@ -9666,7 +9721,7 @@ data:
                     },
                     "datasource": {
                         "type": "prometheus",
-                        "uid": "PBFA97CFB590B2093"
+                        "uid": "${datasource}"
                     },
                     "definition": "query_result((cluster_read_io{cluster=~\".*\"}  and on() (absent(_{_=\"admin\"}) and absent(_{_=\"${__user.login}\"}))) or on() (cluster_read_io{cluster=\"${__user.login}\"}  unless on() (absent(_{_!=\"admin\"}) and absent(_{_=\"${user.login}\"}))))",
                     "description": "cluster",
@@ -9699,7 +9754,7 @@ data:
                     },
                     "datasource": {
                         "type": "prometheus",
-                        "uid": "PBFA97CFB590B2093"
+                        "uid": "${datasource}"
                     },
                     "definition": "query_result(device_size_total{cluster=~\"$cluster\"})",
                     "hide": 0,
@@ -9781,7 +9836,7 @@ data:
             {
                 "datasource": {
                     "type": "prometheus",
-                    "uid": "PBFA97CFB590B2093"
+                    "uid": "${datasource}"
                 },
                 "fieldConfig": {
                     "defaults": {
@@ -9859,7 +9914,7 @@ data:
                     {
                         "datasource": {
                             "type": "prometheus",
-                            "uid": "PBFA97CFB590B2093"
+                            "uid": "${datasource}"
                         },
                         "editorMode": "code",
                         "expr": "simplyblock_pool_size_total_bytes{cluster=\"$cluster\",pool=\"$pool\"}",
@@ -9874,7 +9929,7 @@ data:
             {
                 "datasource": {
                     "type": "prometheus",
-                    "uid": "PBFA97CFB590B2093"
+                    "uid": "${datasource}"
                 },
                 "fieldConfig": {
                     "defaults": {
@@ -9952,7 +10007,7 @@ data:
                     {
                         "datasource": {
                             "type": "prometheus",
-                            "uid": "PBFA97CFB590B2093"
+                            "uid": "${datasource}"
                         },
                         "editorMode": "code",
                         "expr": "simplyblock_pool_size_free_bytes{cluster=\"$cluster\",pool=\"$pool\"}",
@@ -9967,7 +10022,7 @@ data:
             {
                 "datasource": {
                     "type": "prometheus",
-                    "uid": "PBFA97CFB590B2093"
+                    "uid": "${datasource}"
                 },
                 "fieldConfig": {
                     "defaults": {
@@ -10045,7 +10100,7 @@ data:
                     {
                         "datasource": {
                             "type": "prometheus",
-                            "uid": "PBFA97CFB590B2093"
+                            "uid": "${datasource}"
                         },
                         "editorMode": "code",
                         "expr": "simplyblock_pool_size_used_bytes{cluster=\"$cluster\",pool=\"$pool\"}",
@@ -10060,7 +10115,7 @@ data:
             {
                 "datasource": {
                     "type": "prometheus",
-                    "uid": "PBFA97CFB590B2093"
+                    "uid": "${datasource}"
                 },
                 "fieldConfig": {
                     "defaults": {
@@ -10138,7 +10193,7 @@ data:
                     {
                         "datasource": {
                             "type": "prometheus",
-                            "uid": "PBFA97CFB590B2093"
+                            "uid": "${datasource}"
                         },
                         "editorMode": "code",
                         "expr": "100 * simplyblock_pool_size_used_bytes{cluster=\"$cluster\",pool=\"$pool\"} / simplyblock_pool_size_total_bytes{cluster=\"$cluster\",pool=\"$pool\"}",
@@ -10166,7 +10221,7 @@ data:
             {
                 "datasource": {
                     "type": "prometheus",
-                    "uid": "PBFA97CFB590B2093"
+                    "uid": "${datasource}"
                 },
                 "fieldConfig": {
                     "defaults": {
@@ -10244,7 +10299,7 @@ data:
                     {
                         "datasource": {
                             "type": "prometheus",
-                            "uid": "PBFA97CFB590B2093"
+                            "uid": "${datasource}"
                         },
                         "editorMode": "code",
                         "expr": "simplyblock_pool_write_bytes_total{cluster=\"$cluster\",pool=\"$pool\"}",
@@ -10259,7 +10314,7 @@ data:
             {
                 "datasource": {
                     "type": "prometheus",
-                    "uid": "PBFA97CFB590B2093"
+                    "uid": "${datasource}"
                 },
                 "fieldConfig": {
                     "defaults": {
@@ -10337,7 +10392,7 @@ data:
                     {
                         "datasource": {
                             "type": "prometheus",
-                            "uid": "PBFA97CFB590B2093"
+                            "uid": "${datasource}"
                         },
                         "editorMode": "code",
                         "expr": "rate(simplyblock_pool_write_bytes_total{cluster=\"$cluster\",pool=\"$pool\"}[$__rate_interval])",
@@ -10352,7 +10407,7 @@ data:
             {
                 "datasource": {
                     "type": "prometheus",
-                    "uid": "PBFA97CFB590B2093"
+                    "uid": "${datasource}"
                 },
                 "fieldConfig": {
                     "defaults": {
@@ -10429,7 +10484,7 @@ data:
                     {
                         "datasource": {
                             "type": "prometheus",
-                            "uid": "PBFA97CFB590B2093"
+                            "uid": "${datasource}"
                         },
                         "editorMode": "code",
                         "expr": "simplyblock_pool_write_latency_ticks_total{cluster=\"$cluster\",pool=\"$pool\"}",
@@ -10444,7 +10499,7 @@ data:
             {
                 "datasource": {
                     "type": "prometheus",
-                    "uid": "PBFA97CFB590B2093"
+                    "uid": "${datasource}"
                 },
                 "fieldConfig": {
                     "defaults": {
@@ -10521,7 +10576,7 @@ data:
                     {
                         "datasource": {
                             "type": "prometheus",
-                            "uid": "PBFA97CFB590B2093"
+                            "uid": "${datasource}"
                         },
                         "editorMode": "code",
                         "expr": "simplyblock_pool_write_operations_total{cluster=\"$cluster\",pool=\"$pool\"}",
@@ -10536,7 +10591,7 @@ data:
             {
                 "datasource": {
                     "type": "prometheus",
-                    "uid": "PBFA97CFB590B2093"
+                    "uid": "${datasource}"
                 },
                 "fieldConfig": {
                     "defaults": {
@@ -10613,7 +10668,7 @@ data:
                     {
                         "datasource": {
                             "type": "prometheus",
-                            "uid": "PBFA97CFB590B2093"
+                            "uid": "${datasource}"
                         },
                         "editorMode": "code",
                         "expr": "rate(simplyblock_pool_write_operations_total{cluster=\"$cluster\",pool=\"$pool\"}[$__rate_interval])",
@@ -10628,7 +10683,7 @@ data:
             {
                 "datasource": {
                     "type": "prometheus",
-                    "uid": "PBFA97CFB590B2093"
+                    "uid": "${datasource}"
                 },
                 "fieldConfig": {
                     "defaults": {
@@ -10706,7 +10761,7 @@ data:
                     {
                         "datasource": {
                             "type": "prometheus",
-                            "uid": "PBFA97CFB590B2093"
+                            "uid": "${datasource}"
                         },
                         "editorMode": "code",
                         "expr": "rate(simplyblock_pool_write_latency_ticks_total{cluster=\"$cluster\",pool=\"$pool\"}[$__rate_interval]) / 1000",
@@ -10734,7 +10789,7 @@ data:
             {
                 "datasource": {
                     "type": "prometheus",
-                    "uid": "PBFA97CFB590B2093"
+                    "uid": "${datasource}"
                 },
                 "fieldConfig": {
                     "defaults": {
@@ -10812,7 +10867,7 @@ data:
                     {
                         "datasource": {
                             "type": "prometheus",
-                            "uid": "PBFA97CFB590B2093"
+                            "uid": "${datasource}"
                         },
                         "editorMode": "code",
                         "expr": "simplyblock_pool_read_bytes_total{cluster=\"$cluster\",pool=\"$pool\"}",
@@ -10827,7 +10882,7 @@ data:
             {
                 "datasource": {
                     "type": "prometheus",
-                    "uid": "PBFA97CFB590B2093"
+                    "uid": "${datasource}"
                 },
                 "fieldConfig": {
                     "defaults": {
@@ -10905,7 +10960,7 @@ data:
                     {
                         "datasource": {
                             "type": "prometheus",
-                            "uid": "PBFA97CFB590B2093"
+                            "uid": "${datasource}"
                         },
                         "editorMode": "code",
                         "expr": "rate(simplyblock_pool_read_bytes_total{cluster=\"$cluster\",pool=\"$pool\"}[$__rate_interval])",
@@ -10920,7 +10975,7 @@ data:
             {
                 "datasource": {
                     "type": "prometheus",
-                    "uid": "PBFA97CFB590B2093"
+                    "uid": "${datasource}"
                 },
                 "fieldConfig": {
                     "defaults": {
@@ -10997,7 +11052,7 @@ data:
                     {
                         "datasource": {
                             "type": "prometheus",
-                            "uid": "PBFA97CFB590B2093"
+                            "uid": "${datasource}"
                         },
                         "editorMode": "code",
                         "expr": "rate(simplyblock_pool_read_latency_ticks_total{cluster=\"$cluster\",pool=\"$pool\"}[$__rate_interval])",
@@ -11012,7 +11067,7 @@ data:
             {
                 "datasource": {
                     "type": "prometheus",
-                    "uid": "PBFA97CFB590B2093"
+                    "uid": "${datasource}"
                 },
                 "fieldConfig": {
                     "defaults": {
@@ -11089,7 +11144,7 @@ data:
                     {
                         "datasource": {
                             "type": "prometheus",
-                            "uid": "PBFA97CFB590B2093"
+                            "uid": "${datasource}"
                         },
                         "editorMode": "code",
                         "expr": "simplyblock_pool_read_operations_total{cluster=\"$cluster\",pool=\"$pool\"}",
@@ -11104,7 +11159,7 @@ data:
             {
                 "datasource": {
                     "type": "prometheus",
-                    "uid": "PBFA97CFB590B2093"
+                    "uid": "${datasource}"
                 },
                 "fieldConfig": {
                     "defaults": {
@@ -11181,7 +11236,7 @@ data:
                     {
                         "datasource": {
                             "type": "prometheus",
-                            "uid": "PBFA97CFB590B2093"
+                            "uid": "${datasource}"
                         },
                         "editorMode": "code",
                         "expr": "rate(simplyblock_pool_read_operations_total{cluster=\"$cluster\",pool=\"$pool\"}[$__rate_interval])",
@@ -11196,7 +11251,7 @@ data:
             {
                 "datasource": {
                     "type": "prometheus",
-                    "uid": "PBFA97CFB590B2093"
+                    "uid": "${datasource}"
                 },
                 "fieldConfig": {
                     "defaults": {
@@ -11273,7 +11328,7 @@ data:
                     {
                         "datasource": {
                             "type": "prometheus",
-                            "uid": "PBFA97CFB590B2093"
+                            "uid": "${datasource}"
                         },
                         "editorMode": "code",
                         "expr": "simplyblock_pool_read_latency_ticks_total{cluster=\"$cluster\",pool=\"$pool\"}",
@@ -11301,7 +11356,7 @@ data:
             {
                 "datasource": {
                     "type": "prometheus",
-                    "uid": "PBFA97CFB590B2093"
+                    "uid": "${datasource}"
                 },
                 "fieldConfig": {
                     "defaults": {
@@ -11378,7 +11433,7 @@ data:
                     {
                         "datasource": {
                             "type": "prometheus",
-                            "uid": "PBFA97CFB590B2093"
+                            "uid": "${datasource}"
                         },
                         "editorMode": "code",
                         "expr": "simplyblock_pool_unmap_latency_ticks_total{cluster=\"$cluster\",pool=\"$pool\"}",
@@ -11393,7 +11448,7 @@ data:
             {
                 "datasource": {
                     "type": "prometheus",
-                    "uid": "PBFA97CFB590B2093"
+                    "uid": "${datasource}"
                 },
                 "fieldConfig": {
                     "defaults": {
@@ -11471,7 +11526,7 @@ data:
                     {
                         "datasource": {
                             "type": "prometheus",
-                            "uid": "PBFA97CFB590B2093"
+                            "uid": "${datasource}"
                         },
                         "editorMode": "code",
                         "expr": "rate(simplyblock_pool_unmap_bytes_total{cluster=\"$cluster\",pool=\"$pool\"}[$__rate_interval])",
@@ -11486,7 +11541,7 @@ data:
             {
                 "datasource": {
                     "type": "prometheus",
-                    "uid": "PBFA97CFB590B2093"
+                    "uid": "${datasource}"
                 },
                 "description": "",
                 "fieldConfig": {
@@ -11564,7 +11619,7 @@ data:
                     {
                         "datasource": {
                             "type": "prometheus",
-                            "uid": "PBFA97CFB590B2093"
+                            "uid": "${datasource}"
                         },
                         "editorMode": "code",
                         "expr": "rate(simplyblock_pool_unmap_latency_ticks_total{cluster=\"$cluster\",pool=\"$pool\"}[$__rate_interval])",
@@ -11579,7 +11634,7 @@ data:
             {
                 "datasource": {
                     "type": "prometheus",
-                    "uid": "PBFA97CFB590B2093"
+                    "uid": "${datasource}"
                 },
                 "fieldConfig": {
                     "defaults": {
@@ -11681,7 +11736,7 @@ data:
                     {
                         "datasource": {
                             "type": "prometheus",
-                            "uid": "PBFA97CFB590B2093"
+                            "uid": "${datasource}"
                         },
                         "editorMode": "code",
                         "expr": "rate(simplyblock_pool_unmap_operations_total{cluster=\"$cluster\",pool=\"$pool\"}[$__rate_interval])",
@@ -11696,7 +11751,7 @@ data:
             {
                 "datasource": {
                     "type": "prometheus",
-                    "uid": "PBFA97CFB590B2093"
+                    "uid": "${datasource}"
                 },
                 "fieldConfig": {
                     "defaults": {
@@ -11773,7 +11828,7 @@ data:
                     {
                         "datasource": {
                             "type": "prometheus",
-                            "uid": "PBFA97CFB590B2093"
+                            "uid": "${datasource}"
                         },
                         "editorMode": "code",
                         "expr": "simplyblock_pool_unmap_operations_total{cluster=\"$cluster\",pool=\"$pool\"}",
@@ -11788,7 +11843,7 @@ data:
             {
                 "datasource": {
                     "type": "prometheus",
-                    "uid": "PBFA97CFB590B2093"
+                    "uid": "${datasource}"
                 },
                 "fieldConfig": {
                     "defaults": {
@@ -11866,7 +11921,7 @@ data:
                     {
                         "datasource": {
                             "type": "prometheus",
-                            "uid": "PBFA97CFB590B2093"
+                            "uid": "${datasource}"
                         },
                         "editorMode": "code",
                         "expr": "simplyblock_pool_unmap_bytes_total{cluster=\"$cluster\",pool=\"$pool\"}",
@@ -11885,6 +11940,19 @@ data:
         "tags": [],
         "templating": {
             "list": [
+              {
+                "name": "datasource",
+                "label": "Data source",
+                "type": "datasource",
+                "query": "prometheus",
+                "current": {},
+                "hide": 0,
+                "includeAll": false,
+                "multi": false,
+                "options": [],
+                "refresh": 1,
+                "regex": ""
+              },
                 {
                     "current": {
                         "selected": false,
@@ -11893,7 +11961,7 @@ data:
                     },
                     "datasource": {
                         "type": "prometheus",
-                        "uid": "PBFA97CFB590B2093"
+                        "uid": "${datasource}"
                     },
                     "definition": "query_result((cluster_read_io{cluster=~\".*\"}  and on() (absent(_{_=\"admin\"}) and absent(_{_=\"${__user.login}\"}))) or on() (cluster_read_io{cluster=\"${__user.login}\"}  unless on() (absent(_{_!=\"admin\"}) and absent(_{_=\"${user.login}\"}))))",
                     "description": "cluster",
@@ -11954,7 +12022,7 @@ data:
         "version": 5,
         "weekStart": ""
     }
-{{- if .Values.controlplane.foundationdb.exporter.enabled }}
+{{- if and $observability.enabled .Values.controlplane.foundationdb.exporter.enabled }}
 ---
 apiVersion: v1
 kind: ConfigMap

@@ -9,6 +9,7 @@
 # template reads looks like a working setting. These cases assert that the
 # Graylog retention period and the pull policies of Graylog and Grafana
 # reach the objects they configure, and so do Graylog's sizing and journal.
+# They also assert that the dashboards can be installed without the stack.
 set -euo pipefail
 
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -133,6 +134,36 @@ out="$(render)"
   fail "grafana does not roll when its datasource ConfigMap changes"
 [[ "$(query "$out" 'select(.kind == "Deployment" and .metadata.name == "simplyblock-grafana") | .spec.template.metadata.annotations["checksum/config"]')" != "unset" ]] ||
   fail "grafana pod template has no checksum/config annotation"
+
+# The dashboards can be installed for a Grafana the cluster already runs,
+# without the stack. The FoundationDB one is left out: its exporter runs only
+# with the stack.
+dashboards() {
+  query "$1" 'select(.kind == "ConfigMap" and .metadata.labels.grafana_dashboard == "1") | .metadata.name' |
+    sed 's/^simplyblock-grafana-dashboard-//' | sort | paste -sd' ' -
+}
+stack_on="$(render)"
+[[ "$(dashboards "$stack_on")" == "cluster devices fdb lvols nodes operator pools" ]] ||
+  fail "the stack installs the dashboards: $(dashboards "$stack_on"), want all seven"
+stack_off="$(render --set controlplane.observability.enabled=false)"
+[[ "$(dashboards "$stack_off")" == "unset" ]] ||
+  fail "dashboards are installed by default: $(dashboards "$stack_off")"
+out="$(render --set controlplane.observability.enabled=false --set controlplane.observability.dashboards.enabled=true)"
+[[ "$(dashboards "$out")" == "cluster devices lvols nodes operator pools" ]] ||
+  fail "dashboards.enabled without the stack installs: $(dashboards "$out"), want all but fdb"
+objects() { query "$1" 'select(.kind != null and .metadata.labels.grafana_dashboard != "1") | .kind + "/" + .metadata.name' | sort; }
+[[ "$(objects "$out")" == "$(objects "$stack_off")" ]] ||
+  fail "dashboards.enabled installs more than dashboards: $(diff <(objects "$stack_off") <(objects "$out"))"
+
+# Another Grafana does not have the bundled one's datasource, so every
+# dashboard reads the one picked in its own datasource variable.
+for name in cluster devices lvols nodes operator pools; do
+  json="$(query "$stack_on" "select(.metadata.name == \"simplyblock-grafana-dashboard-$name\") | .data[]")"
+  sources="$(jq -r '[.. | objects | .datasource? | objects | select(.type == "prometheus") | .uid] | unique | join(" ")' <<<"$json")"
+  [[ "$sources" == '${datasource}' ]] || fail "$name reads the datasources $sources, want \${datasource}"
+  [[ "$(jq -r '.templating.list[0] | .name + " " + .type + " " + (.query | tostring)' <<<"$json")" == "datasource datasource prometheus" ]] ||
+    fail "$name does not list a Prometheus datasource variable first"
+done
 
 if [[ "$failures" -gt 0 ]]; then
   echo "$failures failure(s)"
