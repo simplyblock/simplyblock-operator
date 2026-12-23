@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# Rewrites the operator chart's simplyblock, operator, and CSI image tags to a
-# release version, for the packaging step of the release pipeline.
+# Rewrites the simplyblock, operator, and CSI image tags of the operator chart or
+# the spdk-csi chart to a release version, for the packaging step of the release
+# pipeline. The spdk-csi chart has no operator image.
 #
 # values.yaml on this release branch pins the tags of the release it was cut
 # from. A published release has to name the images that release built instead,
@@ -52,9 +53,11 @@ mv "$VALUES.stamped" "$VALUES"
 stamped_operator="$("$YQ" -r '.image.operator.tag' "$VALUES")"
 stamped_csi="$("$YQ" -r '.image.csi.tag' "$VALUES")"
 stamped_simplyblock="$("$YQ" -r '.image.simplyblock.tag' "$VALUES")"
-if [ "$stamped_operator" != "$TAG" ] || [ "$stamped_csi" != "$TAG" ] || [ "$stamped_simplyblock" != "$VERSION" ]; then
-  echo "$(basename "$0"): the image tags did not take: operator is '$stamped_operator' (want '$TAG'), csi is '$stamped_csi' (want '$TAG'), simplyblock is '$stamped_simplyblock' (want '$VERSION')" >&2
+want_operator="$TAG"
+[ "$("$YQ" -r '.name' "$CHART/Chart.yaml")" = "spdk-csi" ] && want_operator=null
+if [ "$stamped_operator" != "$want_operator" ] || [ "$stamped_csi" != "$TAG" ] || [ "$stamped_simplyblock" != "$VERSION" ]; then
+  echo "$(basename "$0"): the image tags did not take: operator is '$stamped_operator' (want '$want_operator'), csi is '$stamped_csi' (want '$TAG'), simplyblock is '$stamped_simplyblock' (want '$VERSION')" >&2
   exit 1
 fi
 
-echo "Stamped $VALUES: image.operator.tag=$TAG, image.csi.tag=$TAG, image.simplyblock.tag=$VERSION"
+echo "Stamped $VALUES: image.operator.tag=$stamped_operator, image.csi.tag=$TAG, image.simplyblock.tag=$VERSION"

@@ -79,8 +79,10 @@ jobs:
   # 4. release csi (package spdk-csi chart -> artifact helm-charts-csi)
   release-csi:
     name: Release csi
-    needs: build-operator
+    needs: [setup, build-operator]
     uses: ./.github/workflows/csi_chart_release.yaml
+    with:
+      version: ${{ needs.setup.outputs.version }}
     secrets: inherit
 
   # 5. release operator (quay images + OLM bundle)

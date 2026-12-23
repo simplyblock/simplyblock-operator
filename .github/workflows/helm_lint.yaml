@@ -6,10 +6,14 @@ on:
       - main
     paths:
       - "helm-charts/charts/simplyblock-operator/**"
+      - "csi-driver/charts/spdk-csi/latest/**"
+      - "helm-charts/scripts/stamp-release-version.sh"
       - ".github/workflows/helm_lint.yaml"
   pull_request:
     paths:
       - "helm-charts/charts/simplyblock-operator/**"
+      - "csi-driver/charts/spdk-csi/latest/**"
+      - "helm-charts/scripts/stamp-release-version.sh"
       - ".github/workflows/helm_lint.yaml"
 
 jobs:
@@ -38,3 +42,5 @@ jobs:
         run: |
           cp -R helm-charts/charts/simplyblock-operator "$RUNNER_TEMP/chart"
           helm-charts/scripts/stamp-release-version.sh "$RUNNER_TEMP/chart" v0.0.0-lint
+          cp -R csi-driver/charts/spdk-csi/latest/spdk-csi "$RUNNER_TEMP/csi-chart"
+          helm-charts/scripts/stamp-release-version.sh "$RUNNER_TEMP/csi-chart" v0.0.0-lint
