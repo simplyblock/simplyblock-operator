@@ -33,6 +33,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 
 	corev1 "k8s.io/api/core/v1"
@@ -374,6 +375,13 @@ func (r *StorageNodeOpsReconciler) advance(
 	// two actions share can be abortable in one of them.
 	if ops.Spec.Abort {
 		if machine.CanAbort() {
+			return r.unwind(ctx, ops, current)
+		}
+		stopped, err := r.relocationStopped(ctx, ops, current)
+		if err != nil {
+			return ctrl.Result{RequeueAfter: opsRetry}, r.note(ctx, ops, err.Error())
+		}
+		if stopped {
 			return r.unwind(ctx, ops, current)
 		}
 		r.refuseAbort(ctx, ops, current)
@@ -921,11 +929,35 @@ func (r *StorageNodeOpsReconciler) clusterReady(
 				cluster.Name, reading.Status), nil
 		}
 	}
-	if reading.Rebalancing {
+	if reading.Rebalancing && !awaitedByRebalance(ops, node, reading.RebalancingWaitsOn) {
 		return false, fmt.Sprintf(
 			"cluster %s is rebalancing; the operation resumes when it settles", cluster.Name), nil
 	}
 	return true, "", nil
+}
+
+// awaitedByRebalance reports a relocation of a node that is down and that the
+// cluster's data migrations are waiting to see recover.
+//
+// Such a rebalance does not settle by itself: a migration suspended on an
+// unavailable node waits for that node, and the cluster stays rebalancing for
+// as long as it waits. A relocation of that node held until the rebalance
+// settled waited on the very thing that was waiting on it (k3s lab,
+// 2026-12-20: a node parked by a refused restart, its peers' device
+// migrations suspended on it, and the Migrate that was to bring it back held
+// on the rebalance until a restart by hand broke the circle). A relocation of
+// a node that is serving moves data the rebalance has not finished with, and
+// is held as before.
+func awaitedByRebalance(
+	ops *simplyblockv1alpha2.StorageNodeOps, node *simplyblockv1alpha2.StorageNode, waitsOn []string,
+) bool {
+	if ops.Spec.Action != simplyblockv1alpha2.StorageNodeOpsActionMigrate {
+		return false
+	}
+	if node.Status.UUID == "" || node.Status.Status == "" || !accountsForDegraded(node.Status.Status) {
+		return false
+	}
+	return slices.Contains(waitsOn, node.Status.UUID)
 }
 
 // degradedByOwnDomain reports a maintenance window, or the relocation of a node
@@ -1059,7 +1091,11 @@ func readingFromDTO(dto subscriptions.NodeDTO) NodeReading {
 		SpdkProxyImage: dto.SpdkProxyImage,
 
 		LastSpdkTermination: dto.LastSpdkTermination,
-		CoreDumps:           dto.CoreDumps,
+
+		RestartRefused:       dto.RestartRefused,
+		LastRestartRefusal:   dto.LastRestartRefusal,
+		LastRestartRefusalAt: dto.LastRestartRefusalAt,
+		CoreDumps:            dto.CoreDumps,
 	}
 }
 
