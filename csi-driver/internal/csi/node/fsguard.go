@@ -1,17 +1,18 @@
 // SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
 // SPDX-License-Identifier: Apache-2.0
 
-// The filesystem a volume is recorded as carrying, kept on its
-// PersistentVolumeClaim.
+// The filesystem a volume is recorded as carrying, and the volume the record was
+// written for, kept on its PersistentVolumeClaim.
 //
 // The content reading refuses a device it cannot read, so a blank reading is a
 // device whose first block is zero. The record is the second statement, kept
 // away from the device: a volume formatted once has the annotation, and the
 // filesystem layer does not format it on a blank first block alone. Because a
 // claim can be recreated with its annotations over a new volume (a Velero
-// file-system restore, a re-applied manifest), the layer then reads wider, and
-// formats a recorded volume only when its head is zero throughout
-// (layers.RecordedBlankSpan).
+// file-system restore, a re-applied manifest), the record names the lvol it was
+// written for. A record naming this volume is never overruled. One naming
+// another volume, or none, is checked by a wider read, and the volume is
+// formatted only when its head is zero throughout (layers.RecordedBlankSpan).
 package node
 
 import (
@@ -28,16 +29,24 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
 
+	"github.com/simplyblock/atlas/volstack/layers"
+
 	csicommon "github.com/simplyblock/csi-driver/internal/csi/common"
 	"github.com/simplyblock/csi-driver/internal/mount"
 )
 
 const (
 	// annotationOnDiskFilesystem, set on a PersistentVolumeClaim, records the
-	// filesystem that claim's volume was staged with. The node plugin writes it
-	// after the first successful stage and reads it when a device reads blank.
-	// It does not choose the filesystem of a new volume: the StorageClass does,
-	// and the record names it only for a volume whose class names none.
+	// filesystem that claim's volume was staged with and the lvol it was
+	// written for, as <filesystem>@<lvol UUID>. The node plugin writes it after
+	// every successful stage that finds it missing or different, and reads it
+	// when a device reads blank. It does not choose the filesystem of a new
+	// volume: the StorageClass does, and the record names it only for a volume
+	// whose class names none.
+	//
+	// A value without the @ and the lvol was written before records named
+	// their volume, by this driver or by the upgrade backfill. It is read as a
+	// record of no named volume, and rewritten with the lvol on the next stage.
 	annotationOnDiskFilesystem = "storage.simplyblock.io/on-disk-filesystem"
 
 	// stagedFsTypeKey is the volume-context key under which the filesystem a
@@ -86,21 +95,22 @@ func (ns *Server) persistentVolumeClaimForVolume(
 	return ns.manager.PersistentVolumeClaimByNamespaceAndName(ctx, namespace, name)
 }
 
-// annotatedFilesystem returns the filesystem the volume's claim asks to have put
-// on disk, and the empty string when the claim asks for none: that is the one
-// reading under which staging carries on with the filesystem the volume
-// capability names, exactly as it did before the annotation existed.
+// recordedFilesystem returns the record the volume's claim carries: the
+// filesystem, and whether the record was written for this volume, for another
+// one, or names none. A claim with no annotation returns no record, which is the
+// one reading under which a blank device is formatted with the filesystem the
+// volume capability names.
 //
-// It errors on the other two readings. A claim that cannot be read leaves the
-// blank probe that led here unexplained, and a claim asking for a filesystem
-// this driver does not create is an instruction that cannot be carried out, so
-// under either one, whether the device holds data is still open, so staging
-// fails rather than formatting through the doubt.
-func (ns *Server) annotatedFilesystem(
+// It errors on the other readings. A claim that cannot be read leaves the blank
+// reading that led here unexplained, and a value naming a filesystem this driver
+// does not create, or an @ with nothing on one side, is a record that cannot be
+// understood. Under any of them whether the device holds data is still open, so
+// staging fails rather than formatting through the doubt.
+func (ns *Server) recordedFilesystem(
 	ctx context.Context,
 	volumeID string,
 	volumeContext map[string]string,
-) (string, error) {
+) (layers.PriorRecord, error) {
 	pvc, err := ns.persistentVolumeClaimForVolume(ctx, volumeID, volumeContext)
 	if err != nil {
 		if apierrors.IsNotFound(err) {
@@ -108,31 +118,61 @@ func (ns *Server) annotatedFilesystem(
 		} else {
 			klog.Warningf("volume %s: failed to read %s from its claim: %v", volumeID, annotationOnDiskFilesystem, err)
 		}
-		return "", err
+		return layers.PriorRecord{}, err
 	}
 
-	fsType := strings.ToLower(strings.TrimSpace(pvc.Annotations[annotationOnDiskFilesystem]))
-	if fsType == "" {
-		return "", nil
+	value := strings.ToLower(strings.TrimSpace(pvc.Annotations[annotationOnDiskFilesystem]))
+	if value == "" {
+		return layers.PriorRecord{}, nil
 	}
+	fsType, lvolID, named := strings.Cut(value, "@")
 	if !mount.Supported(fsType) {
 		klog.Warningf(
-			"claim %s/%s asks for on-disk filesystem %q, which this driver does not create; refusing to stage it",
-			pvc.Namespace, pvc.Name, fsType,
+			"claim %s/%s records on-disk filesystem %q, which this driver does not create; refusing to stage it",
+			pvc.Namespace, pvc.Name, value,
 		)
-		return "", errors.New("unsupported filesystem type")
+		return layers.PriorRecord{}, errors.New("unsupported filesystem type")
 	}
-	return fsType, nil
+	if !named {
+		return layers.PriorRecord{FsType: fsType, Owner: layers.RecordOwnerUnnamed}, nil
+	}
+	if lvolID == "" {
+		klog.Warningf("claim %s/%s records %q, whose @ names no volume; refusing to stage it",
+			pvc.Namespace, pvc.Name, value)
+		return layers.PriorRecord{}, fmt.Errorf("the %s record %q names no volume", annotationOnDiskFilesystem, value)
+	}
+
+	this, err := recordVolumeID(volumeID)
+	if err != nil {
+		return layers.PriorRecord{}, err
+	}
+	if lvolID != this {
+		return layers.PriorRecord{FsType: fsType, Owner: layers.RecordOwnerAnotherVolume}, nil
+	}
+	return layers.PriorRecord{FsType: fsType, Owner: layers.RecordOwnerThisVolume}, nil
+}
+
+// recordVolumeID is the identity a record names its volume by: the lvol UUID of
+// the volume handle, lowercased. It is unique to the volume and immutable with
+// its PersistentVolume, and it is what a copied claim cannot carry for a new one.
+func recordVolumeID(volumeID string) (string, error) {
+	handle, err := csicommon.ParseVolumeHandle(volumeID)
+	if err != nil {
+		return "", fmt.Errorf("name the volume %s for its %s record: %w", volumeID, annotationOnDiskFilesystem, err)
+	}
+	return strings.ToLower(handle.VolumeID), nil
 }
 
 // recordOnDiskFilesystem writes the filesystem a volume was staged with onto its
-// claim, under the same annotation that requests one. The annotation is a
-// request only while the device is blank. From the first successful stage on, it
-// is the record of what is actually down there, which is why it is written back
-// rather than left as whatever was asked for.
+// claim, together with the lvol it describes: <filesystem>@<lvol UUID>. From the
+// first successful stage on, that is the record of what is actually down there,
+// and naming the volume is what keeps a copy of the claim from vouching for a
+// different one.
 //
-// It writes only when the claim does not already say this, so a volume that is
+// It writes only when the claim does not already say exactly this, so a volume
 // staged on every pod start costs one write in total rather than one per start.
+// A record naming no volume, written before records named theirs, is rewritten
+// with the lvol on its next stage, and so is a record copied from another volume.
 // Nothing here can fail staging: the volume is formatted and mounted by the time
 // this runs, and a claim that cannot be read or written is a lost note, not a
 // broken mount.
@@ -146,18 +186,25 @@ func (ns *Server) recordOnDiskFilesystem(
 		return
 	}
 
+	lvolID, err := recordVolumeID(volumeID)
+	if err != nil {
+		klog.Warningf("volume %s: cannot record the on-disk filesystem: %v", volumeID, err)
+		return
+	}
+	value := fsType + "@" + lvolID
+
 	pvc, err := ns.persistentVolumeClaimForVolume(ctx, volumeID, volumeContext)
 	if err != nil {
 		klog.Warningf("volume %s: no claim to record the on-disk filesystem on: %v", volumeID, err)
 		return
 	}
-	if pvc.Annotations[annotationOnDiskFilesystem] == fsType {
+	if pvc.Annotations[annotationOnDiskFilesystem] == value {
 		return
 	}
 
 	patch, err := json.Marshal(map[string]any{
 		"metadata": map[string]any{
-			"annotations": map[string]string{annotationOnDiskFilesystem: fsType},
+			"annotations": map[string]string{annotationOnDiskFilesystem: value},
 		},
 	})
 	if err != nil {
@@ -172,10 +219,10 @@ func (ns *Server) recordOnDiskFilesystem(
 	); err != nil {
 		klog.Warningf(
 			"volume %s: failed to record %s=%s on claim %s/%s: %v",
-			volumeID, annotationOnDiskFilesystem, fsType, pvc.Namespace, pvc.Name, err,
+			volumeID, annotationOnDiskFilesystem, value, pvc.Namespace, pvc.Name, err,
 		)
 		return
 	}
 	klog.Infof("volume %s: recorded %s=%s on claim %s/%s",
-		volumeID, annotationOnDiskFilesystem, fsType, pvc.Namespace, pvc.Name)
+		volumeID, annotationOnDiskFilesystem, value, pvc.Namespace, pvc.Name)
 }

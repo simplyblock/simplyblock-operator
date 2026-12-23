@@ -473,13 +473,30 @@ The annotation does not travel with the volume. A claim recreated from a backup
 or a manifest (a Velero file-system restore, a GitOps re-apply into a new
 namespace) carries the record of the volume it was copied from over a newly
 provisioned one, which reads blank. Taking the record's word mounts that blank
-device forever and never formats it (SFAM-2887). So a record that meets a blank
-reading is checked by a second, wider read: a head that is zero through
-`layers.RecordedBlankSpan` (2 MiB) is a volume that was never written, and it is
-formatted as the class asks; anything non-zero in that span is a volume that lost
-its first block, and it is refused. XFS and ext4 both write metadata past their
-first block within that span. An encrypted volume reads as noise whether it is new
-or not, so it stays on the record alone.
+device forever and never formats it (SFAM-2887).
+
+So the record names the volume it was written for, as
+`<filesystem>@<lvol UUID>`, and the node plugin compares that with the volume it
+stages:
+
+- A record naming this volume is never overruled. A blank head on it is a volume
+  that lost its first lvol cluster, which is 2 MiB times the data chunk count and
+  so wider than any span worth reading. It is mounted as recorded, and the mount
+  is what fails.
+- A record naming another volume was copied with its claim. One naming no volume
+  was written before records named theirs, by the driver or by the upgrade
+  backfill, and may be either. Both are checked by a second, wider read: a head
+  that is zero through `layers.RecordedBlankSpan` (2 MiB) is formatted as the
+  class asks, and anything non-zero in that span is refused. XFS and ext4 both
+  write metadata past their first block within that span. The format is logged
+  with the record it overruled.
+- Every successful stage rewrites a record that does not name this volume, so a
+  record naming none is upgraded on its volume's next stage, and a copied one
+  becomes the new volume's own.
+
+An encrypted volume reads as noise whether it is new or not, so it stays on the
+record alone, whichever volume the record names: a copy shows the record is not
+this volume's, not that this volume is empty.
 
 Its other limitation is availability: the API server is unreachable in exactly the
 cluster-wide incidents that also break a data path, and a node plugin restarted

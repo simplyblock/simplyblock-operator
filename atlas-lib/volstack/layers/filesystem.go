@@ -123,9 +123,10 @@ type FilesystemConfig struct {
 	ReservedBlocksPercent string
 
 	// PriorFormat answers what this volume is recorded as carrying, from a record
-	// kept away from the device. It is consulted only when the device reads
-	// blank, and a consumer that keeps no such record leaves it nil.
-	PriorFormat func(ctx context.Context) (string, error)
+	// kept away from the device, and which volume the record was written for. It
+	// is consulted only when the device reads blank, and a consumer that keeps no
+	// such record leaves it nil.
+	PriorFormat func(ctx context.Context) (PriorRecord, error)
 
 	// Encrypted says the bytes on this device do not mean what they read as.
 	//
@@ -150,6 +151,10 @@ type Filesystem struct {
 	cfg FilesystemConfig
 	// detected is the filesystem found on the device when the plan named none.
 	detected string
+	// formattedOver is the record the last observation decided to format
+	// over: one naming no volume or another, on a device zero through
+	// RecordedBlankSpan. Nil otherwise.
+	formattedOver *PriorRecord
 }
 
 // effective is the filesystem this layer acts with: the one the plan named,
@@ -211,6 +216,7 @@ func (f *Filesystem) Observe(ctx context.Context, below volstack.Artifact) (vols
 func (f *Filesystem) observe(
 	ctx context.Context, below volstack.Artifact,
 ) (volstack.State, blockdev.Reading, volstack.Artifact, error) {
+	f.formattedOver = nil
 	mounted, err := f.cfg.Ops.IsMountPoint(ctx, f.cfg.StagingPath)
 	if err != nil {
 		return volstack.StateAbsent, blockdev.Reading{}, volstack.Artifact{},
@@ -525,13 +531,19 @@ func (f *Filesystem) Grow(ctx context.Context, below volstack.Artifact) (volstac
 // FilesystemParams is what the record carries for this layer.
 type FilesystemParams struct {
 	FsType string `json:"fsType"`
+
+	// FormattedOverRecord is the record this layer formatted over, when it did:
+	// a record naming no volume or another one, on a device zero through
+	// RecordedBlankSpan. Nil otherwise. A consumer logs it, because the layer
+	// does not.
+	FormattedOverRecord *PriorRecord `json:"formattedOverRecord,omitempty"`
 }
 
 // Params is what a later process needs to rebuild this layer. The filesystem
 // recorded is the one the volume asked for, and a teardown needs no more than
 // that: what is actually on the device is read from the device.
 func (f *Filesystem) Params() any {
-	return FilesystemParams{FsType: f.known()}
+	return FilesystemParams{FsType: f.known(), FormattedOverRecord: f.formattedOver}
 }
 
 // agrees reports whether the filesystem on the device is the one the plan asked
@@ -568,8 +580,10 @@ func (f *Filesystem) agrees(reading blockdev.Reading) error {
 // that losing the device does not lose it. It does not travel with the device
 // either: the CSI driver keeps it on the volume's claim, and a claim recreated
 // from a backup or a manifest carries the record of a volume it no longer has.
-// So a record that meets a blank reading is checked against the device by a
-// wider read (headIsZero), and only a head that is zero throughout overrules it.
+// So the record says which volume it was written for. One written for this
+// volume is never overruled. One written for another volume, or naming none,
+// is checked against the device by a wider read (headIsZero), and only a head
+// that is zero throughout overrules it.
 func (f *Filesystem) blank(
 	ctx context.Context, reading blockdev.Reading, below volstack.Artifact,
 ) (volstack.State, blockdev.Reading, volstack.Artifact, error) {
@@ -578,7 +592,7 @@ func (f *Filesystem) blank(
 		return volstack.StateAbsent, reading, volstack.Artifact{}, nil
 	}
 
-	prior, err := f.cfg.PriorFormat(ctx)
+	record, err := f.cfg.PriorFormat(ctx)
 	if err != nil {
 		// An unreachable record is not evidence that the volume is empty, and of
 		// the two ways to be wrong here only one destroys data.
@@ -587,11 +601,17 @@ func (f *Filesystem) blank(
 				"so it is not a device this may format: %w", deviceOf(below), err)
 	}
 
+	prior := record.FsType
 	if prior == "" {
 		return volstack.StateAbsent, reading, volstack.Artifact{}, nil
 	}
 
-	if reading.Content == blockdev.ContentBlank {
+	// A record written for this volume is the statement that it was formatted,
+	// and a blank head on it is a volume that lost its first lvol cluster: no
+	// zero span settles anything there, because a lost cluster is wider than
+	// any span read. Every other record may have been copied over a new volume,
+	// and the wide read decides.
+	if reading.Content == blockdev.ContentBlank && record.Owner != RecordOwnerThisVolume {
 		zero, err := f.headIsZero(ctx, below)
 		if err != nil {
 			return volstack.StateAbsent, reading, volstack.Artifact{}, fmt.Errorf(
@@ -606,6 +626,7 @@ func (f *Filesystem) blank(
 			if f.cfg.FsType == "" {
 				f.detected = prior
 			}
+			f.formattedOver = &record
 			return volstack.StateAbsent, reading, volstack.Artifact{}, nil
 		}
 	}

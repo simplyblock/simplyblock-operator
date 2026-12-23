@@ -39,6 +39,9 @@ import (
 const (
 	extFS = "ext4"
 	xfsFS = "xfs"
+
+	// mkfsExt4 is the command a format of extFS runs.
+	mkfsExt4 = "mkfs." + extFS
 )
 
 // fakeDevice stands in for the NVMe-oF block device staging operates on.
@@ -334,7 +337,7 @@ func TestStageRefusesAFilesystemTheClassDidNotAskFor(t *testing.T) {
 // under a copied record instead (TestStageFormatsANewVolumeUnderACopiedRecord).
 //
 // Regression: 2026-09-06-staged-a-filesystem-the-class-did-not-ask-for. This
-// test pinned the record-against-class refusal before SFAM-2887; with a reader
+// test pinned the record-against-class refusal before SFAM-2887. With a reader
 // that can read wider, that refusal is reached only on encrypted volumes, which
 // TestFilesystemRefusesAnEncryptedVolumeRecordedAsAnotherFilesystem covers.
 func TestStageRefusesARecordedVolumeWithDataPastItsHead(t *testing.T) {
@@ -391,11 +394,69 @@ func TestStageFormatsANewVolumeUnderACopiedRecord(t *testing.T) {
 	if call == nil {
 		t.Fatalf("a new volume under a copied record was never formatted; the commands run were %v", *calls)
 	}
-	if call[0] != "mkfs.ext4" || call[len(call)-1] != fakeDevice {
+	if call[0] != mkfsExt4 || call[len(call)-1] != fakeDevice {
 		t.Errorf("the format ran as %v, want mkfs.ext4 against %s", call, fakeDevice)
 	}
 	if len(fm.MountPoints) != 1 {
 		t.Errorf("the formatted device was not mounted: %v", fm.MountPoints)
+	}
+}
+
+// The same restore once records name their volume: the copied annotation names
+// the lvol of the claim it was backed up from, which is not this one, and the
+// new volume is zero through its head.
+//
+// Regression: SFAM-2887.
+func TestStageFormatsANewVolumeUnderARecordOfAnotherVolume(t *testing.T) {
+	ns, calls, fm := stagingServer(t,
+		blockdev.Reading{Content: blockdev.ContentBlank},
+		[]scriptedResult{{out: ""}, {out: ""}})
+
+	guard, _ := newPVCTestNodeServer(t, annotatedPVC(extFS+"@0b1f6a2e-9c3d-4e5f-8a7b-6c5d4e3f2a1b"))
+	ns.kubeClient, ns.manager = guard.kubeClient, guard.manager
+
+	vc := stagedContext()
+	vc[csicommon.CSIStorageNamespaceKey] = pvcTestNamespace
+	vc[csicommon.CSIStorageNameKey] = pvcTestName
+
+	if err := stageThroughTheStack(t, ns, stagingDir(t), vc); err != nil {
+		t.Fatalf("stage: %v", err)
+	}
+	if call := ranFormat(calls); call == nil || call[0] != mkfsExt4 {
+		t.Fatalf("a new volume under another volume's record ran %v, want mkfs.ext4", *calls)
+	}
+	if len(fm.MountPoints) != 1 {
+		t.Errorf("the formatted device was not mounted: %v", fm.MountPoints)
+	}
+}
+
+// Regression: PR #1295 review. A volume whose own claim records it as ext4 and
+// whose head now reads zero lost its first lvol cluster; the cluster is 2 MiB
+// times the data chunk count, so the whole wide read is zero too. The record
+// names this volume, so staging never formats it: it mounts as recorded, and
+// the mount is what fails.
+func TestStageNeverFormatsAVolumeItsOwnRecordVouchesFor(t *testing.T) {
+	ns, calls, fm := stagingServer(t,
+		blockdev.Reading{Content: blockdev.ContentBlank},
+		[]scriptedResult{{out: ""}, {out: ""}})
+
+	guard, _ := newPVCTestNodeServer(t, annotatedPVC(extFS+"@"+pvcTestLvol))
+	ns.kubeClient, ns.manager = guard.kubeClient, guard.manager
+
+	vc := stagedContext()
+	vc[csicommon.CSIStorageNamespaceKey] = pvcTestNamespace
+	vc[csicommon.CSIStorageNameKey] = pvcTestName
+
+	// The fake mounter accepts the mount a real one would refuse on a lost
+	// head, which is what lets this assert the decision rather than its error.
+	if err := stageThroughTheStack(t, ns, stagingDir(t), vc); err != nil {
+		t.Fatalf("stage: %v", err)
+	}
+	if call := ranFormat(calls); call != nil {
+		t.Fatalf("formatted a volume its own claim records as ext4: %v", call)
+	}
+	if len(fm.MountPoints) != 1 || fm.MountPoints[0].Type != extFS {
+		t.Errorf("staging did not mount the volume as its recorded ext4: %v", fm.MountPoints)
 	}
 }
 
@@ -415,7 +476,7 @@ func TestStageFormatsOnlyABlankDeviceWithNoRecord(t *testing.T) {
 	if call == nil {
 		t.Fatalf("a blank device was never formatted; the commands run were %v", *calls)
 	}
-	if call[0] != "mkfs.ext4" || call[len(call)-1] != fakeDevice {
+	if call[0] != mkfsExt4 || call[len(call)-1] != fakeDevice {
 		t.Errorf("the format ran as %v, want mkfs.ext4 against %s", call, fakeDevice)
 	}
 	if len(fm.MountPoints) != 1 {

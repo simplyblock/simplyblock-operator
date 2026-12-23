@@ -240,7 +240,7 @@ a test script the probe and observe which commands staging ran. That is now the
 mounter's seam, and the node service holds only the mounter.
 
 The filesystem *annotation guard* (`persistentVolumeClaimForVolume`,
-`annotatedFilesystem`, `recordOnDiskFilesystem`) stays in `internal/csi/node`:
+`recordedFilesystem`, `recordOnDiskFilesystem`) stays in `internal/csi/node`:
 it reads and patches PVCs, which is Kubernetes-shaped policy layered on top of
 the mount primitives, not a mount primitive itself.
 

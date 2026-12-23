@@ -6,12 +6,14 @@
 //
 // The CSI driver keeps the record on the volume's claim, and a claim is a
 // portable object: a Velero file-system restore, a GitOps re-apply, or a
-// manifest copied to another namespace recreates it, annotation and all, over a
+// manifest copied to another namespace recreates it with its annotations over a
 // newly provisioned, never-written volume. Before the wider zero read below,
 // such a volume was mounted on the record's word, the mount failed on the blank
-// device, and nothing ever formatted it. The tests here pin the way out: a
-// recorded volume that reads blank is read again, further, and formatted only
-// when that read finds nothing but zeros.
+// device, and nothing ever formatted it. The tests here pin the way out: the
+// record names the volume it was written for, a record naming this volume is
+// never overruled, and a recorded volume whose record names another volume or
+// none is read again, further, and formatted only when that read finds nothing
+// but zeros.
 
 package layers
 
@@ -51,17 +53,24 @@ func (r *headReader) FirstNonZero(_ context.Context, _ blockdev.Device, n int64)
 }
 
 // newRecordedFS is the layer over a device read by content, with a record that
-// names recorded.
-func newRecordedFS(fsType, recorded string, content *headReader) (*Filesystem, *fakeFS) {
+// names recorded and was written for owner.
+func newRecordedFS(fsType, recorded string, owner RecordOwner, content *headReader) (*Filesystem, *fakeFS) {
 	ops := newFakeFS()
 	return NewFilesystem(FilesystemConfig{
 		FsType:      fsType,
 		StagingPath: stagingPath,
 		Ops:         ops,
 		Content:     content,
-		PriorFormat: func(context.Context) (string, error) { return recorded, nil },
+		PriorFormat: func(context.Context) (PriorRecord, error) {
+			return PriorRecord{FsType: recorded, Owner: owner}, nil
+		},
 	}), ops
 }
+
+// notThisVolume are the owners a record can carry without vouching for the
+// volume being staged: copied from another volume's claim, or written before
+// records named their volume.
+var notThisVolume = []RecordOwner{RecordOwnerAnotherVolume, RecordOwnerUnnamed}
 
 // zeroDevice is a blank reading over a head that is zero as far as any read goes.
 func zeroDevice() *headReader {
@@ -76,22 +85,50 @@ func zeroDevice() *headReader {
 // hour, no mkfs was ever attempted, and the restore never started. The same
 // happened to any new claim created with the annotation already set.
 func TestFilesystemFormatsAVolumeItsCopiedRecordDoesNotDescribe(t *testing.T) {
+	for _, owner := range notThisVolume {
+		t.Run(owner.String(), func(t *testing.T) {
+			content := zeroDevice()
+			l, ops := newRecordedFS("xfs", "xfs", owner, content)
+
+			if _, err := l.Ensure(context.Background(), belowArtifact()); err != nil {
+				t.Fatalf("ensure: %v", err)
+			}
+			if len(ops.formatted) != 1 || ops.formatted[0].fsType != "xfs" {
+				t.Fatalf("a recorded volume that is zero through its head was formatted %+v, want once as xfs",
+					ops.formatted)
+			}
+			if len(ops.mounted) != 1 {
+				t.Errorf("mounted %d times after the format, want once", len(ops.mounted))
+			}
+			if len(content.spans) != 1 || content.spans[0] < RecordedBlankSpan {
+				t.Errorf("the format rested on wide reads of %v bytes, want one of at least %d",
+					content.spans, RecordedBlankSpan)
+			}
+		})
+	}
+}
+
+// Regression: PR #1295 review. A record written for this very volume is the one
+// statement that it was formatted, so a blank head on it is a volume that lost
+// its first lvol cluster (2 MiB times the data chunk count), not a new one, and
+// a zero span of any width is what such a volume shows. It is mounted as the
+// record says, never formatted, and no wide read is made: there is nothing it
+// could settle.
+func TestFilesystemNeverFormatsAVolumeRecordedForItself(t *testing.T) {
 	content := zeroDevice()
-	l, ops := newRecordedFS("xfs", "xfs", content)
+	l, ops := newRecordedFS("xfs", "xfs", RecordOwnerThisVolume, content)
 
 	if _, err := l.Ensure(context.Background(), belowArtifact()); err != nil {
 		t.Fatalf("ensure: %v", err)
 	}
-	if len(ops.formatted) != 1 || ops.formatted[0].fsType != "xfs" {
-		t.Fatalf("a recorded volume that is zero through its head was formatted %+v, want once as xfs",
-			ops.formatted)
+	if len(ops.formatted) != 0 {
+		t.Fatalf("formatted a volume whose own record says it carries xfs: %+v", ops.formatted)
 	}
 	if len(ops.mounted) != 1 {
-		t.Errorf("mounted %d times after the format, want once", len(ops.mounted))
+		t.Errorf("mounted %d times, want once", len(ops.mounted))
 	}
-	if len(content.spans) != 1 || content.spans[0] < RecordedBlankSpan {
-		t.Errorf("the format rested on wide reads of %v bytes, want one of at least %d",
-			content.spans, RecordedBlankSpan)
+	if len(content.spans) != 0 {
+		t.Errorf("read %v bytes wide on a volume its own record vouches for", content.spans)
 	}
 }
 
@@ -101,7 +138,7 @@ func TestFilesystemFormatsAVolumeItsCopiedRecordDoesNotDescribe(t *testing.T) {
 //
 // Regression: SFAM-2887.
 func TestFilesystemFormatsAsThePlanWhenACopiedRecordNamesAnother(t *testing.T) {
-	l, ops := newRecordedFS("xfs", "ext4", zeroDevice())
+	l, ops := newRecordedFS("xfs", "ext4", RecordOwnerAnotherVolume, zeroDevice())
 
 	if _, err := l.Ensure(context.Background(), belowArtifact()); err != nil {
 		t.Fatalf("ensure: %v", err)
@@ -116,7 +153,7 @@ func TestFilesystemFormatsAsThePlanWhenACopiedRecordNamesAnother(t *testing.T) {
 //
 // Regression: SFAM-2887.
 func TestFilesystemFormatsAsTheRecordWhenThePlanNamesNone(t *testing.T) {
-	l, ops := newRecordedFS("", "xfs", zeroDevice())
+	l, ops := newRecordedFS("", "xfs", RecordOwnerAnotherVolume, zeroDevice())
 
 	if _, err := l.Ensure(context.Background(), belowArtifact()); err != nil {
 		t.Fatalf("ensure: %v", err)
@@ -134,7 +171,7 @@ func TestFilesystemRefusesARecordedVolumeWithDataPastItsHead(t *testing.T) {
 	const at = 3 << 19 // 1.5 MiB
 	content := zeroDevice()
 	content.nonZeroAt = at
-	l, ops := newRecordedFS("xfs", "xfs", content)
+	l, ops := newRecordedFS("xfs", "xfs", RecordOwnerAnotherVolume, content)
 
 	_, err := l.Ensure(context.Background(), belowArtifact())
 	if err == nil {
@@ -153,7 +190,7 @@ func TestFilesystemRefusesARecordedVolumeWithDataPastItsHead(t *testing.T) {
 func TestFilesystemRefusesARecordedVolumeItCannotReadFurther(t *testing.T) {
 	content := zeroDevice()
 	content.err = errors.New("short read at 1048576")
-	l, ops := newRecordedFS("xfs", "xfs", content)
+	l, ops := newRecordedFS("xfs", "xfs", RecordOwnerAnotherVolume, content)
 
 	if _, err := l.Ensure(context.Background(), belowArtifact()); err == nil {
 		t.Fatal("staged a recorded volume whose wide read failed")
@@ -168,7 +205,7 @@ func TestFilesystemRefusesARecordedVolumeItCannotReadFurther(t *testing.T) {
 // reading, and a volume carrying a filesystem never gets here.
 func TestFilesystemReadsWideOnlyWhenARecordMeetsABlankDevice(t *testing.T) {
 	content := zeroDevice()
-	l, ops := newRecordedFS("xfs", "", content)
+	l, ops := newRecordedFS("xfs", "", RecordOwnerAnotherVolume, content)
 	if _, err := l.Ensure(context.Background(), belowArtifact()); err != nil {
 		t.Fatalf("ensure: %v", err)
 	}
@@ -180,7 +217,7 @@ func TestFilesystemReadsWideOnlyWhenARecordMeetsABlankDevice(t *testing.T) {
 	}
 
 	content = &headReader{reading: blockdev.Reading{Content: blockdev.ContentFilesystem, Type: "xfs"}, nonZeroAt: -1}
-	l, _ = newRecordedFS("xfs", "xfs", content)
+	l, _ = newRecordedFS("xfs", "xfs", RecordOwnerThisVolume, content)
 	if _, err := l.Ensure(context.Background(), belowArtifact()); err != nil {
 		t.Fatalf("ensure: %v", err)
 	}
@@ -192,26 +229,37 @@ func TestFilesystemReadsWideOnlyWhenARecordMeetsABlankDevice(t *testing.T) {
 // An encrypted volume reads as noise whether it is new or not, so zeros say
 // nothing about a noise reading. A record there still means mount, never
 // format, and no wide read is made.
+//
+// That holds for a record copied from another volume too. The copy shows that
+// the record is not this volume's, not that this volume is empty: a restored or
+// failed-over encrypted volume carrying data reads as noise as well when its
+// path is degraded or its key is wrong.
 func TestFilesystemLeavesAnEncryptedRecordedVolumeToTheRecord(t *testing.T) {
-	content := &headReader{reading: blockdev.Reading{Content: blockdev.ContentForeign}, nonZeroAt: -1}
-	ops := newFakeFS()
-	l := NewFilesystem(FilesystemConfig{
-		FsType:      "xfs",
-		StagingPath: stagingPath,
-		Ops:         ops,
-		Content:     content,
-		PriorFormat: func(context.Context) (string, error) { return "xfs", nil },
-		Encrypted:   true,
-	})
+	for _, owner := range []RecordOwner{RecordOwnerThisVolume, RecordOwnerAnotherVolume, RecordOwnerUnnamed} {
+		t.Run(owner.String(), func(t *testing.T) {
+			content := &headReader{reading: blockdev.Reading{Content: blockdev.ContentForeign}, nonZeroAt: -1}
+			ops := newFakeFS()
+			l := NewFilesystem(FilesystemConfig{
+				FsType:      "xfs",
+				StagingPath: stagingPath,
+				Ops:         ops,
+				Content:     content,
+				PriorFormat: func(context.Context) (PriorRecord, error) {
+					return PriorRecord{FsType: "xfs", Owner: owner}, nil
+				},
+				Encrypted: true,
+			})
 
-	if _, err := l.Ensure(context.Background(), belowArtifact()); err != nil {
-		t.Fatalf("ensure: %v", err)
-	}
-	if len(ops.formatted) != 0 {
-		t.Fatalf("formatted an encrypted volume recorded as xfs: %+v", ops.formatted)
-	}
-	if len(content.spans) != 0 {
-		t.Errorf("read %v bytes wide on an encrypted volume", content.spans)
+			if _, err := l.Ensure(context.Background(), belowArtifact()); err != nil {
+				t.Fatalf("ensure: %v", err)
+			}
+			if len(ops.formatted) != 0 {
+				t.Fatalf("formatted an encrypted volume recorded as xfs: %+v", ops.formatted)
+			}
+			if len(content.spans) != 0 {
+				t.Errorf("read %v bytes wide on an encrypted volume", content.spans)
+			}
+		})
 	}
 }
 
@@ -228,7 +276,7 @@ func TestFilesystemRefusesAnEncryptedVolumeRecordedAsAnotherFilesystem(t *testin
 		StagingPath: stagingPath,
 		Ops:         ops,
 		Content:     content,
-		PriorFormat: func(context.Context) (string, error) { return "ext4", nil },
+		PriorFormat: func(context.Context) (PriorRecord, error) { return PriorRecord{FsType: "ext4"}, nil },
 		Encrypted:   true,
 	})
 
@@ -258,8 +306,10 @@ func TestFilesystemFormatsAnEncryptedRecordedVolumeWhosePlaintextIsZero(t *testi
 		StagingPath: stagingPath,
 		Ops:         ops,
 		Content:     content,
-		PriorFormat: func(context.Context) (string, error) { return "xfs", nil },
-		Encrypted:   true,
+		PriorFormat: func(context.Context) (PriorRecord, error) {
+			return PriorRecord{FsType: "xfs", Owner: RecordOwnerAnotherVolume}, nil
+		},
+		Encrypted: true,
 	})
 
 	if _, err := l.Ensure(context.Background(), belowArtifact()); err != nil {
@@ -270,5 +320,32 @@ func TestFilesystemFormatsAnEncryptedRecordedVolumeWhosePlaintextIsZero(t *testi
 	}
 	if len(content.spans) != 1 {
 		t.Errorf("wide reads %v, want one", content.spans)
+	}
+}
+
+// A format over a record is the one format that overrules a statement that the
+// volume was formatted, so whoever runs the layer has to be able to say so in
+// its log: the layer reports the record it formatted over, and reports nothing
+// for an ordinary format.
+func TestFilesystemReportsTheRecordItFormattedOver(t *testing.T) {
+	l, _ := newRecordedFS("xfs", "ext4", RecordOwnerAnotherVolume, zeroDevice())
+	if _, err := l.Ensure(context.Background(), belowArtifact()); err != nil {
+		t.Fatalf("ensure: %v", err)
+	}
+	p, ok := l.Params().(FilesystemParams)
+	if !ok {
+		t.Fatalf("Params() = %T, want FilesystemParams", l.Params())
+	}
+	if p.FormattedOverRecord == nil ||
+		*p.FormattedOverRecord != (PriorRecord{FsType: "ext4", Owner: RecordOwnerAnotherVolume}) {
+		t.Fatalf("FormattedOverRecord = %+v, want the ext4 record of another volume", p.FormattedOverRecord)
+	}
+
+	l, _ = newRecordedFS("xfs", "", RecordOwnerAnotherVolume, zeroDevice())
+	if _, err := l.Ensure(context.Background(), belowArtifact()); err != nil {
+		t.Fatalf("ensure: %v", err)
+	}
+	if p := l.Params().(FilesystemParams); p.FormattedOverRecord != nil {
+		t.Errorf("an ordinary format reported a record it formatted over: %+v", p.FormattedOverRecord)
 	}
 }

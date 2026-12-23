@@ -24,6 +24,7 @@ import (
 	"github.com/simplyblock/atlas/nvme"
 	"github.com/simplyblock/atlas/nvmeof"
 	"github.com/simplyblock/atlas/volstack"
+	"github.com/simplyblock/atlas/volstack/layers"
 	"github.com/simplyblock/atlas/volstack/plans"
 
 	"github.com/simplyblock/csi-driver/internal/mount"
@@ -95,7 +96,7 @@ func newStack(mounter *mount.Mounter, recordDir string) *stack {
 // kept away from the device itself. The filesystem layer consults it only when
 // the device reads blank, which is the reading that means either "empty" or
 // "could not be read" and cannot be told apart on its own.
-type priorFormatFunc func(ctx context.Context, volume plans.Volume) (string, error)
+type priorFormatFunc func(ctx context.Context, volume plans.Volume) (layers.PriorRecord, error)
 
 // node is the plan builder for one volume, carrying the host identity that
 // volume's connect presents.

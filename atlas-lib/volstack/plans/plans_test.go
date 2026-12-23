@@ -520,9 +520,9 @@ func TestThePriorFormatRecordReachesTheFilesystem(t *testing.T) {
 	node := NewNode(NodeConfig{
 		Filesystem: ops,
 		Content:    blankDevice{},
-		PriorFormat: func(_ context.Context, volume Volume) (string, error) {
+		PriorFormat: func(_ context.Context, volume Volume) (layers.PriorRecord, error) {
 			asked = append(asked, volume.UUID)
-			return "ext4", nil
+			return layers.PriorRecord{FsType: "ext4"}, nil
 		},
 	})
 

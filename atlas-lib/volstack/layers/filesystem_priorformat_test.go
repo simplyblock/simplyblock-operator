@@ -34,9 +34,9 @@ type priorFormat struct {
 	asked  int
 }
 
-func (p *priorFormat) read(context.Context) (string, error) {
+func (p *priorFormat) read(context.Context) (PriorRecord, error) {
 	p.asked++
-	return p.fsType, p.err
+	return PriorRecord{FsType: p.fsType}, p.err
 }
 
 // newGuardedFS is the layer over a blank device with a prior-format record.
