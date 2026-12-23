@@ -7,7 +7,8 @@
 //
 // On CREATE it refuses a migration or a restart whose devices are not the
 // cluster's class or are listed by another node of the worker they land on
-// (admitMigration, admitRestart).
+// (admitMigration, admitRestart), and a migration of a node naming its disks by
+// their identity that names no device for the target.
 //
 // The operation's finalizer is the other half of this, and it is the weaker
 // half: it releases the node's lock and aborts the fan-out, but it runs only on
@@ -44,6 +45,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/webhook/admission"
 
 	simplyblockv1alpha2 "github.com/simplyblock/simplyblock-operator/api/v1alpha2"
+	nodecontroller "github.com/simplyblock/simplyblock-operator/internal/controllers/node"
 	"github.com/simplyblock/simplyblock-operator/internal/deviceclaim"
 )
 
@@ -132,10 +134,14 @@ func (v *StorageNodeOpsValidator) admitCreate(ctx context.Context, req admission
 }
 
 // admitMigration checks the devices a migration brings onto its target worker:
-// the node's own list, which the clone carries there, and the devices the
+// what the clone carries there of the node's own list, and the devices the
 // migration adds. The devices it adds are spelled in the cluster's class,
-// because they join spec.config.deviceNames, and none of them is a device a
-// node of the target lists (device_ownership.go).
+// because they join spec.config.deviceNames, and none of the devices it brings
+// is one a node of the target lists (device_ownership.go). A node that names
+// its disks by their identity has to be told which devices it uses on the
+// target, because those disks stay on the worker it leaves
+// (nodecontroller.RelocationRefusal), and they are not counted as brought
+// (nodecontroller.RelocationClaim).
 //
 // It runs on create because past it there is no refusing: a migration at
 // Promoting has no abort edge, and the re-point that writes the merged list is
@@ -148,10 +154,13 @@ func (v *StorageNodeOpsValidator) admitMigration(
 	if node == nil {
 		return response
 	}
+	if refusal := nodecontroller.RelocationRefusal(node, cluster, params.TargetWorkerNode, params.NewSsdPcie); refusal != "" {
+		return admission.Denied(refusal)
+	}
 
 	// A node that lists no device takes every eligible device wherever it
 	// runs, so it brings all of the target's devices there.
-	claim := deviceclaim.Of(&node.Spec.Config, cluster).With(params.NewSsdPcie...)
+	claim := nodecontroller.RelocationClaim(node, cluster, params.NewSsdPcie)
 	conflicts, err := deviceclaim.Conflicts(ctx, v.Client, params.TargetWorkerNode,
 		client.ObjectKeyFromObject(node), node.Spec.ClusterRef, claim)
 	if err != nil {
