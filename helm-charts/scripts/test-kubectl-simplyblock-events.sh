@@ -34,7 +34,7 @@ case "$1 $2" in
     exit 0 ;;
   "get storagenodes.storage.simplyblock.io")
     if [[ -n "${STUB_NO_NODES:-}" ]]; then
-      echo 'error: the server doesn'"'"'t have a resource type "storagenodes"' >&2
+      echo 'error: the server does not have a resource type "storagenodes"' >&2
       exit 1
     fi
     awk -F'\t' '$1 == "StorageNode"' "$STUB_DIR/parents.tsv"; exit 0 ;;
