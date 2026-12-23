@@ -38,8 +38,9 @@ const (
 
 	// LevelAnnotation carries the control plane's level of the entry (Info,
 	// Warning, Error, Critical) on its event. An event has two types only,
-	// so Warning, Error and Critical would all read Warning: the consolidated
-	// view filters by this (helm-charts/scripts/kubectl-simplyblock-events).
+	// so Warning, Error and Critical would all read Warning. With it,
+	// `kubectl get events` can show and select the level
+	// (docs/runbooks/events.md).
 	LevelAnnotation = "storage.simplyblock.io/control-plane-level"
 
 	// ReasonEventsMissed is the Warning on a cluster for a stretch of its log

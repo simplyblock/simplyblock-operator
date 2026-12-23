@@ -4,107 +4,134 @@
 -->
 
 <!--
-Runbook: reading what happened to an install from its events, in one view.
-Written for administrators and for support. Keep it in step with
-helm-charts/scripts/kubectl-simplyblock-events.
+Runbook: reading what happened to an install from its events. Written for
+administrators and for support. The commands were run on a live cluster; the
+output shown has its object names shortened and its messages cut.
 -->
 
-# The events of an install, in one view
+# Reading the events of an install
 
-`kubectl simplyblock events` lists the events of every simplyblock object in a
-namespace together. Without it they are read one object at a time, with
-`kubectl describe` on each StorageNode, StorageDevice and StoragePool, and the
-control plane's log through its API.
-
-It reads two sources that are already events in the cluster:
+`kubectl get events` in the install's namespace already lists the events of
+every simplyblock object together. Two sources are in that one list:
 
 - **The operator's own events**, on the objects it reconciles.
 - **The control plane's log entries**, which the operator records as events on
-  the object each is about. Their reason starts with `ControlPlane`.
+  the object each is about. Their reason starts with `ControlPlane`, and their
+  reporting component is `simplyblock.io/control-plane-bridge`.
 
-It needs nothing installed in the cluster and only reads: every call is a
-`kubectl get`, with the caller's own kubeconfig.
+This page has the commands that narrow that list, and says which event ends
+which failure.
 
-## Installing it
+## The commands
 
-The script is `helm-charts/scripts/kubectl-simplyblock-events`. Put it on the
-`PATH` under that name and kubectl runs it as a plugin. It needs `bash`, `awk`
-and `sort`.
+In order of time. Without `--sort-by` the list is in no useful order:
 
-## What it shows
-
-```text
-$ kubectl simplyblock events -n simplyblock
-StorageCluster/prod
-  2026-12-23 11:00:05Z  warning   operator       ClusterDegraded  [ended after 7m55s by ClusterRecovered]  The cluster is degraded
-  StorageNode/vm02
-    2026-12-23 11:00:00Z  warning   operator       NodeOffline  [ended after 7m30s by NodeOnline]  Storage node vm02 is offline
-    2026-12-23 11:01:00Z  critical  control-plane  ControlPlaneDistrError (x14)  [-]  distr error (cp-event 3f2a...)
-    StorageDevice/vm02-d1
-      2026-12-23 11:00:07Z  warning   operator       DeviceFailed  [open for 59m53s]  Device vm02-d1 failed
-  StoragePool/pool1
-    2026-12-23 11:20:00Z  info      operator       PoolCreated  [-]  Pool pool1 created
+```sh
+kubectl get events -n simplyblock --sort-by=.metadata.creationTimestamp
 ```
 
-A line is one event: when it was last seen, its level, who recorded it, its
-reason, how often it was seen where that is more than once, its state, and its
-message.
+Only the warnings:
 
-**Nesting.** A cluster is followed by its nodes and pools, and a node by its
-devices. An object with no event to show is left out, unless one below it has
-one. An object that is part of no cluster, such as a PersistentVolumeClaim or
-the ControlPlane, comes after the clusters.
+```sh
+kubectl get events -n simplyblock --field-selector type=Warning \
+  --sort-by=.metadata.creationTimestamp
+```
 
-**State.** A failure is shown with the event that ended it:
+Only the control plane's entries:
 
-| State                       | Means                                                             |
-|-----------------------------|-------------------------------------------------------------------|
-| `[ended after 7m30s by …]`  | a later event on the same object ended the failure                |
-| `[open for 59m53s]`         | no event has ended it yet                                         |
-| `[-]`                       | the event is no failure that another event ends                   |
+```sh
+kubectl get events -n simplyblock \
+  --field-selector reportingComponent=simplyblock.io/control-plane-bridge
+```
 
-The event that ended a failure is told on the failure's line and not listed
-again. The failures the view pairs:
+Only one kind of object, or one object:
 
-| Failure                                                              | Ended by                     |
-|----------------------------------------------------------------------|------------------------------|
-| `NodeOffline`, `NodeFailed`, `NodeDegraded`, `NodeRestarting`        | `NodeOnline`                 |
-| `ClusterDegraded`, `ClusterReadOnly`, `ClusterSuspended`, `ClusterUnavailable` | `ClusterRecovered` |
-| `PoolInactive`                                                       | `PoolActive`                 |
-| `DeviceFailed`, `DeviceDegraded`, `DeviceStateUnknown`               | `DeviceOnline`               |
-| `DeviceSMARTFailing`, `DeviceSMARTWarning`                           | `DeviceSMARTRecovered`       |
-| `DeviceSlow`                                                         | `DevicePerformanceRecovered` |
-| `WorkerAway`                                                         | `WorkerReturned`             |
-| `NetworkAttachmentLost`, `NetworkAttachmentFailed`, `NetworkAttachmentNotFound` | `NetworkAttached` |
-| `AllowedNodesUnresolved`                                             | `AllowedNodesResolved`       |
-| `DriverDegraded`, `DriverUnavailable`                                | `DriverReady`                |
+```sh
+kubectl get events -n simplyblock --field-selector involvedObject.kind=StorageNode
+kubectl get events -n simplyblock \
+  --field-selector involvedObject.kind=StorageNode,involvedObject.name=<node>
+```
 
-The control plane's entries are not paired: `open` and `ended` are said of the
-operator's events only.
+Every namespace. An entry about a volume is on its PersistentVolumeClaim,
+wherever that is:
 
-## Filtering
+```sh
+kubectl get events -A \
+  --field-selector reportingComponent=simplyblock.io/control-plane-bridge
+```
 
-| Option               | Shows                                                                                  |
-|----------------------|----------------------------------------------------------------------------------------|
-| `--level warning`    | events of that level and the more severe: `info`, `warning`, `error`, `critical`       |
-| `--since 6h`         | events of the last 30m, 6h, 2d and so on; a failure from before that ended since is kept |
-| `--unresolved`       | only the failures nothing has ended                                                    |
-| `--flat`             | one list in order of time, each line naming its object                                 |
-| `-A`                 | every namespace: an entry about a volume is on its PersistentVolumeClaim, wherever that is |
+## Criticality
 
-**Levels.** The operator's events are `info` (Normal) or `warning`. `error`
-and `critical` are the control plane's levels, which the operator keeps on the
-event in the annotation `storage.simplyblock.io/control-plane-level`. An event
-recorded by an operator from before that annotation is `warning` or `info` by
-its type.
+A Kubernetes event has two types, `Normal` and `Warning`. The control plane
+has four levels: Info, Warning, Error and Critical. The operator records an
+Info entry as `Normal` and the other three as `Warning`, and keeps the entry's
+own level on the event, in the annotation
+`storage.simplyblock.io/control-plane-level`.
 
-## What it does not show
+The level as a column:
+
+```sh
+kubectl get events -n simplyblock \
+  --field-selector reportingComponent=simplyblock.io/control-plane-bridge \
+  -o 'custom-columns=TIME:.metadata.creationTimestamp,LEVEL:.metadata.annotations.storage\.simplyblock\.io/control-plane-level,KIND:.involvedObject.kind,OBJECT:.involvedObject.name,REASON:.reason'
+```
+
+```text
+TIME                   LEVEL   KIND            OBJECT                 REASON
+2026-12-23T12:11:49Z   Error   StorageDevice   prod-vm14-be1f7507     ControlPlaneDeviceStatus
+```
+
+Only the entries of one level, `Error` here:
+
+```sh
+kubectl get events -n simplyblock -o 'jsonpath={range .items[?(@.metadata.annotations.storage\.simplyblock\.io/control-plane-level=="Error")]}{.metadata.creationTimestamp}{"\t"}{.involvedObject.kind}/{.involvedObject.name}{"\t"}{.reason}{"\t"}{.message}{"\n"}{end}'
+```
+
+The operator's own events carry no such annotation: they are `Normal` or
+`Warning` only. An event recorded by an operator from before the annotation
+has none either.
+
+## Which event ends which failure
+
+An event is not linked to the one that ends it. A failure and its recovery are
+two events on the same object, and this table says which reasons belong
+together. A failure with no later event of its recovery on the same object is
+still open.
+
+| Failure                                                                         | Ended by                     |
+|---------------------------------------------------------------------------------|------------------------------|
+| `NodeOffline`, `NodeFailed`, `NodeDegraded`, `NodeRestarting`                   | `NodeOnline`                 |
+| `ClusterDegraded`, `ClusterReadOnly`, `ClusterSuspended`, `ClusterUnavailable`  | `ClusterRecovered`           |
+| `PoolInactive`                                                                  | `PoolActive`                 |
+| `DeviceFailed`, `DeviceDegraded`, `DeviceStateUnknown`                          | `DeviceOnline`               |
+| `DeviceSMARTFailing`, `DeviceSMARTWarning`                                      | `DeviceSMARTRecovered`       |
+| `DeviceSlow`                                                                    | `DevicePerformanceRecovered` |
+| `WorkerAway`                                                                    | `WorkerReturned`             |
+| `NetworkAttachmentLost`, `NetworkAttachmentFailed`, `NetworkAttachmentNotFound` | `NetworkAttached`            |
+| `AllowedNodesUnresolved`                                                        | `AllowedNodesResolved`       |
+| `DriverDegraded`, `DriverUnavailable`                                           | `DriverReady`                |
+
+The events of one object in order show both:
+
+```text
+$ kubectl get events -n simplyblock --field-selector involvedObject.kind=StorageNode \
+    --sort-by=.metadata.creationTimestamp
+LAST SEEN   TYPE      REASON           OBJECT                  MESSAGE
+9m38s       Warning   NodeOffline      storagenode/prod-vm14   node 8aa90897-... on worker vm14 is offline: ...
+9m24s       Normal    NodeRestarting   storagenode/prod-vm14   node 8aa90897-... on worker vm14 is restarting (was Offline)
+8m10s       Normal    NodeOnline       storagenode/prod-vm14   node 8aa90897-... on worker vm14 is online again
+```
+
+A node that goes offline takes its devices to `DeviceStateUnknown` and its
+cluster to `ClusterDegraded`. Each is ended by its own recovery, on its own
+object.
+
+## What the events do not show
 
 - **Events Kubernetes no longer keeps.** An event is kept for an hour by
   default. Older entries of the control plane's log are read from the
-  management API, by level:
-  `GET /api/v2/clusters/<cluster id>/logs?level=warning`, or
-  `sbctl cluster get-logs <cluster id> --level warning`.
+  management API, `GET /api/v2/clusters/<cluster id>/logs`, or with
+  `sbctl cluster get-logs <cluster id>`.
 - **What is wrong now.** A failure that started before the events that are
   kept is in no event. The alerts ([state-alerts.md](state-alerts.md)) and each
   object's conditions say what is wrong now, however long ago it started.

@@ -93,9 +93,6 @@ jobs:
       - name: Support bundle script
         run: helm-charts/scripts/test-kubectl-simplyblock-bundle.sh
 
-      - name: Event view script
-        run: helm-charts/scripts/test-kubectl-simplyblock-events.sh
-
       - name: Value references
         run: |
           make -C operator yq
