@@ -390,6 +390,13 @@ func (r *StorageNodeOpsReconciler) await(
 		return false, fatalf("action %s declares no completion condition", ops.Spec.Action)
 	}
 	if reading.Status == wanted {
+		if _, open := answeredOnline(ops, reading); open {
+			_, err := r.restartAnswered(ctx, ops, clusterID, nodeID, reading)
+			return false, err
+		}
+		if askedAgainJustNow(ops) {
+			return false, nil
+		}
 		if err := r.landed(ctx, ops, reading); err != nil {
 			return false, err
 		}
@@ -429,6 +436,14 @@ func (r *StorageNodeOpsReconciler) landed(
 		return err
 	}
 	if added := addedDevices(ops); len(added) > 0 {
+		// An answer left at landing is a `not now` to a restart not forced
+		// (answeredOnline): the call was not carried out, and the node is back
+		// from another restart, which took none of the devices.
+		if answer, ok := restartAnswer(ops, reading); ok {
+			return fatalf("node %s is back online, but the control plane answered its restart with %q "+
+				"and did not carry it out, so %s were not added; restart with them again",
+				ops.Spec.NodeRef, answer, strings.Join(added, ", "))
+		}
 		node, err := r.node(ctx, ops)
 		if err != nil {
 			return err
@@ -610,6 +625,53 @@ func answeredSince(at time.Time, before string) bool {
 // reason.
 func restartRefused(ops *simplyblockv1alpha2.StorageNodeOps, answer string) error {
 	return fatalf("the control plane refused the restart of node %s: %s", ops.Spec.NodeRef, answer)
+}
+
+// answeredOnline is the control plane's answer to a Restart's latest call
+// (restartAnswer) that its node reading online does not settle, for the step
+// to act on before it reads the restart as landed.
+//
+// sbcli hands an online node back online when it refuses its restart after the
+// restart took the node's claim and before it stopped anything
+// (_leave_refused_restart). A forced restart of a serving node therefore reads
+// online both when it landed and when it was not carried out, and Departing,
+// which saw the node leave online for the claim, cannot tell. A refusal is
+// returned whatever the restart: the call did not run, and what it would add
+// was not added. A `not now` is returned for a forced restart, whose node
+// online is the node as it was: the restart is asked for again, as Departing
+// asks for it (restartAnswered). A restart not forced was made only of an
+// offline node (request), which a refused one is handed back as, so a node
+// online is back from another restart, such as the control plane's own restart
+// task, and lands as one: its images are checked (imagesAsAsked), and the
+// devices the call would add were not added (landed).
+//
+// Regression: review of #1290.
+func answeredOnline(ops *simplyblockv1alpha2.StorageNodeOps, reading NodeReading) (string, bool) {
+	if ops.Spec.Action != simplyblockv1alpha2.StorageNodeOpsActionRestart {
+		return "", false
+	}
+	answer, ok := restartAnswer(ops, reading)
+	if !ok || (strings.HasPrefix(answer, restartAnswerNotNow) && !boolValue(ops.Spec.Force)) {
+		return "", false
+	}
+	return answer, true
+}
+
+// askedAgainJustNow reports a Restart whose restart was asked for again within
+// restartTakeUp. A forced restart asked for again at Awaiting, its node online
+// (answeredOnline), leaves the node online until the control plane takes the
+// restart up, and a node read online then has not restarted yet. Departing waits
+// for that departure, and Awaiting does not, so the restart is given the time
+// the control plane takes to begin one. A restart asked for again elsewhere is
+// at most delayed by as much.
+//
+// Regression: review of #1290.
+func askedAgainJustNow(ops *simplyblockv1alpha2.StorageNodeOps) bool {
+	if ops.Spec.Action != simplyblockv1alpha2.StorageNodeOpsActionRestart {
+		return false
+	}
+	call := ops.Status.RestartCall
+	return call != nil && call.Reissues > 0 && call.CalledAt != nil && time.Since(call.CalledAt.Time) < restartTakeUp
 }
 
 // inStepFor is how long the machine has been in its current step: the step's

@@ -1842,6 +1842,21 @@ or no answer to a call made again leaves the answer it was made on new again, so
 it is asked once more after the backoff, and the call still counts: a restart
 the call did start marks the node `in_restart`, which is waited on.
 
+**A `Restart` whose node reads `online` is not done while the answer says the
+restart was not carried out.** The control plane hands an online node back
+`online` when it refuses its restart after the restart took the node's claim and
+before it stopped anything. `Departing` saw the node leave `online` for the claim
+and moved on, so `Awaiting`, and an abort or a delete there, read the answer
+before they read `online` as landed. A refusal ends the operation with the
+reason, and `newSsdPcie` is not listed. A `not now: ` to a forced restart is the
+restart asked for again, as `Departing` asks for it, and for a minute after a
+call made again, the time the control plane takes to mark a restart
+`in_restart`, a node still `online` has not restarted yet. A restart not forced
+is made only of an offline node, which a refused one is handed back as, so a
+node `online` after a `not now: ` is back from another restart, such as the
+control plane's own restart task. It lands as one, with its images checked, and
+fails if the call asked for `newSsdPcie`, since that restart added none.
+
 **A restart that leaves the node offline with no answer holds with
 `RestartNotLanded`.** `Awaiting` reads `offline` a minute after it was entered,
 which is past the moment the control plane takes to mark a restart `in_restart`,
@@ -1849,10 +1864,11 @@ as a restart that has not landed. A restart its own restart task carries on
 records no answer, so the task may carry on a restart with no answer since the
 call. The control plane also records nothing when it cannot read its task list,
 another of its drivers holds the restart, the record fails, or the replica
-running the restart goes, so the step says only that the task may carry it on,
-and that the control plane's log says if not. A control plane that records no
-answers, or a call that recorded no answer time, cannot be told apart from a
-restart that failed or has not run, and the step says so. It neither fails nor restarts the node there. It says what it reads
+running the restart goes. A control plane that records no answers reports the
+two fields empty, as one that has recorded none does. So the step says that the
+task may carry the restart on, or that it failed or has not run, and that the
+control plane's log says which. A call that recorded no answer time cannot be
+told apart from a restart that failed or has not run, and the step says so. It neither fails nor restarts the node there. It says what it reads
 and that `spec.abort` or a delete stops the wait. At its deadline it fails with
 what it read, without what it told the reader to do while it waited.
 

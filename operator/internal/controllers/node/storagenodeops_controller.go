@@ -608,6 +608,18 @@ func (r *StorageNodeOpsReconciler) landedAlready(
 	if err != nil || reading.Status != wanted {
 		return false, nil
 	}
+	// A Restart's node online is not one it landed while the control plane's
+	// answer says the call was not carried out, or while a restart asked for
+	// again may still be on its way (answeredOnline, askedAgainJustNow).
+	if answer, open := answeredOnline(ops, reading); open {
+		if !strings.HasPrefix(answer, restartAnswerNotNow) {
+			return false, restartRefused(ops, answer)
+		}
+		return false, nil
+	}
+	if askedAgainJustNow(ops) {
+		return false, nil
+	}
 	if err := r.landed(ctx, ops, reading); err != nil {
 		return false, err
 	}
