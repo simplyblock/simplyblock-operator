@@ -107,8 +107,8 @@ type NodeReading struct {
 	// is handed back online, not parked, and RestartRefused says nothing of
 	// it. An answer that starts with restartAnswerNotNow is no refusal
 	// (refusalForGood). Never cleared, so the time is what tells the answer to
-	// a restart this operation made from an older one; nil from a control
-	// plane that does not report it.
+	// a restart this operation made from an older one (restartAnswer); nil
+	// from a control plane that does not report it.
 	LastRestartRefusal   string     `json:"last_restart_refusal"`
 	LastRestartRefusalAt *time.Time `json:"last_restart_refusal_at,omitempty"`
 

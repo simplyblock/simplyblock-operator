@@ -63,9 +63,11 @@ type NodeDTO struct {
 	// RestartRefused is why the node is parked offline, its restart refused
 	// for good, empty when it is not or the control plane does not report it.
 	RestartRefused string `json:"restart_refused"`
-	// LastRestartRefusal is the latest refusal for good of a restart of the
-	// node, parked or handed back online, and LastRestartRefusalAt when; never
-	// cleared. Empty and nil from a control plane that does not report them.
+	// LastRestartRefusal is the control plane's latest answer to a restart of
+	// the node that nothing else carries on (sbcli#1924): a refusal for good,
+	// of a node parked or handed back online, or a `not now` that says to call
+	// again. LastRestartRefusalAt is when it was recorded; never cleared. Empty
+	// and nil from a control plane that does not report them.
 	LastRestartRefusal   string     `json:"last_restart_refusal"`
 	LastRestartRefusalAt *time.Time `json:"last_restart_refusal_at,omitempty"`
 	// CoreDumps says whether a crash of the node's SPDK leaves a core its host
@@ -106,7 +108,7 @@ type SpdkTermination struct {
 	ExitCode int32 `json:"exit_code"`
 	// ImageID is the image the process ran, as the runtime reported it:
 	// "<repository>@sha256:<digest>" from containerd, possibly with a
-	// "docker-pullable://" prefix, or a bare "sha256:<id>".
+	// "docker-pullable://" prefix, or "sha256:<id>" alone.
 	ImageID string `json:"image_id"`
 	// Core is the core file the node agent found, as the agent sees it.
 	Core string `json:"core"`
@@ -117,8 +119,8 @@ type SpdkTermination struct {
 
 // CoreAnalysis is what the SPDK launcher's gdb read from a crash's core.
 type CoreAnalysis struct {
-	// State is "analyzed", "failed", or "missing" for a crash that left no
-	// core the launcher could read.
+	// State is "missing" for a crash that left no core the launcher could
+	// read, and "analyzed" or "failed" otherwise.
 	State string `json:"state"`
 	// Signal is the signal the process died of, such as SIGSEGV.
 	Signal string `json:"signal"`

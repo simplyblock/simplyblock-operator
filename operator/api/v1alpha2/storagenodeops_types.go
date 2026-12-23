@@ -324,6 +324,36 @@ type RemovalStatus struct {
 	LastPrepareTime *metav1.Time `json:"lastPrepareTime,omitempty"`
 }
 
+// RestartCallStatus is what a Restart records at each call of the control
+// plane's restart. The control plane answers a restart it does not carry out on
+// the node, with a time on its own clock, and records only the latest answer
+// from any caller. The time read just before a call is what tells an answer to
+// that call from one recorded before it.
+type RestartCallStatus struct {
+	// AnswerBefore is the node's last_restart_refusal_at as read just before
+	// the latest call, empty when the node had none. Only an answer with
+	// another time answers this operation.
+	// +optional
+	AnswerBefore string `json:"answerBefore,omitempty"`
+
+	// CalledAt is when the latest call was made.
+	// +optional
+	CalledAt *metav1.Time `json:"calledAt,omitempty"`
+
+	// Reissues is how many times the restart was asked for again after the
+	// control plane answered `not now`.
+	// +kubebuilder:validation:Minimum=0
+	// +optional
+	Reissues int32 `json:"reissues,omitempty"`
+
+	// SpdkImage and SpdkProxyImage are the images the latest call asked the
+	// node to start on, empty for one it named none for.
+	// +optional
+	SpdkImage string `json:"spdkImage,omitempty"`
+	// +optional
+	SpdkProxyImage string `json:"spdkProxyImage,omitempty"`
+}
+
 // StorageNodeOpsStatus is the observed state of one node operation.
 type StorageNodeOpsStatus struct {
 	// Phase is the operation's own progress.
@@ -334,6 +364,11 @@ type StorageNodeOpsStatus struct {
 	// a Remove while it waits in AwaitingRemoval.
 	// +optional
 	Removal *RemovalStatus `json:"removal,omitempty"`
+
+	// RestartCall is what a Restart's latest call of the control plane's
+	// restart left to read the answer by, written with the call.
+	// +optional
+	RestartCall *RestartCallStatus `json:"restartCall,omitempty"`
 
 	// Step is the position of the running action's state machine. The value is
 	// one of the steps the running action declares.

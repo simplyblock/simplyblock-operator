@@ -286,6 +286,22 @@ spec:
                       minimum: 0
                       type: integer
                   type: object
+                restartCall:
+                  properties:
+                    answerBefore:
+                      type: string
+                    calledAt:
+                      format: date-time
+                      type: string
+                    reissues:
+                      format: int32
+                      minimum: 0
+                      type: integer
+                    spdkImage:
+                      type: string
+                    spdkProxyImage:
+                      type: string
+                  type: object
                 startedAt:
                   format: date-time
                   type: string

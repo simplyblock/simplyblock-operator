@@ -1688,6 +1688,22 @@ nothing reached the control plane from there, and an accepted transition runs th
 step's unwind. A `Remove` is abortable only in `Validating`, which has changed
 nothing, so its abort has no unwind (§8.3).
 
+**A step is abortable unless stopping there leaves work half-done.** That a call
+has been issued does not make a step unabortable. At a step that waits for the
+control plane to finish a call, the abort ends the watching, does what the
+operation owes on landing if the node has landed, and says what it leaves undone
+if it has not (§7.3). A step past which the operator still has work to do, such
+as a removal's own watch or the re-pointing after a promotion, refuses the abort
+with `AbortRefused`.
+
+**An operation aborted before it was admitted ends where it waits.** A `Pending`
+operation that has no step yet has issued nothing and holds nothing but its
+place in the queue, so `spec.abort` ends it `Aborted` without taking the node's
+lock, rather than after the operation ahead of it releases the lock. The pass
+decides on the copy it read, so the terminal write is made only on an operation
+that still has no step, as the write that enters the first step is; one admitted
+meanwhile is aborted at its step on the next pass.
+
 ### 7.3 The four single-step actions
 
 `Shutdown`, `Restart`, `Suspend`, and `Resume` are one call and one wait.
@@ -1753,7 +1769,125 @@ reason, and asks again until its deadline; a held `Shutdown` also says that
 decision and ends the operation. A 5xx or no answer is retried. The removal's
 own shutdown is read the same way and holds with `RemovalDeferred`. A step that
 outlives its deadline keeps its last message in the failure, so the reason it
-held on survives into the final status.
+held on survives into the final status, without the "it is asked again" that no
+longer holds. A restart is the exception, because the
+control plane answers it with its own codes from sbcli#1924: 409 for a restart
+it refuses and 503 for one it cannot run yet, both having changed nothing. A 409
+to a restart ends the operation with the reason, and a 503 holds with
+`ActionDeferred` and asks again.
+
+**Every step of the four is abortable, and none of them refuses a delete.** Once
+the call is made, the control plane carries it out whether or not the operation
+is still there. An abort or a delete at `Departing` or `Awaiting` stops the
+watching and not the action, and releases the node's lock. The control plane
+runs a restart and a shutdown in the background after it answers the call, and
+suspends and resumes a node within the call (204), so only a `Restart` or a
+`Shutdown` can leave an action running. `Requesting` may have left one too, once
+it took the claim it takes right before its call: the call may have gone out
+with its answer unread. A step held on an answer that changed nothing, a 409 or
+a restart's 503, has none running. What the operation
+owes once the action lands is one thing: a `Restart` with `newSsdPcie` lists the
+added devices in the node's `spec.config.deviceNames`. So at `Awaiting` the node
+is read once first. A node that already reports what the action was for ends the
+operation `Succeeded`, devices listed, and a delete lists them before the
+finalizer lets the record go. Otherwise, the operation ends `Aborted`, or goes,
+with an `ActionLeftRunning` warning on the operation and the node: the control
+plane may still carry the action out, an operation queued on the node may meet
+it under way, and, for a `Restart` with `newSsdPcie`, the added devices are not
+listed and its next start does not configure them. An operation that outlives
+the deadline of either wait says the same. Refusing the abort and the delete
+there, as the operator did until 2026-12-22, protected no work and held the
+node's lock to the step's deadline, half an hour for `Awaiting`, with every
+operation queued on the node behind it.
+
+**A `Restart` reads the control plane's answer to it.** The control plane runs a
+restart in the background, and from sbcli#1924 it records on the node an answer
+to every restart that stopped where nothing else carries it on, with the time
+(`last_restart_refusal`, `last_restart_refusal_at`). That covers a restart
+refused for good, a restart that cannot run yet, and a failed restart its own
+restart task does not redo, which includes every restart that asked for images
+or devices, as the operator's `Restart` does. The node keeps only the latest
+answer, to whichever caller restarted it: a rolling restart, a maintenance
+window, a relocation, or the CLI. So each restart call records in
+`status.restartCall`, in the same write as the step's claim and so before the
+call, the time of the answer the node carried just before it. An answer is this
+operation's when its time is another one. The node never puts an older answer
+back, so any other time is a later answer, and comparing for difference rather
+than order leaves out the clocks of the control plane's hosts, which need not
+agree. The times are compared as instants, so one spelled two ways is one
+answer. A time read from the operator's clock, such as when the operation
+started, read a refusal of the `Restart` queued ahead of it as its own, since
+the next one is admitted seconds after. An answer recorded after the call to
+another caller's restart made after it is still misread; only an answer that
+names its call ends that (sbcli#1937).
+
+A CRD installed before `status.restartCall` prunes it and accepts the rest of
+the write, claim included, and a call made then is one whose answer and images
+are never read. The call checks that the record came back from the API server,
+as the claim does, and is held with the claim's own error until the CRDs are
+upgraded.
+
+`Departing` reads the answer only while the node is still `online`, and a node
+that has left `online` has departed; `Awaiting` reads it while no restart or
+shutdown of the node is under way. A refusal ends the operation with the control
+plane's reason. An answer that starts `not now: ` is the restart asked for
+again, once per new answer, and the step holds with `ActionDeferred` and the
+answer. No task carries such a restart on, so waiting alone does not bring the
+node back. A restart that fails the same way each time, such as one whose SPDK
+pod cannot be scheduled, answers `not now: ` each time, and each run holds the
+cluster's one restart at a time. The calls made again back off, one minute after
+the latest call, then two, then four, and stop after three: the step then holds
+with `RestartNotLanded` and the latest answer until its deadline. A 503, a 5xx,
+or no answer to a call made again leaves the answer it was made on new again, so
+it is asked once more after the backoff, and the call still counts: a restart
+the call did start marks the node `in_restart`, which is waited on.
+
+**A `Restart` whose node reads `online` is not done while the answer says the
+restart was not carried out.** The control plane hands an online node back
+`online` when it refuses its restart after the restart took the node's claim and
+before it stopped anything. `Departing` saw the node leave `online` for the claim
+and moved on, so `Awaiting`, and an abort or a delete there, read the answer
+before they read `online` as landed. A refusal ends the operation with the
+reason, and `newSsdPcie` is not listed. A `not now: ` to a forced restart is the
+restart asked for again, as `Departing` asks for it, and for a minute after a
+call made again, the time the control plane takes to mark a restart
+`in_restart`, a node still `online` has not restarted yet. A restart not forced
+is made only of an offline node, which a refused one is handed back as, so a
+node `online` after a `not now: ` is back from another restart, such as the
+control plane's own restart task. It lands as one, with its images checked, and
+fails if the call asked for `newSsdPcie`, since that restart added none.
+
+**A restart that leaves the node offline with no answer holds with
+`RestartNotLanded`.** `Awaiting` reads `offline` a minute after it was entered,
+which is past the moment the control plane takes to mark a restart `in_restart`,
+as a restart that has not landed. A restart its own restart task carries on
+records no answer, so the task may carry on a restart with no answer since the
+call. The control plane also records nothing when it cannot read its task list,
+another of its drivers holds the restart, the record fails, or the replica
+running the restart goes. A control plane that records no answers reports the
+two fields empty, as one that has recorded none does. So the step says that the
+task may carry the restart on, or that it failed or has not run, and that the
+control plane's log says which. A call that recorded no answer time cannot be
+told apart from a restart that failed or has not run, and the step says so. It neither fails nor restarts the node there. It says what it reads
+and that `spec.abort` or a delete stops the wait. At its deadline it fails with
+what it read, without what it told the reader to do while it waited.
+
+**A `Restart` back on other images fails.** `status.restartCall` also keeps the
+images the call asked for. A node back `online` on another SPDK or SPDK proxy
+image is not reported `Succeeded`, since an upgrade reads that as done: the
+operation fails with both names, as a rolling restart's image check does. The
+control plane stores an image behind its registry prefix, which the operator
+does not know, so a running name that ends in `/` and the asked name is the
+same image, and a node that reports no image is not checked. The images are
+checked before `newSsdPcie` is listed: a node on other images was started by
+something other than the call, and the control plane's restart task adds no
+devices.
+
+**A `Restart` that finds the node shutting down holds.** A node `in_shutdown` is
+`offline` once the shutdown ends, and a restart of an offline node needs no
+force. A `Restart` queued behind a `Shutdown` that was aborted while the control
+plane still carried it out meets the node there, and `Requesting` holds with
+`ActionDeferred` rather than failing on a node that is not offline.
 
 The endpoint column keeps the control plane's own lowercase paths, and the
 completion column the control plane's own status strings. A URL segment and a
@@ -2469,7 +2603,10 @@ what finishes the relocation (§9). The record is what carries the topology
 re-point that is still owed, so admission keeps it. A `Remove` past `Validating`
 is refused the same way: from `prepare-removal` on the control plane is taking
 the node out of the cluster, and the record is what watches the removal finish
-(§8.3).
+(§8.3). The waits of the four single-step actions are not refused: the finalizer
+releases the node's lock like any other, lists a `Restart`'s added devices when
+the node is back already, and warns that they are unlisted when it is not
+(§7.3).
 
 **The node lock and the cluster lock are independent, and neither implies the
 other.** A `StorageClusterOps` rolling restart walks every node of the cluster and
@@ -2545,41 +2682,43 @@ starts and the operation's name is not something they know yet.
 
 The phase-change events (`NodeOnline` to `BackendNodeMissing`) are raised once, when the phase read from the control plane changes, under the `SyncStatus` action, and name the node, its worker, the control plane's own status and the phase the node had before.
 
-| Event                                                           | Type      | Reason                      | On               |
-|-----------------------------------------------------------------|-----------|-----------------------------|------------------|
-| Provisioning is held because the cluster has no UUID yet        | `Normal`  | `ClusterNotReady`           | `StorageNode`    |
-| Provisioning is held because no fault group is declared         | `Warning` | `FailureDomainMissing`      | `StorageNode`    |
-| Provisioning is held because the worker's API does not answer   | `Warning` | `HostUnreachable`           | `StorageNode`    |
-| Provisioning is held because no node-add slot is free           | `Normal`  | `AwaitingSlot`              | `StorageNode`    |
-| The worker is not Ready or is cordoned, so the step is held     | `Warning` | `WorkerAway`                | `StorageNode`    |
-| The worker came back and provisioning starts again              | `Normal`  | `WorkerReturned`            | `StorageNode`    |
-| The node was adopted rather than added                          | `Normal`  | `NodeAdopted`               | `StorageNode`    |
-| The node came online, or came back from Degraded, Offline or Failed (the message names which) | `Normal`  | `NodeOnline` | `StorageNode`    |
-| The control plane reports fewer devices online than the node has | `Warning` | `NodeDegraded` | `StorageNode`    |
-| The control plane reports the node offline, suspended or shutting down | `Warning` | `NodeOffline` | `StorageNode`    |
-| The control plane reports the node unreachable, timed out, or in a state the operator does not know | `Warning` | `NodeFailed` | `StorageNode`    |
-| The control plane is restarting the node | `Normal`  | `NodeRestarting` | `StorageNode`    |
-| The control plane is removing the node, or has removed it | `Normal`  | `NodeRemoving`, `NodeRemoved` | `StorageNode`    |
-| The control plane no longer reports the node, and the object goes back to provisioning | `Warning` | `BackendNodeMissing` | `StorageNode`    |
-| The node's pod reported a scheduling failure                    | `Warning` | `PodSchedulingFailed`       | `StorageNode`    |
-| The operation is waiting for another to release the node's lock | `Normal`  | `OperationQueued`           | `StorageNodeOps` |
-| The operation is holding because the cluster is not ready       | `Warning` | `ClusterNotReady`           | `StorageNodeOps` |
-| The operation acquired the lock and started                     | `Normal`  | `OperationStarted`          | `StorageNodeOps` |
-| The operation finished successfully                             | `Normal`  | `OperationSucceeded`        | `StorageNodeOps` |
-| The operation failed                                            | `Warning` | `OperationFailed`           | `StorageNodeOps` |
-| The operation was canceled                                      | `Normal`  | `OperationAborted`          | `StorageNodeOps` |
-| `spec.abort` arrived at a step that cannot be stopped           | `Warning` | `AbortRefused`              | `StorageNodeOps` |
-| A step's deadline expired                                       | `Warning` | `StepDeadlineExceeded`      | `StorageNodeOps` |
-| A drain is blocked by pinned volumes                            | `Warning` | `DrainBlocked`              | `StorageNodeOps` |
-| A drain is blocked by unmanaged volumes                         | `Warning` | `DrainBlocked`              | `StorageNodeOps` |
-| A drain has no online peer to migrate to                        | `Warning` | `NoMigrationTarget`         | `StorageNodeOps` |
-| A volume migration failed and is being retried                  | `Warning` | `MigrationRetried`          | `StorageNodeOps` |
-| A removal call or its shutdown was refused for now              | `Warning` | `RemovalDeferred`           | `StorageNodeOps` |
-| An action's call was answered 409 and is asked again            | `Warning` | `ActionDeferred`            | `StorageNodeOps` |
-| The removal's admission refused the node while it still serves  | `Warning` | `RemovalNotAdmitted`        | `StorageNodeOps` |
-| The control plane offers no read-only admission check           | `Warning` | `RemovalAdmissionUnchecked` | `StorageNodeOps` |
-| Every volume has been migrated off the node                     | `Normal`  | `DrainCompleted`            | `StorageNodeOps` |
-| The maintenance window is holding for another worker            | `Normal`  | `MaintenanceQueued`         | `StorageNodeOps` |
+| Event                                                                                               | Type      | Reason                        | On               |
+|-----------------------------------------------------------------------------------------------------|-----------|-------------------------------|------------------|
+| Provisioning is held because the cluster has no UUID yet                                            | `Normal`  | `ClusterNotReady`             | `StorageNode`    |
+| Provisioning is held because no fault group is declared                                             | `Warning` | `FailureDomainMissing`        | `StorageNode`    |
+| Provisioning is held because the worker's API does not answer                                       | `Warning` | `HostUnreachable`             | `StorageNode`    |
+| Provisioning is held because no node-add slot is free                                               | `Normal`  | `AwaitingSlot`                | `StorageNode`    |
+| The worker is not Ready or is cordoned, so the step is held                                         | `Warning` | `WorkerAway`                  | `StorageNode`    |
+| The worker came back and provisioning starts again                                                  | `Normal`  | `WorkerReturned`              | `StorageNode`    |
+| The node was adopted rather than added                                                              | `Normal`  | `NodeAdopted`                 | `StorageNode`    |
+| The node came online, or came back from Degraded, Offline or Failed (the message names which)       | `Normal`  | `NodeOnline`                  | `StorageNode`    |
+| The control plane reports fewer devices online than the node has                                    | `Warning` | `NodeDegraded`                | `StorageNode`    |
+| The control plane reports the node offline, suspended or shutting down                              | `Warning` | `NodeOffline`                 | `StorageNode`    |
+| The control plane reports the node unreachable, timed out, or in a state the operator does not know | `Warning` | `NodeFailed`                  | `StorageNode`    |
+| The control plane is restarting the node                                                            | `Normal`  | `NodeRestarting`              | `StorageNode`    |
+| The control plane is removing the node, or has removed it                                           | `Normal`  | `NodeRemoving`, `NodeRemoved` | `StorageNode`    |
+| The control plane no longer reports the node, and the object goes back to provisioning              | `Warning` | `BackendNodeMissing`          | `StorageNode`    |
+| The node's pod reported a scheduling failure                                                        | `Warning` | `PodSchedulingFailed`         | `StorageNode`    |
+| The operation is waiting for another to release the node's lock                                     | `Normal`  | `OperationQueued`             | `StorageNodeOps` |
+| The operation is holding because the cluster is not ready                                           | `Warning` | `ClusterNotReady`             | `StorageNodeOps` |
+| The operation acquired the lock and started                                                         | `Normal`  | `OperationStarted`            | `StorageNodeOps` |
+| The operation finished successfully                                                                 | `Normal`  | `OperationSucceeded`          | `StorageNodeOps` |
+| The operation failed                                                                                | `Warning` | `OperationFailed`             | `StorageNodeOps` |
+| The operation was canceled                                                                          | `Normal`  | `OperationAborted`            | `StorageNodeOps` |
+| `spec.abort` arrived at a step that cannot be stopped                                               | `Warning` | `AbortRefused`                | `StorageNodeOps` |
+| A step's deadline expired                                                                           | `Warning` | `StepDeadlineExceeded`        | `StorageNodeOps` |
+| A drain is blocked by pinned volumes                                                                | `Warning` | `DrainBlocked`                | `StorageNodeOps` |
+| A drain is blocked by unmanaged volumes                                                             | `Warning` | `DrainBlocked`                | `StorageNodeOps` |
+| A drain has no online peer to migrate to                                                            | `Warning` | `NoMigrationTarget`           | `StorageNodeOps` |
+| A volume migration failed and is being retried                                                      | `Warning` | `MigrationRetried`            | `StorageNodeOps` |
+| A removal call or its shutdown was refused for now                                                  | `Warning` | `RemovalDeferred`             | `StorageNodeOps` |
+| A call was answered 409, a restart's 503 or `not now`, or waits for a shutdown, and is asked again  | `Warning` | `ActionDeferred`              | `StorageNodeOps` |
+| A restart left the node offline with no answer, or was asked again three times, and waits on        | `Warning` | `RestartNotLanded`            | `StorageNodeOps` |
+| A `Restart` or `Shutdown` ended after its call, and the control plane may still carry it out        | `Warning` | `ActionLeftRunning`           | `StorageNodeOps` |
+| The removal's admission refused the node while it still serves                                      | `Warning` | `RemovalNotAdmitted`          | `StorageNodeOps` |
+| The control plane offers no read-only admission check                                               | `Warning` | `RemovalAdmissionUnchecked`   | `StorageNodeOps` |
+| Every volume has been migrated off the node                                                         | `Normal`  | `DrainCompleted`              | `StorageNodeOps` |
+| The maintenance window is holding for another worker                                                | `Normal`  | `MaintenanceQueued`           | `StorageNodeOps` |
 
 **`OperationSucceeded` is one reason for all seven actions rather than one each.**
 The action is already in `spec.action` and on a print column, so encoding it in
@@ -3523,6 +3662,36 @@ type RemovalStatus struct {
 	LastPrepareTime *metav1.Time `json:"lastPrepareTime,omitempty"`
 }
 
+// RestartCallStatus is what a Restart records at each call of the control
+// plane's restart. The control plane answers a restart it does not carry out on
+// the node, with a time on its own clock, and records only the latest answer
+// from any caller. The time read just before a call is what tells an answer to
+// that call from one recorded before it.
+type RestartCallStatus struct {
+	// AnswerBefore is the node's last_restart_refusal_at as read just before
+	// the latest call, empty when the node had none. Only an answer with
+	// another time answers this operation.
+	// +optional
+	AnswerBefore string `json:"answerBefore,omitempty"`
+
+	// CalledAt is when the latest call was made.
+	// +optional
+	CalledAt *metav1.Time `json:"calledAt,omitempty"`
+
+	// Reissues is how many times the restart was asked for again after the
+	// control plane answered "not now".
+	// +kubebuilder:validation:Minimum=0
+	// +optional
+	Reissues int32 `json:"reissues,omitempty"`
+
+	// SpdkImage and SpdkProxyImage are the images the latest call asked the
+	// node to start on, empty for one it named none for.
+	// +optional
+	SpdkImage string `json:"spdkImage,omitempty"`
+	// +optional
+	SpdkProxyImage string `json:"spdkProxyImage,omitempty"`
+}
+
 // StorageNodeOpsStatus is the observed state of one node operation.
 type StorageNodeOpsStatus struct {
 	// Phase is the operation's own progress.
@@ -3550,6 +3719,11 @@ type StorageNodeOpsStatus struct {
 	// a Remove while it waits in AwaitingRemoval.
 	// +optional
 	Removal *RemovalStatus `json:"removal,omitempty"`
+
+	// RestartCall is what a Restart's latest call of the control plane's
+	// restart left to read the answer by, written with the call.
+	// +optional
+	RestartCall *RestartCallStatus `json:"restartCall,omitempty"`
 
 	// ObservedGeneration is the generation the rest of this status was computed
 	// from, so a stale status can be told from a current one.

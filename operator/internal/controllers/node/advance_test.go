@@ -23,6 +23,7 @@ import (
 	"context"
 	"errors"
 	"maps"
+	"net/http"
 	"strings"
 	"testing"
 	"time"
@@ -491,6 +492,55 @@ func TestAStepThatOutlivedItsDeadlineKeepsWhatItWasHeldOn(t *testing.T) {
 		if !strings.Contains(got.Status.Message, want) {
 			t.Errorf("message = %q, want %q in it", got.Status.Message, want)
 		}
+	}
+}
+
+// Regression: 2026-12-22-restart-cr-wedge (review): a step held on an answer
+// that changed nothing failed at its deadline with "it is asked again" still in
+// its final message, though nothing asks again once it has failed. The reason
+// it held on stays, and so does the hint on what gets past it.
+func TestAStepHeldOnADeferralDropsWhatIsNextAtItsDeadline(t *testing.T) {
+	for _, c := range []struct {
+		action   simplyblockv1alpha2.StorageNodeOpsAction
+		reported string
+		method   string
+		status   int
+		keep     []string
+	}{
+		{simplyblockv1alpha2.StorageNodeOpsActionShutdown, nodeStatusOnline, "ShutdownNode",
+			http.StatusConflict, []string{"a peer is restarting", "spec.force"}},
+		{simplyblockv1alpha2.StorageNodeOpsActionRestart, nodeStatusOffline, "RestartNode",
+			http.StatusServiceUnavailable, []string{"a peer is restarting"}},
+	} {
+		t.Run(string(c.action), func(t *testing.T) {
+			api := aControlPlane().reporting(c.reported).
+				refusing(c.method, &ControlPlaneError{Status: c.status, Body: `{"detail":"a peer is restarting"}`})
+			ops := anAdvancingOperation("an-operation", c.action, stepRequesting)
+			r, apiClient := anOpsWorld(t, api, ops)
+			lockedBy(t, apiClient, "an-operation")
+			pass(t, r, "an-operation")
+
+			stored := operationRead(t, apiClient, "an-operation")
+			expired := metav1.NewTime(time.Now().Add(-time.Second))
+			stored.Status.Step.Deadline = &expired
+			if err := apiClient.Status().Update(context.Background(), stored); err != nil {
+				t.Fatalf("expiring the step: %v", err)
+			}
+			pass(t, r, "an-operation")
+
+			got := operationRead(t, apiClient, "an-operation")
+			if got.Status.Phase != simplyblockv1alpha2.StorageNodeOpsPhaseFailed {
+				t.Fatalf("phase = %q (%s), want Failed at the deadline", got.Status.Phase, got.Status.Message)
+			}
+			for _, want := range c.keep {
+				if !strings.Contains(got.Status.Message, want) {
+					t.Errorf("message = %q, want %q in it", got.Status.Message, want)
+				}
+			}
+			if strings.Contains(got.Status.Message, "asked again") {
+				t.Errorf("message = %q still says the call is asked again", got.Status.Message)
+			}
+		})
 	}
 }
 
