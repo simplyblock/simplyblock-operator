@@ -36,6 +36,13 @@ const (
 	// bridge's events can be told from the operator's own.
 	ReportingController = "simplyblock.io/control-plane-bridge"
 
+	// LevelAnnotation carries the control plane's level of the entry (Info,
+	// Warning, Error, Critical) on its event. An event has two types only,
+	// so Warning, Error and Critical would all read Warning. With it,
+	// `kubectl get events` can show and select the level
+	// (docs/runbooks/events.md).
+	LevelAnnotation = "storage.simplyblock.io/control-plane-level"
+
 	// ReasonEventsMissed is the Warning on a cluster for a stretch of its log
 	// that may not have been recorded (§9.3).
 	ReasonEventsMissed = "ControlPlaneEventsMissed"
@@ -341,7 +348,10 @@ func (b *Bridge) event(tgt target, e subscriptions.LogEntry, eventType string) (
 		return nil, err
 	}
 	event := &eventsv1.Event{
-		ObjectMeta:          metav1.ObjectMeta{Namespace: eventNamespace(tgt.regarding), Name: eventName(tgt.regarding.GetName(), e)},
+		ObjectMeta: metav1.ObjectMeta{
+			Namespace: eventNamespace(tgt.regarding), Name: eventName(tgt.regarding.GetName(), e),
+			Annotations: map[string]string{LevelAnnotation: e.Level},
+		},
 		EventTime:           metav1.NewMicroTime(e.Date),
 		ReportingController: ReportingController,
 		ReportingInstance:   b.instance(),
