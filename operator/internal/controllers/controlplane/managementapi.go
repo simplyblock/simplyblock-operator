@@ -59,6 +59,8 @@ func managementAPIObjects(cp *simplyblockv1alpha2.ControlPlane) []client.Object 
 	objects := []client.Object{
 		serviceAccount(ns, serviceAccountName, eksRoleARNAnnotation(cp)),
 		sharedConfigMap(ns),
+		controlPlaneRole(ns),
+		controlPlaneRoleBinding(ns),
 		controlPlaneClusterRole(),
 		controlPlaneClusterRoleBinding(ns),
 		podTeardownRole(ns),
@@ -158,11 +160,9 @@ func sharedConfigMap(namespace string) *corev1.ConfigMap {
 
 // controlPlaneClusterRole is what the control plane does to Kubernetes.
 //
-// It is wide, and the width is the control plane's own architecture rather than
-// this install's choice: it reads and patches the storage-node workloads it
-// manages, execs into their pods to drive SPDK, labels nodes, and reviews the
-// tokens presented to its API. Narrowing it is worthwhile and is a change to the
-// control plane rather than to the object that grants it.
+// It reads pods and workloads in every namespace, labels nodes, and reviews the
+// tokens presented to its API. What it writes in its own namespace is in
+// controlPlaneRole.
 func controlPlaneClusterRole() *rbacv1.ClusterRole {
 	return &rbacv1.ClusterRole{
 		ObjectMeta: metav1.ObjectMeta{Name: clusterRoleName},
@@ -175,20 +175,12 @@ func controlPlaneClusterRole() *rbacv1.ClusterRole {
 			{
 				APIGroups: []string{"", "apps"},
 				Resources: []string{"pods", "deployments", "statefulsets", "daemonsets"},
-				Verbs:     []string{"get", "list", "watch", "patch", "update"},
+				Verbs:     []string{"get", "list", "watch"},
 			},
 			{
 				APIGroups: []string{""},
 				Resources: []string{"pods/log"},
 				Verbs:     []string{"get", "list"},
-			},
-			{
-				// Exec is how the control plane drives the storage nodes'
-				// processes, and it is the strongest grant in this role: exec
-				// into a privileged pod is that pod's privilege.
-				APIGroups: []string{""},
-				Resources: []string{"pods/exec"},
-				Verbs:     []string{"create", "get", "list", "watch", "patch", "update"},
 			},
 			{
 				APIGroups: []string{""},
@@ -247,6 +239,40 @@ func controlPlaneClusterRole() *rbacv1.ClusterRole {
 				Verbs:     []string{"create"},
 			},
 		},
+	}
+}
+
+// controlPlaneRole is what the control plane writes in its own namespace (#204).
+func controlPlaneRole(namespace string) *rbacv1.Role {
+	return &rbacv1.Role{
+		ObjectMeta: metav1.ObjectMeta{Name: controlPlaneRoleName, Namespace: namespace},
+		Rules: []rbacv1.PolicyRule{
+			{
+				// rbac-justified: the cluster's first activation runs `vault operator
+				// init` in the KMS pod (configure_kms_on_k8s in the control plane).
+				APIGroups: []string{""},
+				Resources: []string{"pods/exec"},
+				Verbs:     []string{"create", "get"},
+			},
+			{
+				// An upgrade patches the image of the control plane's own workloads.
+				APIGroups: []string{"", "apps"},
+				Resources: []string{"pods", "deployments", "statefulsets", "daemonsets"},
+				Verbs:     []string{"patch", "update"},
+			},
+		},
+	}
+}
+
+func controlPlaneRoleBinding(namespace string) *rbacv1.RoleBinding {
+	return &rbacv1.RoleBinding{
+		ObjectMeta: metav1.ObjectMeta{Name: controlPlaneBindingName, Namespace: namespace},
+		RoleRef: rbacv1.RoleRef{
+			APIGroup: rbacv1.GroupName, Kind: "Role", Name: controlPlaneRoleName,
+		},
+		Subjects: []rbacv1.Subject{{
+			Kind: "ServiceAccount", Name: serviceAccountName, Namespace: namespace,
+		}},
 	}
 }
 
