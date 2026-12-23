@@ -78,6 +78,7 @@ var controlPlaneMetrics = []string{
 	"simplyblock_device_size_total_bytes",
 	"simplyblock_cluster_capacity_warning_threshold_ratio",
 	"simplyblock_pool_status",
+	"simplyblock_lvol_status",
 	"simplyblock_replication_rpo_violation",
 	"simplyblock_alert_firing",
 	"simplyblock_alert_evaluation_failed",
@@ -299,6 +300,30 @@ func storageClusterAlerts() []any {
 	}
 }
 
+// volumeAlerts is the alert on a volume itself. A volume has no object here
+// (a PersistentVolume is the CSI driver's), so the rule reads the management
+// API, whose series name the volume, its pool and the claim it serves.
+//
+// The control plane marks a volume offline when it gives up on an operation
+// on it. Today that is a delete its storage node refuses: the volume is left
+// behind with an I/O error flagged and keeps its space. A node or a cluster
+// that is down leaves its volumes' status as it was, and has its own alerts.
+// So it is a warning: a volume somebody has to clean up, not a workload down.
+func volumeAlerts() []any {
+	return []any{
+		alertRule("SimplyblockVolumeOffline",
+			`simplyblock_lvol_status{status="offline"} == 1`,
+			"5m", "warning",
+			"Volume {{ $labels.lvol_name }} of cluster {{ $labels.cluster_name }} is offline",
+			"The control plane has reported volume {{ $labels.lvol_name }} ({{ $labels.lvol }}) in pool "+
+				"{{ $labels.pool_name }} of cluster {{ $labels.cluster_name }} offline for 5 minutes"+
+				"{{ if $labels.pvc_name }}; it belongs to the claim {{ $labels.pvc_name }}{{ end }}. "+
+				"It gave up on an operation on the volume, usually a delete the storage node refused, and the "+
+				"volume serves no I/O and keeps its space. The cluster's event log has the change to offline; "+
+				"the error itself is in the log of the lvol-monitor container of "+ComponentMonitoring+"."),
+	}
+}
+
 func storagePoolAlerts() []any {
 	return []any{
 		alertRule("SimplyblockStoragePoolInactive",
@@ -470,6 +495,7 @@ func stateRules(namespace string) *unstructured.Unstructured {
 			group("simplyblock-storage-devices", storageDeviceAlerts()),
 			group("simplyblock-storage-clusters", storageClusterAlerts()),
 			group("simplyblock-storage-pools", storagePoolAlerts()),
+			group("simplyblock-volumes", volumeAlerts()),
 			group("simplyblock-platform", platformAlerts()),
 			group("simplyblock-api", apiRequestAlerts()),
 			group("simplyblock-data-protection", dataProtectionAlerts()),
