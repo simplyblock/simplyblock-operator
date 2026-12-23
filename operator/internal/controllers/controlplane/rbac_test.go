@@ -32,6 +32,12 @@ func permits(objects []client.Object, namespace, verb, resource string) bool {
 // either a namespaced Role or a ClusterRole, as long as a binding names the
 // account.
 func permitsIn(objects []client.Object, namespace, group, verb, resource string) bool {
+	return accountPermits(objects, namespace, namespace, group, verb, resource)
+}
+
+// accountPermits reports whether the objects applied for accountNS let that
+// namespace's serviceAccountName perform verb on resource of group in target.
+func accountPermits(objects []client.Object, accountNS, target, group, verb, resource string) bool {
 	clusterRoles := map[string]*rbacv1.ClusterRole{}
 	roles := map[string]*rbacv1.Role{}
 	for _, obj := range objects {
@@ -56,7 +62,7 @@ func permitsIn(objects []client.Object, namespace, group, verb, resource string)
 	boundToAccount := func(subjects []rbacv1.Subject) bool {
 		for _, s := range subjects {
 			if s.Kind == "ServiceAccount" && s.Name == serviceAccountName &&
-				s.Namespace == namespace {
+				s.Namespace == accountNS {
 				return true
 			}
 		}
@@ -72,7 +78,7 @@ func permitsIn(objects []client.Object, namespace, group, verb, resource string)
 				}
 			}
 		case *rbacv1.RoleBinding:
-			if b.Namespace != namespace || !boundToAccount(b.Subjects) {
+			if b.Namespace != target || !boundToAccount(b.Subjects) {
 				continue
 			}
 			switch b.RoleRef.Kind {
@@ -178,6 +184,40 @@ func TestTheTeardownRoleGrantsOnlyDelete(t *testing.T) {
 			if verb != "delete" {
 				t.Errorf("the teardown Role grants %q on %v, want delete only", verb, rule.Resources)
 			}
+		}
+	}
+}
+
+// Regression: #204. The control plane execs only into the KMS pod, and patches
+// only its own workloads on an upgrade, both in its own namespace. A
+// ClusterRole gave it exec and those patches in every namespace, so a
+// compromised control-plane pod could exec into any pod in the cluster.
+func TestTheControlPlaneExecsAndPatchesWorkloadsOnlyInItsNamespace(t *testing.T) {
+	cp := localControlPlane()
+	objects := managementAPIObjects(cp)
+	ns := cp.Namespace
+
+	type grant struct{ group, resource, verb string }
+	inItsNamespace := make([]grant, 0, 10)
+	inItsNamespace = append(inItsNamespace, grant{"", "pods/exec", "create"}, grant{"", "pods/exec", "get"})
+	for _, verb := range []string{"patch", "update"} {
+		inItsNamespace = append(inItsNamespace, grant{"", "pods", verb})
+		for _, kind := range []string{"deployments", "statefulsets", "daemonsets"} {
+			inItsNamespace = append(inItsNamespace, grant{"apps", kind, verb})
+		}
+	}
+	for _, g := range inItsNamespace {
+		if !accountPermits(objects, ns, ns, g.group, g.verb, g.resource) {
+			t.Errorf("the control plane cannot %s %s in its namespace %s", g.verb, g.resource, ns)
+		}
+		if accountPermits(objects, ns, "kube-system", g.group, g.verb, g.resource) {
+			t.Errorf("the control plane may %s %s in kube-system", g.verb, g.resource)
+		}
+	}
+	// It still reads pods and workloads in every namespace.
+	for _, verb := range []string{"get", "list", "watch"} {
+		if !accountPermits(objects, ns, "kube-system", "", verb, "pods") {
+			t.Errorf("the control plane cannot %s pods in other namespaces", verb)
 		}
 	}
 }
