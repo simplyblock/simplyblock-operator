@@ -150,6 +150,8 @@ jobs:
     name: Package CSI chart
     needs: setup
     uses: ./.github/workflows/csi_chart_release.yaml
+    with:
+      version: ${{ needs.setup.outputs.version }}
     secrets: inherit
 
   # Waits on build-operator: the packaged chart names the images that job pushes.
