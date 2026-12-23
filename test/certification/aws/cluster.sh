@@ -5,7 +5,8 @@
 # Creates, prepares, and removes an OpenShift cluster on AWS for the
 # certification runs of ../level1, ../level2, and ../level3: an
 # installer-provisioned cluster on metal workers, OpenShift Virtualization on
-# it, and simplyblock installed from this checkout's Helm chart.
+# it, and simplyblock installed through OLM from Red Hat's certified catalog, or
+# from this checkout's Helm chart.
 #
 # Every step is a separate command, so a CI job can run them in order and a
 # person can resume after a failure:
@@ -13,7 +14,7 @@
 #   ./cluster.sh create               download the tools, render the config, install OpenShift
 #   ./cluster.sh wait                 wait for an install that timed out to finish
 #   ./cluster.sh install-virt         OpenShift Virtualization from the Red Hat catalog
-#   ./cluster.sh install-simplyblock  simplyblock from helm-charts/charts/simplyblock-operator
+#   ./cluster.sh install-simplyblock  simplyblock, the certified operator from the marketplace or this checkout's chart
 #   ./cluster.sh uninstall-simplyblock  remove simplyblock and its storage cluster, for a rebuild
 #   ./cluster.sh status               the cluster's version, nodes, and operators
 #   ./cluster.sh kubeconfig           print the path of the cluster's kubeconfig
@@ -42,21 +43,44 @@
 #   OCP_VERSION             a release (4.20.26, 5.0.1) or a channel (stable-4.22); default stable-4.22
 #   BASE_DOMAIN             default api.ocp.cert.simplyblock.ai
 #   REGION, ZONE            default us-east-1, us-east-1a
-#   CONTROL_PLANE_TYPE      default m6i.2xlarge (Level 3 asks for 8 vCPU and 32 GB)
+#   CONTROL_PLANE_TYPE      default m6i.4xlarge; the simplyblock control plane runs there
+#                           too, and Level 3 asks for 8 vCPU and 32 GB
 #   CONTROL_PLANE_REPLICAS  default 3
 #   WORKER_TYPE             default c6id.metal (64 cores, 256 GB, 4 NVMe drives); m6id.metal has 512 GB
 #   WORKER_REPLICAS         default 3
+#   WORKER_OS               rhel9 or rhel10, the RHCOS stream of the workers (default rhel9); a full
+#                           certification runs every level on both. The control plane stays on rhel9
+#   DISABLE_THP             true turns transparent huge pages off on the workers (default: true on
+#                           rhel9, false on rhel10)
+#   DISABLE_SMT             true boots the workers with nosmt, one thread per core (default false);
+#                           EC2 takes no CPU options for metal instances, so the kernel does it
 #   SSH_KEY_FILE            public key for the nodes (default ~/.ssh/id_ed25519.pub)
 #   OWNER                   the owner tag on every AWS resource (default $USER)
 #   EXPIRES                 the expiry tag, a date (default three days from now); nothing acts on it
 #   VIRT_CHANNEL            OpenShift Virtualization channel (default stable)
-#   OPERATOR_IMAGE          simplyblock operator image (default: the branch build of this checkout)
-#   SIMPLYBLOCK_IMAGE       simplyblock control plane image (default public.ecr.aws/simply-block/simplyblock:main)
+#   INSTALL_METHOD          olm or helm (default olm). olm installs the certified operator from the
+#                           marketplace, which a submission needs; helm installs this checkout's chart
+#   OLM_SOURCE              the CatalogSource in openshift-marketplace (default certified-operators)
+#   OLM_CHANNEL             the package's channel (default: the package's default channel)
+#   SIMPLYBLOCK_VERSION     the release to install through OLM, such as 26.4.0-beta7 (default: the
+#                           channel's newest). OLM installs exactly it and no later one
+#   OPERATOR_IMAGE          helm only: the operator image (default: the branch build of this checkout)
+#   SIMPLYBLOCK_IMAGE       the control plane image (default: the release's own for olm,
+#                           public.ecr.aws/simply-block/simplyblock:main for helm)
 #   APPROVE_DRAFT           true approves the discovery draft and waits for an active
 #                           storage cluster; false stops at the draft for a review (default true)
 #   STORAGE_WAIT            seconds to wait for the storage cluster to go active (default 7200)
 #   MAX_SUBSYSTEM_COUNT     NVMe-oF subsystems, so volumes, per storage node, set in the draft
 #                           (default 128: the 260 volumes of the LUN stress test on three nodes)
+#   MAX_ATTACHED_VOLUMES_PER_WORKER
+#                           simplyblock volumes one worker may have attached, the
+#                           SimplyblockDriver's maxAttachedVolumesPerWorker (default 256:
+#                           Level 1 declares volume limits and attaches that many to one pod)
+#   STORAGE_SOCKETS         the NUMA sockets that run a storage node, one each, comma-separated,
+#                           or all (default all: on a c6id.metal two nodes per worker, each
+#                           with its socket's two drives; the draft proposes socket 0 alone)
+#   VCPUS_PER_STORAGE_NODE  vCPUs SPDK gets per storage node (default 12; the draft's 6 per
+#                           worker held Level 3's latency test to about 35,000 IOPS per worker)
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -67,16 +91,23 @@ OCP_VERSION="${OCP_VERSION:-stable-4.22}"
 BASE_DOMAIN="${BASE_DOMAIN:-api.ocp.cert.simplyblock.ai}"
 REGION="${REGION:-us-east-1}"
 ZONE="${ZONE:-us-east-1a}"
-CONTROL_PLANE_TYPE="${CONTROL_PLANE_TYPE:-m6i.2xlarge}"
+CONTROL_PLANE_TYPE="${CONTROL_PLANE_TYPE:-m6i.4xlarge}"
 CONTROL_PLANE_REPLICAS="${CONTROL_PLANE_REPLICAS:-3}"
 WORKER_TYPE="${WORKER_TYPE:-c6id.metal}"
 WORKER_REPLICAS="${WORKER_REPLICAS:-3}"
+WORKER_OS="${WORKER_OS:-rhel9}"
 SSH_KEY_FILE="${SSH_KEY_FILE:-$HOME/.ssh/id_ed25519.pub}"
 OWNER="${OWNER:-${USER:-unknown}}"
 VIRT_CHANNEL="${VIRT_CHANNEL:-stable}"
 APPROVE_DRAFT="${APPROVE_DRAFT:-true}"
 STORAGE_WAIT="${STORAGE_WAIT:-7200}"
 MAX_SUBSYSTEM_COUNT="${MAX_SUBSYSTEM_COUNT:-128}"
+MAX_ATTACHED_VOLUMES_PER_WORKER="${MAX_ATTACHED_VOLUMES_PER_WORKER:-256}"
+STORAGE_SOCKETS="${STORAGE_SOCKETS:-all}"
+VCPUS_PER_STORAGE_NODE="${VCPUS_PER_STORAGE_NODE:-12}"
+INSTALL_METHOD="${INSTALL_METHOD:-olm}"
+OLM_SOURCE="${OLM_SOURCE:-certified-operators}"
+OLM_PACKAGE=simplyblock-operator
 
 STATE_DIR="$SCRIPT_DIR/clusters/$CLUSTER_NAME"
 INSTALL_DIR="$STATE_DIR/install"
@@ -182,6 +213,7 @@ render_config() {
       CLUSTER_NAME="$CLUSTER_NAME" BASE_DOMAIN="$BASE_DOMAIN" REGION="$REGION" ZONE="$ZONE" \
       CONTROL_PLANE_TYPE="$CONTROL_PLANE_TYPE" CONTROL_PLANE_REPLICAS="$CONTROL_PLANE_REPLICAS" \
       WORKER_TYPE="$WORKER_TYPE" WORKER_REPLICAS="$WORKER_REPLICAS" OWNER="$OWNER" EXPIRES="$expires" \
+      OS_IMAGE_STREAM="$(os_image_stream)" \
       python3 -I - <<'EOF'
 import json, os, sys
 env = os.environ
@@ -194,8 +226,17 @@ missing = [r for r in ("registry.redhat.io", "quay.io") if r not in auths]
 if missing:
     sys.exit("the pull secret has no credentials for " + ", ".join(missing))
 t = open(env["TEMPLATE"]).read()
+if not env["OS_IMAGE_STREAM"]:
+    # OpenShift 4.x: the field is behind a feature gate; the line and its
+    # comment go.
+    lines = t.splitlines(keepends=True)
+    i = next(n for n, l in enumerate(lines) if l.startswith("osImageStream:"))
+    j = i
+    while j > 0 and lines[j - 1].startswith("#"):
+        j -= 1
+    t = "".join(lines[:j] + lines[i + 1:])
 for key in ("CLUSTER_NAME", "BASE_DOMAIN", "REGION", "ZONE", "CONTROL_PLANE_TYPE", "CONTROL_PLANE_REPLICAS",
-            "WORKER_TYPE", "WORKER_REPLICAS", "OWNER", "EXPIRES"):
+            "WORKER_TYPE", "WORKER_REPLICAS", "OWNER", "EXPIRES", "OS_IMAGE_STREAM"):
     t = t.replace(f"__{key}__", env[key])
 t = t.replace("__SSH_KEY__", open(env["SSH_KEY_FILE"]).read().strip())
 open(env["RECORD"], "w").write(t.replace("__PULL_SECRET__", "(not recorded)"))
@@ -244,16 +285,139 @@ spec:
 EOF
 }
 
+# The RHCOS 10 node image of the release being installed. The release payload
+# carries it beside the default RHCOS 9 image as rhel-coreos-10 (OpenShift 4.22
+# and 5.0); a release without it cannot run rhel10 workers.
+# os_image_stream prints the install config's osImageStream for WORKER_OS on
+# OpenShift 5 and later, and nothing on 4.x, where the field is behind the
+# OSStreams feature gate. On 5.x it is how the stream is chosen: it picks the
+# boot image too. A worker booted from the RHCOS 10 boot image and rebased onto
+# RHCOS 9 on its first boot does not come up (D-Bus fails under the /etc
+# Ignition wrote for RHEL 10, so NetworkManager never starts; OpenShift 5.0.6,
+# 2026-12-18).
+os_image_stream() {
+  local version="$OCP_VERSION" major
+  [[ -r "$STATE_DIR/ocp-version" ]] && version="$(cat "$STATE_DIR/ocp-version")"
+  # A release (5.0.6) or a channel (stable-5.0).
+  major="${version##*-}"
+  major="${major%%.*}"
+  [[ "$major" =~ ^[0-9]+$ ]] || die "cannot tell the OpenShift major version of $version"
+  ((major >= 5)) && echo "rhel-${WORKER_OS#rhel}"
+  return 0
+}
+
+worker_os_image() {
+  local release_image tag image class want
+  release_image="$(installer version | awk '/^release image/ {print $3}')"
+  [[ -n "$release_image" ]] || die "could not read the release image of openshift-install"
+  case "$WORKER_OS" in
+    rhel10) want=rhel-10 ;;
+    rhel9) want=rhel-9 ;;
+  esac
+  # A stream's own tag where the payload has one, else the default stream,
+  # which is RHCOS 9 on 4.22 and on 5.0 alike, but only when its stream class
+  # says so: the default is not the same on every release.
+  for tag in "rhel-coreos-${want#rhel-}" rhel-coreos; do
+    image="$("$(tools_dir)/oc" adm release info "$release_image" --image-for="$tag" -a "$PULL_SECRET_FILE" 2>/dev/null)" ||
+      continue
+    class="$("$(tools_dir)/oc" image info --filter-by-os=linux/amd64 -a "$PULL_SECRET_FILE" -o json "$image" |
+      python3 -I -c 'import json, sys; print(json.load(sys.stdin)["config"]["config"]["Labels"].get("io.openshift.os.streamclass", ""))')"
+    if [[ "$class" == "$want" ]]; then
+      echo "$image"
+      return 0
+    fi
+  done
+  die "release $(cat "$STATE_DIR/ocp-version") has no $want RHCOS image for WORKER_OS=$WORKER_OS"
+}
+
+# The workers' operating system, written into the install manifests so the
+# workers boot into it and need no MachineConfig rollout later. Custom pools
+# such as simplyblock's storage pool inherit every worker MachineConfig.
+#
+# Both set osImageURL to the release's RHCOS image of that stream, and each
+# worker rebases onto it on its first boot. The default stream differs between
+# releases (OpenShift 5.0 names RHCOS 10.2 its machine OS, 4.22 RHCOS 9.8), so
+# a worker OS left to the default would follow the release, not WORKER_OS.
+#
+# Transparent huge pages are off on rhel9. The RHEL 9 nvme_tcp driver sends a
+# multi-page buffer with one kernel_sendpage() call; over loopback, a fragment
+# that spans two adjacent huge pages reaches a user-space receiver, and hardened
+# usercopy panics the kernel (kernel-panic-usercopy-2026-11-27.md in the report).
+# A worker whose CSI initiator connects to its own SPDK target is that case. The
+# kernel fix is submitted to Red Hat; until RHCOS 9 carries it, rhel9 workers
+# run without THP, as the lab's workers do. SPDK takes its memory from hugetlbfs
+# and does not use THP.
+add_worker_os_manifests() {
+  local image="$1"
+  if [[ -n "$image" ]]; then
+    cat >"$INSTALL_DIR/openshift/99-worker-os-image.yaml" <<EOF
+apiVersion: machineconfiguration.openshift.io/v1
+kind: MachineConfig
+metadata:
+  name: 99-worker-os-image
+  labels:
+    machineconfiguration.openshift.io/role: worker
+spec:
+  osImageURL: $image
+EOF
+  fi
+  # SPDK busy-polls a reactor on every CPU it is given, and the CPU manager
+  # gives it both threads of each core, so two spinning reactors share one
+  # core's execution units. nosmt makes every CPU a whole core, at the price of
+  # half the CPUs for everything else on the worker.
+  if [[ "$DISABLE_SMT" == "true" ]]; then
+    cat >"$INSTALL_DIR/openshift/99-worker-nosmt.yaml" <<'EOF'
+apiVersion: machineconfiguration.openshift.io/v1
+kind: MachineConfig
+metadata:
+  name: 99-worker-nosmt
+  labels:
+    machineconfiguration.openshift.io/role: worker
+spec:
+  kernelArguments:
+  - nosmt=force
+EOF
+  fi
+  if [[ "$DISABLE_THP" == "true" ]]; then
+    cat >"$INSTALL_DIR/openshift/99-worker-disable-thp.yaml" <<'EOF'
+apiVersion: machineconfiguration.openshift.io/v1
+kind: MachineConfig
+metadata:
+  name: 99-worker-disable-thp
+  labels:
+    machineconfiguration.openshift.io/role: worker
+spec:
+  kernelArguments:
+  - transparent_hugepage=never
+EOF
+  fi
+}
+
 cmd_create() {
   [[ -e "$INSTALL_DIR/metadata.json" ]] &&
     die "$STATE_DIR already holds cluster $CLUSTER_NAME; destroy it first, or set CLUSTER_NAME"
+  case "$WORKER_OS" in
+    rhel9) DISABLE_THP="${DISABLE_THP:-true}" ;;
+    rhel10) DISABLE_THP="${DISABLE_THP:-false}" ;;
+    *) die "WORKER_OS is rhel9 or rhel10, not $WORKER_OS" ;;
+  esac
+  [[ "$DISABLE_THP" == true || "$DISABLE_THP" == false ]] || die "DISABLE_THP is true or false, not $DISABLE_THP"
+  DISABLE_SMT="${DISABLE_SMT:-false}"
+  [[ "$DISABLE_SMT" == true || "$DISABLE_SMT" == false ]] || die "DISABLE_SMT is true or false, not $DISABLE_SMT"
   check_delegation
   [[ -x "$(tools_dir)/openshift-install" ]] || download_tools
   render_config
+  local os_image=""
+  # On 4.x the stream is the worker MachineConfig's osImageURL; on 5.x it is
+  # osImageStream, set in the install config.
+  [[ -z "$(os_image_stream)" ]] && os_image="$(worker_os_image)"
   echo "creating $CLUSTER_NAME.$BASE_DOMAIN: OpenShift $(cat "$STATE_DIR/ocp-version")," \
-    "$CONTROL_PLANE_REPLICAS x $CONTROL_PLANE_TYPE control plane, $WORKER_REPLICAS x $WORKER_TYPE workers, $ZONE"
+    "$CONTROL_PLANE_REPLICAS x $CONTROL_PLANE_TYPE control plane, $WORKER_REPLICAS x $WORKER_TYPE workers ($WORKER_OS," \
+    "THP $([[ "$DISABLE_THP" == true ]] && echo off || echo default)," \
+    "SMT $([[ "$DISABLE_SMT" == true ]] && echo off || echo on)), $ZONE"
   installer create manifests --dir "$INSTALL_DIR" --log-level=info
   add_kdump_manifest
+  add_worker_os_manifests "$os_image"
   installer create cluster --dir "$INSTALL_DIR" --log-level=info
   echo "kubeconfig: $KUBECONFIG_PATH"
 }
@@ -433,28 +597,175 @@ subjects:
 EOF
 }
 
-# simplyblock from this checkout's chart. The chart's snapshot controller stays
-# off: OpenShift runs its own, and a second one is a finding of the Level 1
-# monitor tests.
+# simplyblock, then its storage cluster. Both install methods run the same
+# operator and leave the same storage cluster; they differ in where the operator
+# comes from. A submission is made from the certified operator installed through
+# OLM, as a customer installs it.
 cmd_install_simplyblock() {
   require_cluster
   open_storage_traffic
   install_cert_manager
   grant_openshift_prerequisites
+  case "$INSTALL_METHOD" in
+    olm) install_from_marketplace ;;
+    helm) install_from_chart ;;
+    *) die "INSTALL_METHOD is olm or helm, not $INSTALL_METHOD" ;;
+  esac
+  build_storage_cluster
+}
+
+# The class the control plane's own volumes go to: the cluster's default
+# (gp3-csi on AWS). Left unnamed, the operator installs local-path for them,
+# which then stands unused beside the default and fails CDI's StorageProfile
+# check, the KubeVirt storage checkup included.
+control_plane_class() {
+  local class
+  class="$(oc_ get storageclass \
+    -o jsonpath='{range .items[?(@.metadata.annotations.storageclass\.kubernetes\.io/is-default-class=="true")]}{.metadata.name}{"\n"}{end}' | head -1)"
+  [[ -n "$class" ]] || die "the cluster has no default StorageClass for the control plane's volumes"
+  echo "$class"
+}
+
+# The certified operator from the marketplace, at one release. The
+# Subscription's install plans are approved by hand, and only the one for that
+# release is: a newer release published during a run would otherwise replace
+# the operator under test. The operator then gets what a customer creates after
+# the install (the CSV description's "Getting started"): the ControlPlane, the
+# SimplyblockDriver, and a discovery run.
+install_from_marketplace() {
+  local channel csv plan cp_image class
+  wait_for "package $OLM_PACKAGE in catalog $OLM_SOURCE" 900 marketplace_package
+  channel="${OLM_CHANNEL:-$(oc_ get packagemanifest -n openshift-marketplace "$(marketplace_package)" \
+    -o jsonpath='{.status.defaultChannel}')}"
+  if [[ -n "${SIMPLYBLOCK_VERSION:-}" ]]; then
+    csv="$OLM_PACKAGE.v${SIMPLYBLOCK_VERSION#v}"
+  else
+    csv="$(oc_ get packagemanifest -n openshift-marketplace "$(marketplace_package)" \
+      -o jsonpath="{.status.channels[?(@.name==\"$channel\")].currentCSV}")"
+  fi
+  [[ -n "$csv" ]] || die "channel $channel of $OLM_PACKAGE has no current release"
+  echo "simplyblock: $csv from $OLM_SOURCE, channel $channel"
+  # AllNamespaces is the only install mode the bundle supports, which an
+  # OperatorGroup without target namespaces selects.
+  oc_ apply -f - <<EOF
+apiVersion: operators.coreos.com/v1
+kind: OperatorGroup
+metadata:
+  name: simplyblock
+  namespace: simplyblock
+spec: {}
+---
+apiVersion: operators.coreos.com/v1alpha1
+kind: Subscription
+metadata:
+  name: $OLM_PACKAGE
+  namespace: simplyblock
+spec:
+  source: $OLM_SOURCE
+  sourceNamespace: openshift-marketplace
+  name: $OLM_PACKAGE
+  channel: $channel
+  startingCSV: $csv
+  installPlanApproval: Manual
+EOF
+  wait_for "the install plan of $csv" 900 install_plan_for "$csv"
+  plan="$(install_plan_for "$csv")"
+  if [[ "$(oc_ get installplan -n simplyblock "$plan" -o jsonpath='{.spec.approved}')" != true ]]; then
+    oc_ patch installplan -n simplyblock "$plan" --type merge -p '{"spec":{"approved":true}}' >/dev/null
+    echo "approved install plan $plan"
+  fi
+  wait_for "$csv to succeed" 1200 csv_succeeded "$csv"
+
+  # The control plane image is the release's own, which the CSV names in the
+  # ControlPlane it asks the console to create.
+  cp_image="${SIMPLYBLOCK_IMAGE:-$(oc_ get csv -n simplyblock "$csv" \
+    -o jsonpath='{.metadata.annotations.operatorframework\.io/initialization-resource}' |
+    python3 -I -c 'import json, sys; print(json.load(sys.stdin)["spec"]["source"]["local"]["image"])')}"
+  [[ -n "$cp_image" ]] || die "$csv names no control plane image; set SIMPLYBLOCK_IMAGE"
+  class="$(control_plane_class)"
+  echo "control plane $cp_image, its volumes on $class"
+  # The control plane's TLS is the default, mutual TLS issued by cert-manager.
+  # Observability stays off, as on the Helm install. The control plane runs on
+  # the OpenShift control-plane nodes: building the storage cluster reboots
+  # every worker about a second after draining it, before an EBS volume the
+  # drain released has detached, and a FoundationDB volume caught that way
+  # stays attached to the rebooting worker and never mounts again.
+  oc_ apply -f - <<EOF
+apiVersion: storage.simplyblock.io/v1alpha2
+kind: ControlPlane
+metadata:
+  name: simplyblock
+  namespace: simplyblock
+spec:
+  source:
+    local:
+      image: $cp_image
+      nodeSelector:
+        node-role.kubernetes.io/master: ""
+      tolerations:
+      - key: node-role.kubernetes.io/master
+        operator: Exists
+        effect: NoSchedule
+      foundationDB:
+        storageClassName: $class
+EOF
+  wait_for "the control plane to be available" 3600 control_plane_available
+  oc_ apply -f - <<EOF
+apiVersion: storage.simplyblock.io/v1alpha2
+kind: SimplyblockDriver
+metadata:
+  name: simplyblock
+  namespace: simplyblock
+spec:
+  driverName: csi.simplyblock.io
+  enableVolumeSnapshots: true
+  maxAttachedVolumesPerWorker: $MAX_ATTACHED_VOLUMES_PER_WORKER
+---
+apiVersion: storage.simplyblock.io/v1alpha2
+kind: OperatorOps
+metadata:
+  name: discover-cert
+  namespace: simplyblock
+spec:
+  action: Discover
+EOF
+}
+
+# Prints the package's name once the catalog serves it. A catalog that has just
+# started, or refreshed, takes minutes to list its packages.
+marketplace_package() {
+  oc_ get packagemanifest -n openshift-marketplace \
+    -o jsonpath="{range .items[?(@.status.catalogSource==\"$OLM_SOURCE\")]}{.metadata.name}{\"\n\"}{end}" |
+    grep -x "$OLM_PACKAGE"
+}
+
+install_plan_for() {
+  oc_ get installplan -n simplyblock \
+    -o jsonpath='{range .items[*]}{.metadata.name}{" "}{.spec.clusterServiceVersionNames[*]}{"\n"}{end}' |
+    awk -v csv="$1" '{for (i = 2; i <= NF; i++) if ($i == csv) {print $1; exit}}'
+}
+
+control_plane_available() {
+  oc_ get controlplane simplyblock -n simplyblock -o jsonpath='{.status.phase}' | grep -x Available
+}
+
+csv_succeeded() {
+  [[ "$(oc_ get csv -n simplyblock "$1" -o jsonpath='{.status.phase}' 2>/dev/null)" == Succeeded ]] && echo "$1"
+}
+
+# simplyblock from this checkout's chart, for a branch build. The chart's
+# snapshot controller stays off: OpenShift runs its own, and a second one is a
+# finding of the Level 1 monitor tests.
+install_from_chart() {
   command -v helm >/dev/null || die "helm is not on PATH"
-  local branch operator_image simplyblock_image
+  local branch operator_image simplyblock_image class
   branch="$(git -C "$REPO_ROOT" rev-parse --abbrev-ref HEAD | tr '/' '-')"
   operator_image="${OPERATOR_IMAGE:-registry.simplyblock.ai/simplyblock/simplyblock-operator:$branch}"
   simplyblock_image="${SIMPLYBLOCK_IMAGE:-public.ecr.aws/simply-block/simplyblock:main}"
-  # The control plane's own volumes go to the cluster's default class (gp3-csi
-  # on AWS). Left unnamed, the operator installs local-path for them, which
-  # then stands unused beside the default and fails CDI's StorageProfile
-  # check, the KubeVirt storage checkup included.
-  local control_plane_class
-  control_plane_class="$(oc_ get storageclass \
-    -o jsonpath='{range .items[?(@.metadata.annotations.storageclass\.kubernetes\.io/is-default-class=="true")]}{.metadata.name}{"\n"}{end}' | head -1)"
-  [[ -n "$control_plane_class" ]] || die "the cluster has no default StorageClass for the control plane's volumes"
-  echo "simplyblock: operator $operator_image, control plane $simplyblock_image, its volumes on $control_plane_class"
+  class="$(control_plane_class)"
+  echo "simplyblock: operator $operator_image, control plane $simplyblock_image, its volumes on $class"
+  # The control plane runs on the OpenShift control-plane nodes, as in
+  # install_from_marketplace.
   KUBECONFIG="$KUBECONFIG_PATH" helm upgrade --install simplyblock-operator \
     "$REPO_ROOT/helm-charts/charts/simplyblock-operator" \
     --namespace simplyblock --create-namespace \
@@ -464,9 +775,100 @@ cmd_install_simplyblock() {
     --set image.simplyblock.repository="${simplyblock_image%:*}" \
     --set image.simplyblock.tag="${simplyblock_image##*:}" \
     --set snapshotcontroller.create=false \
-    --set controlplane.storageclass.name="$control_plane_class" \
+    --set controlplane.storageclass.name="$class" \
+    --set driver.maxAttachedVolumesPerWorker="$MAX_ATTACHED_VOLUMES_PER_WORKER" \
+    --set controlplane.nodeSelector.create=true \
+    --set controlplane.nodeSelector.key=node-role.kubernetes.io/master \
+    --set-string controlplane.nodeSelector.value= \
+    --set controlplane.tolerations.create=true \
+    --set controlplane.tolerations.list[0].operator=Exists \
+    --set controlplane.tolerations.list[0].key=node-role.kubernetes.io/master \
+    --set controlplane.tolerations.list[0].effect=NoSchedule \
     --set controlplane.observability.enabled=false
-  build_storage_cluster
+}
+
+# Prints the JSON Patch that gives the draft one storage node per socket in
+# STORAGE_SOCKETS on every worker, each with the drives local to its socket and
+# VCPUS_PER_STORAGE_NODE vCPUs. The drives and the sockets come from the
+# discovery run's node probe reports, which record every drive's PCI address
+# and NUMA node. A group lists the drives its workers have in common: the
+# backend hands each socket's node the listed drives local to it.
+storage_layout_patch() {
+  local draft="$1"
+  {
+    oc_ get -n simplyblock "$draft" -o json
+    oc_ get configmaps -n simplyblock -l storage.simplyblock.io/component=nodeprobe -o json
+  } | STORAGE_SOCKETS="$STORAGE_SOCKETS" VCPUS_PER_STORAGE_NODE="$VCPUS_PER_STORAGE_NODE" python3 -I -c '
+import json, os, sys
+
+decoder = json.JSONDecoder()
+text = sys.stdin.read()
+draft, end = decoder.raw_decode(text)
+probes, _ = decoder.raw_decode(text[end:].lstrip())
+
+# The newest report per worker; a worker probed by several runs has several.
+reports = {}
+for cm in probes["items"]:
+    report = json.loads(cm["data"]["report.json"])
+    if report["probedAt"] > reports.get(report["node"], {}).get("probedAt", ""):
+        reports[report["node"]] = report
+
+wanted = os.environ["STORAGE_SOCKETS"]
+per_node = int(os.environ["VCPUS_PER_STORAGE_NODE"])
+ops, sockets = [], None
+for s, nodeset in enumerate(draft["spec"]["nodeSets"]):
+    for g, group in enumerate(nodeset["groups"]):
+        common = None
+        for worker in group["workers"]:
+            report = reports.get(worker)
+            if report is None:
+                sys.exit(f"no node probe report for {worker}")
+            numa = [n["node"] for n in report["cpu"]["numaNodes"]]
+            chosen = numa if wanted == "all" else [int(x) for x in wanted.split(",")]
+            if sockets is None:
+                sockets = chosen
+            elif sockets != chosen:
+                sys.exit(f"{worker} has NUMA nodes {numa}, other workers {sockets}")
+            drives = {d["pciAddress"] for d in report["devices"]
+                      if d.get("kind") == "Disk" and d.get("available") and d.get("pciAddress")
+                      and d.get("numaNode") in chosen}
+            # A controller the kernel presents no block device for is offered
+            # when discovery would offer it: bound to no driver, which is what
+            # a storage node that unbound it and went away leaves, or bound to
+            # a userspace driver with nothing holding it.
+            presented = {d.get("pciAddress") for d in report["devices"]}
+            numa_of = {d["pciAddress"]: d.get("numaNode") for d in report["devices"] if d.get("pciAddress")}
+            for c in report.get("nvmeControllers", []):
+                numa_of[c["address"]] = c.get("numaNode")
+                if c["address"] in presented or c.get("numaNode") not in chosen:
+                    continue
+                driver = c.get("driver", "")
+                if not driver or (driver in ("uio_pci_generic", "vfio-pci") and c.get("inUse") is False):
+                    drives.add(c["address"])
+            # A socket without a drive would run a storage node with none of
+            # its own; the refusals say why each drive there was left out.
+            for n in chosen:
+                if not any(numa_of.get(a) == n for a in drives):
+                    refused = ["%s %s" % (d["name"], [r["reason"] for r in d.get("rejections", [])])
+                               for d in report["devices"]
+                               if d.get("kind") == "Disk" and d.get("numaNode") == n]
+                    sys.exit("%s has no available drive on socket %d: %s" % (worker, n, refused))
+            common = drives if common is None else common & drives
+        if not common:
+            sys.exit("group %s has no available drive on sockets %s" % (group["name"], sockets))
+        ops.append({"op": "replace", "path": f"/spec/nodeSets/{s}/groups/{g}/devices",
+                    "value": {"nvme": sorted(common)}})
+ops += [
+    {"op": "add", "path": "/spec/cluster/socketsToUse", "value": [str(n) for n in sockets]},
+    {"op": "add", "path": "/spec/cluster/nodesPerSocket", "value": 1},
+    {"op": "add", "path": "/spec/cluster/vcpuCount", "value": per_node * len(sockets)},
+]
+summary = ["%s/%s: %s" % (o["path"].split("/")[3], o["path"].split("/")[5], o["value"]["nvme"])
+           for o in ops if o["path"].endswith("/devices")]
+print("storage layout: sockets %s, %d vCPUs each; %s" % (sockets, per_node, "; ".join(summary)),
+      file=sys.stderr)
+print(json.dumps(ops))
+'
 }
 
 # The storage cluster a standalone install builds: the chart's discovery run
@@ -475,7 +877,7 @@ cmd_install_simplyblock() {
 # online. On OpenShift every worker reboots into the storage MachineConfig on
 # the way, one at a time, so this takes most of an hour.
 build_storage_cluster() {
-  local draft cluster phase step active
+  local draft cluster phase step active layout
   # A rerun of the step, to upgrade the chart, finds the cluster built.
   active="$(oc_ get storagecluster -n simplyblock \
     -o jsonpath='{range .items[?(@.status.status=="active")]}{.metadata.name}{"\n"}{end}' 2>/dev/null)"
@@ -500,8 +902,12 @@ build_storage_cluster() {
       return 0
     fi
     # The draft proposes 30 subsystems per storage node, one per volume, and the
-    # Level 1 LUN stress test alone puts 260 volumes on the cluster. The count
-    # is fixed when the cluster is created, so it is set in the draft.
+    # Level 1 LUN stress test alone puts 260 volumes on the cluster. It also
+    # proposes one storage node per worker, on socket 0 with that socket's
+    # drives, and 6 vCPUs for SPDK. All of it is fixed when the cluster is
+    # created, so it is set in the draft before the approval.
+    layout="$(storage_layout_patch "$draft")"
+    oc_ patch -n simplyblock "$draft" --type json -p "$layout" >/dev/null
     oc_ patch -n simplyblock "$draft" --type merge \
       -p "{\"spec\":{\"approved\":true,\"cluster\":{\"maxSubsystemCount\":$MAX_SUBSYSTEM_COUNT}}}" >/dev/null
   fi
@@ -601,7 +1007,6 @@ cmd_uninstall_simplyblock() {
   # the rendered configuration does not exist.
   local pools pool id
   pools="$(oc_ get machineconfigpool -o name | grep '/storage-' || true)"
-  [[ -n "$pools" ]] || return 0
   for pool in $pools; do
     oc_ patch "$pool" --type=json \
       -p '[{"op":"replace","path":"/spec/nodeSelector","value":{"matchLabels":{"simplyblock.io/released-pool":"none"}}}]'
@@ -612,6 +1017,31 @@ cmd_uninstall_simplyblock() {
     oc_ delete kubeletconfig "storage-kubelet-$id" --ignore-not-found
     oc_ delete machineconfig "storage-mc-$id" "99-storage-$id-generated-kubelet" --ignore-not-found
     oc_ delete "$pool"
+  done
+  release_instance_store
+}
+
+# Erases the signatures on every worker's instance-store drives, which the
+# storage cluster partitioned. The next discovery run reads a partitioned
+# drive as somebody else's and leaves it out of the draft, so without this a
+# rebuilt storage cluster has fewer drives than the one before. wipefs removes
+# the signatures alone, which discovery reads as a drive given up on purpose.
+# A mounted drive is left alone. The drives are on the kernel's NVMe driver
+# again once the workers have left the storage pool.
+release_instance_store() {
+  local node
+  for node in $(oc_ get nodes -l node-role.kubernetes.io/worker -o name); do
+    echo "releasing the instance-store drives of ${node#node/}"
+    oc_ debug -q "$node" -- chroot /host sh -c '
+      lsblk -dn -o NAME,MODEL | while read -r name model; do
+        case "$model" in "Amazon EC2 NVMe Instance Storage"*) ;; *) continue ;; esac
+        if lsblk -n -o MOUNTPOINTS "/dev/$name" | grep -q .; then
+          echo "  /dev/$name is mounted, left alone"
+          continue
+        fi
+        for part in $(lsblk -ln -o NAME "/dev/$name" | tail -n +2); do wipefs -a -q "/dev/$part"; done
+        wipefs -a -q "/dev/$name" && echo "  /dev/$name released"
+      done'
   done
 }
 
