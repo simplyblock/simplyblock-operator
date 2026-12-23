@@ -67,6 +67,24 @@ JUnit files under `junit/`, and the monitor output. `results/` is not committed.
 Run one suite at a time on a cluster: the LUN stress test in `ocp-manifest.yaml`
 expects nothing else to run beside it.
 
+The `performance` profile (`make level1-performance`) runs the suite's
+provisioning and deletion performance tests, which time how fast a batch of 100
+claims is bound and deleted against the baseline in `manifest-performance.yaml`.
+Both tests refuse a `WaitForFirstConsumer` class, so the profile runs against a
+copy of the class under test with `Immediate` binding, which the script creates
+without the default-class annotations and the operator's labels, and removes
+when it exits.
+
+Volume limits are not declared yet. The driver reports the
+SimplyblockDriver's `maxAttachedVolumesPerWorker`, which the AWS install sets
+(`MAX_ATTACHED_VOLUMES_PER_WORKER`, default 256), but the suite's volume-limit
+test attaches that many volumes to one pod on one worker at once, and the node
+plugin's connects time out waiting for the kernel, which creates NVMe-oF
+controllers one at a time. Once the node plugin handles that, both manifests
+declare `volumeLimits: true` again; the script then refuses to start while a
+worker reports no limit, since the suite's check of every CSINode would fail.
+The limit is not lowered to fit the test.
+
 The LUN stress test provisions 260 volumes at once, which Red Hat recommends
 for a submission. On a cluster that cannot hold that many, a rehearsal can lower
 the count with `LUN_STRESS_PODS=<n>`; `run-info.txt` then marks the run as a
@@ -142,11 +160,64 @@ Results land in `results/level3/` in the harness's layout:
 `certification-results-level3.tar.gz` from the package step. A step's earlier
 output is kept beside the new one with a timestamp.
 
+## Single-volume benchmark
+
+`bench/single-volume.sh` (`make bench`) measures what one simplyblock volume
+does outside the Level 3 harness, to take a latency result there apart. It puts
+two raw block volumes of the class under test on every worker, writes each
+once from end to end (a read of a block never written is answered without
+touching a drive), and records whether each volume's primary storage node is
+on the consuming worker or on another. It then runs 4K random read and write
+per volume at queue depths 1, 32, and 128 with 1 and 4 jobs, and finally every
+volume at once. Results land in `bench/results/bench-<UTC time>/`, and the
+namespace `simplyblock-bench` is removed on exit.
+
+## Submission packages
+
+A submission is made per worker operating system: RHCOS 9 and RHCOS 10, each
+with Level 1 (both profiles) and Level 2 from one cluster. Collect the run
+directories under `results/<os>/`, in any subdirectory, and build the
+packages:
+
+```sh
+make submission PULL_SECRET_FILE=/abs/path/pull-secret.json
+```
+
+For each `<os>`, `results/submission/<os>/` holds `level1/main/` and
+`level1/block-multinode/` with `results.txt` (the openshift-tests output), the
+JUnit results, the TestDriver manifests, and `run-info.txt` (which carries the
+tests image), `level1/clusterversion.yaml`, and `level2/` with the checkup's
+result ConfigMap `storage-checkup-config.yaml`, the cluster and OpenShift
+Virtualization versions, and the checkup's log. `level1/tests-image.txt` relates
+the tests image the run took from the release payload to
+`registry.redhat.io/openshift<major>/ose-tests-rhel9:v<minor>`, the image Red Hat's
+procedure runs and asks the identity of; the two have one digest, and
+`PULL_SECRET_FILE` lets the script show it. `SUMMARY.md` states what ran on
+what, the counts, and the reason for every skipped test, since Red Hat asks for
+an explanation of each test that does not apply.
+
+`results/submission/simplyblock-ocp<minor>-<os>-level1.tar.gz` and `-level2.tar.gz` are
+the archives to upload. They go to the Red Hat Certification portal: the
+product's certification case, found by its case number, then the Summary tab,
+Files, Upload (Red Hat's "Submit CSI test results"). A functional certification
+covers one OpenShift minor version and one simplyblock version, and every
+combination of architecture and protocol needs its own results.
+
+The script takes the newest run of each kind and refuses a set that is not one
+to submit: a rehearsal, a LUN stress test below 260 pods, a run that did not
+exit 0, a checkup that did not succeed, or Level 1 and Level 2 runs whose
+OpenShift version, worker image, or simplyblock release differ. Runs made
+before the Level 1 runner recorded the cluster's version object take it from the
+Level 2 run on the same cluster.
+
 ## A cluster on AWS
 
 `aws/cluster.sh` creates a cluster the three levels can run on: OpenShift
 installed by `openshift-install` into one availability zone, three
-`m6i.2xlarge` control-plane nodes, and three `c6id.metal` workers. Metal
+`m6i.4xlarge` control-plane nodes, and three `c6id.metal` workers. The
+simplyblock control plane runs on the control-plane nodes, because building
+the storage cluster reboots every worker right after draining it, and an EBS
+volume still detaching at that moment does not attach anywhere else. Metal
 workers are needed because OpenShift Virtualization runs VMs only on bare metal
 on AWS. The instance-store NVMe drives hold simplyblock's storage. The instance
 sizes meet the Level 3 minimum, 64 physical cores and 256 GB per worker. Every
@@ -156,7 +227,7 @@ script's header lists.
 ```sh
 make aws-create PULL_SECRET_FILE=~/.secrets/redhat-pull-secret.json  # OCP_VERSION=stable-4.22 by default
 make aws-install-virt
-make aws-install-simplyblock
+make aws-install-simplyblock SIMPLYBLOCK_VERSION=26.4.0-beta7
 make level1 KUBECONFIG="$(aws/cluster.sh kubeconfig)"
 make aws-destroy
 ```
@@ -187,11 +258,24 @@ and stays only in the installer's `auth/kubeadmin-password`.
 installer's node security group: the group allows only OpenShift's own ports,
 and simplyblock's control plane and NVMe-oF listeners use others. The rule
 admits the group itself and nothing outside it, and needs the AWS CLI. The step
-then installs this checkout's chart with the chart's snapshot controller turned
-off, since OpenShift runs its own, and with the control plane's volumes on the
-cluster's default StorageClass (`gp3-csi`). Left unnamed, the operator would
-install `local-path` for them, which fails CDI's StorageProfile check and with it
-the Level 2 checkup. The operator turns the snapshotter's group
+then installs simplyblock in one of two ways, with the control plane's volumes
+on the cluster's default StorageClass (`gp3-csi`) either way. Left unnamed, the
+operator would install `local-path` for them, which fails CDI's StorageProfile
+check and with it the Level 2 checkup.
+
+- `INSTALL_METHOD=olm`, the default and the one a submission uses: the certified
+  operator from the `certified-operators` catalog, as the OpenShift installation
+  guide describes it (an OperatorGroup and a Subscription in `simplyblock`,
+  then a ControlPlane, a SimplyblockDriver, and a discovery run). The
+  Subscription's install plans are approved by hand and only for
+  `SIMPLYBLOCK_VERSION` (default: the channel's newest when the step runs), so
+  a release published during a run does not replace the operator under test.
+  The control plane image is the one the release's CSV names.
+- `INSTALL_METHOD=helm`: this checkout's chart with the branch's operator image,
+  for testing a change before it is released, with the chart's snapshot
+  controller turned off, since OpenShift runs its own.
+
+The operator turns the snapshotter's group
 snapshot support off where the cluster serves no group snapshot API, which is
 OpenShift 4.x without the Tech Preview. The step then approves the discovery draft, and waits until
 the storage cluster is active. On OpenShift every worker reboots into the
@@ -199,9 +283,16 @@ storage MachineConfig on the way, one at a time, so the step takes most of an
 hour. Before approving, it sets the draft's `maxSubsystemCount` to
 `MAX_SUBSYSTEM_COUNT` (default 128): every volume takes one NVMe-oF subsystem on
 its storage node, the Level 1 LUN stress test creates 260 volumes, and the
-draft's 30 per node stopped it at 90 on three nodes. The count is fixed when the
-cluster is created. `APPROVE_DRAFT=false` stops at the draft for a review
-instead.
+draft's 30 per node stopped it at 90 on three nodes. The draft also proposes
+one storage node per worker, on NUMA socket 0 with that socket's drives, and 6
+vCPUs for SPDK. The step runs one storage node on every socket in
+`STORAGE_SOCKETS` (default `all`) instead, each with the drives local to its
+socket as the discovery run's node probe reports record them, and
+`VCPUS_PER_STORAGE_NODE` (default 12) vCPUs each. On a `c6id.metal` that is two
+nodes per worker with two drives each, where the draft used half the drives.
+With the draft's layout, Level 3's latency test reached about 35,000 IOPS per
+worker at a p99 of 80 ms, against Red Hat's 3 ms. All of it is fixed when the
+cluster is created. `APPROVE_DRAFT=false` stops at the draft for a review instead.
 
 `uninstall-simplyblock` removes simplyblock, its storage cluster, and its
 volumes with the chart's cleanup script, so that `install-simplyblock` can build
@@ -215,9 +306,29 @@ a node in two custom pools stops the Machine Config Operator.
 every worker, so a kernel panic on a storage node leaves a crash dump in
 `/var/crash` and the worker reboots instead of hanging.
 
+A full certification runs every level on both RHCOS streams. `WORKER_OS=rhel9`
+(the default) or `WORKER_OS=rhel10` picks the workers' stream at `create`.
+`rhel10` sets the workers' `osImageURL` to the release payload's
+`rhel-coreos-10` image, which OpenShift 4.22 and later carry, and the workers
+rebase onto it on their first boot. The control plane stays on RHCOS 9. On
+`rhel9` workers, `create` also turns transparent huge pages off
+(`transparent_hugepage=never`, MachineConfig `99-worker-disable-thp`): the RHEL 9
+`nvme_tcp` driver panics the kernel in hardened usercopy when a send fragment
+spans two huge pages and a local SPDK target receives it over loopback. The
+kernel fix is submitted to Red Hat, and `DISABLE_THP=false` turns the workaround off
+once RHCOS 9 carries it.
+
+`DISABLE_SMT=true` boots the workers with `nosmt=force`, one thread per core. EC2
+takes no CPU options for metal instances, so the kernel is the only place to
+turn hyper-threading off. SPDK busy-polls a reactor on every CPU it is given,
+and the CPU manager gives it both threads of a core, so without SMT each of its
+CPUs is a whole core. The worker then has half the CPUs for everything else.
+Each runner records the workers' OS image, kernel, THP and SMT settings, and
+the simplyblock install in `run-info.txt`.
+
 Two operator defects are worked around in the step, so that it runs without a
-person: a discovery run that has not appeared within five minutes is applied
-from the chart's bootstrap ConfigMap, and when the draft fails because its
+person: on a Helm install, a discovery run that has not appeared within five
+minutes is applied from the chart's bootstrap ConfigMap, and when the draft fails because its
 activation deadline ran out while the workers rebooted, the step asks for the
 activation itself once every node is online. Where cert-manager is
 missing, it installs Red Hat's cert-manager Operator first: the chart's default,

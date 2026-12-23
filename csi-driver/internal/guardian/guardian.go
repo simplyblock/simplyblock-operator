@@ -113,7 +113,7 @@ type persistedLvolState struct {
 	ClusterID    string    `json:"clusterID,omitempty"`
 	BrokenAt     time.Time `json:"brokenAt,omitempty"`
 	SubsystemNQN string    `json:"subsystemNQN,omitempty"`
-	StripeOf     string    `json:"stripeOf,omitempty"`
+	ReleasedWith string    `json:"stripeOf,omitempty"`
 }
 
 type guardianState struct {
@@ -137,10 +137,12 @@ type LvolState struct {
 	// drops and the device disappears from sysfs.
 	SubsystemNQN string `json:"subsystemNQN,omitempty"`
 
-	// StripeOf is, for a member s1..sN of a striped volume, the lvol ID of the
-	// volume's first member: the one its volume handle names and NodeUnpublish
-	// releases. Empty for every other lvol.
-	StripeOf string `json:"stripeOf,omitempty"`
+	// ReleasedWith is the lvol ID whose unpublish releases this lvol too, for
+	// an lvol tracked under an ID other than the one its volume handle names:
+	// a member s1..sN of a striped volume, whose handle names the first member,
+	// and the clone a failed-over pNFS volume's namespace is served from. Empty
+	// for every other lvol. Persisted under its first name, stripeOf.
+	ReleasedWith string `json:"stripeOf,omitempty"`
 }
 
 // Guardian tracks which pod uses which lvol and restarts affected pods
@@ -212,7 +214,7 @@ func (g *Guardian) loadState() {
 				ClusterID:    pls.ClusterID,
 				BrokenAt:     pls.BrokenAt,
 				SubsystemNQN: pls.SubsystemNQN,
-				StripeOf:     pls.StripeOf,
+				ReleasedWith: pls.ReleasedWith,
 			}
 		}
 	}
@@ -319,7 +321,20 @@ func (g *Guardian) RegisterPublishStriped(clusterID, lvolID string, members []st
 	}
 }
 
-func (g *Guardian) registerPublish(clusterID, lvolID, targetPath, stripeOf string) {
+// RegisterPublishReleasedWith records a volume published to a pod that the
+// path-loss watch knows by lvolID, while its volume handle, the one
+// NodeUnpublish releases, names releasedWith: a failed-over pNFS volume's
+// namespace is the clone's. Registered under the handle's lvol, a break of the
+// namespace is dropped as an unknown lvol, and registered under the clone's
+// alone, the entry outlives the pod.
+func (g *Guardian) RegisterPublishReleasedWith(clusterID, lvolID, releasedWith, targetPath string) {
+	if releasedWith == lvolID {
+		releasedWith = ""
+	}
+	g.registerPublish(clusterID, lvolID, targetPath, releasedWith)
+}
+
+func (g *Guardian) registerPublish(clusterID, lvolID, targetPath, releasedWith string) {
 	podUID := podUIDFromTargetPath(targetPath)
 	if lvolID == "" || podUID == "" || clusterID == "" {
 		klog.Warningf(
@@ -342,7 +357,7 @@ func (g *Guardian) registerPublish(clusterID, lvolID, targetPath, stripeOf strin
 	}
 	st.PodUIDs[podUID] = struct{}{}
 	st.ClusterID = clusterID
-	st.StripeOf = stripeOf
+	st.ReleasedWith = releasedWith
 
 	if _, exists := g.clusterWasInactive[clusterID]; !exists {
 		g.clusterWasInactive[clusterID] = true
@@ -371,9 +386,10 @@ func (g *Guardian) RegisterUnpublish(lvolID, targetPath string) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 
-	// The members of a striped volume whose first member this is go with it.
+	// The lvols released with this one, a striped volume's other members and a
+	// failed-over pNFS volume's clone, go with it.
 	for id, st := range g.lvols {
-		if st == nil || st.PodUIDs == nil || (id != lvolID && st.StripeOf != lvolID) {
+		if st == nil || st.PodUIDs == nil || (id != lvolID && st.ReleasedWith != lvolID) {
 			continue
 		}
 		delete(st.PodUIDs, podUID)
@@ -416,6 +432,27 @@ func (g *Guardian) MarkBrokenLvol(lvolID string) {
 	}
 
 	g.persistLocked()
+}
+
+// MarkHealedLvol clears the broken mark of lvol, for a volume whose namespace
+// was reattached in place: a pNFS volume's mount does not depend on its
+// namespace, so a heal repairs it without a restart, and a mark left behind
+// would restart its opted-in pods on the next check although they recovered.
+func (g *Guardian) MarkHealedLvol(lvolID string) {
+	if lvolID == "" {
+		return
+	}
+
+	locks.ViaLock(&g.mu, func() {
+		st, ok := g.lvols[lvolID]
+		if !ok || st == nil || st.BrokenAt.IsZero() {
+			return
+		}
+		klog.Infof("Guardian: lvol healed in place, no longer broken: cluster=%s lvol=%s broken since %s",
+			st.ClusterID, lvolID, st.BrokenAt.Format(time.RFC3339))
+		st.BrokenAt = time.Time{}
+		g.persistLocked()
+	})
 }
 
 func (g *Guardian) loop(ctx context.Context) {
@@ -752,6 +789,12 @@ func (g *Guardian) restartBrokenLvols(
 		if handledLvols[lvolID] {
 			continue
 		}
+		// The tick's snapshot was taken before its control-plane calls and
+		// its pod list, and a pNFS volume heals in place meanwhile.
+		if !g.stillBroken(lvolID) {
+			klog.Infof("Guardian: lvol=%s healed since the snapshot, not restarting its pods", lvolID)
+			continue
+		}
 
 		klog.Warningf("Guardian debug: lvol=%s podUIDs=%v", lvolID, podsByLvol[lvolID])
 
@@ -782,6 +825,15 @@ func (g *Guardian) restartBrokenLvols(
 	}
 
 	return restarted
+}
+
+// stillBroken reports whether lvolID is marked broken now.
+func (g *Guardian) stillBroken(lvolID string) bool {
+	broken, _ := locks.WithLockValue(&g.mu, func() (bool, error) {
+		st := g.lvols[lvolID]
+		return st != nil && !st.BrokenAt.IsZero(), nil
+	})
+	return broken
 }
 
 // isPodRestartable returns true when pod passes all shared preconditions for
@@ -1047,7 +1099,7 @@ func (g *Guardian) persistLocked() {
 			ClusterID:    lvs.ClusterID,
 			BrokenAt:     lvs.BrokenAt,
 			SubsystemNQN: lvs.SubsystemNQN,
-			StripeOf:     lvs.StripeOf,
+			ReleasedWith: lvs.ReleasedWith,
 		}
 		for uid := range lvs.PodUIDs {
 			pls.PodUIDs = append(pls.PodUIDs, uid)

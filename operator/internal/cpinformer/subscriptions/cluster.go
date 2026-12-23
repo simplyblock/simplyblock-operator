@@ -48,7 +48,13 @@ type ClusterDTO struct {
 	NQN         string `json:"nqn"`
 	Status      string `json:"status"`
 	Rebalancing bool   `json:"is_re_balancing"`
-	Shrinking   bool   `json:"is_shrinking"`
+	// RebalancingWaitsOn are the nodes the cluster's data migrations wait to
+	// see recover, a node with a device out included. Rebalancing stays true
+	// while they wait, so an operation that brings one of them back is what
+	// the rebalance is waiting for. Empty from a control plane that does not
+	// report it.
+	RebalancingWaitsOn []string `json:"rebalancing_waits_on"`
+	Shrinking          bool     `json:"is_shrinking"`
 	// DegradedByRemoval says the cluster is degraded only because of the node
 	// being removed, false on a control plane that does not report it.
 	DegradedByRemoval bool `json:"is_degraded_by_removal"`

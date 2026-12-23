@@ -16,6 +16,7 @@ package subscriptions
 import (
 	"context"
 	"fmt"
+	"time"
 
 	"sigs.k8s.io/controller-runtime/pkg/event"
 
@@ -59,16 +60,19 @@ type NodeDTO struct {
 	// LastSpdkTermination is the latest end of the node's SPDK process, nil when
 	// none was recorded or the control plane does not report it.
 	LastSpdkTermination *SpdkTermination `json:"last_spdk_termination,omitempty"`
+	// RestartRefused is why the node is parked offline, its restart refused
+	// for good, empty when it is not or the control plane does not report it.
+	RestartRefused string `json:"restart_refused"`
+	// LastRestartRefusal is the control plane's latest answer to a restart of
+	// the node that nothing else carries on (sbcli#1924): a refusal for good,
+	// of a node parked or handed back online, or a `not now` that says to call
+	// again. LastRestartRefusalAt is when it was recorded; never cleared. Empty
+	// and nil from a control plane that does not report them.
+	LastRestartRefusal   string     `json:"last_restart_refusal"`
+	LastRestartRefusalAt *time.Time `json:"last_restart_refusal_at,omitempty"`
 	// CoreDumps says whether a crash of the node's SPDK leaves a core its host
 	// keeps, nil when the control plane does not report it.
 	CoreDumps *CoreDumps `json:"core_dumps,omitempty"`
-	// LastRestartRefusal and LastRestartRefusalAt are the control plane's latest
-	// answer to a restart of the node that nothing else carries on, and when it
-	// was recorded (sbcli#1924). LastRestartRefusal is nil from a control plane
-	// that records no answers. The time stays a string, because a value this
-	// package cannot parse must not fail the decode of the whole node.
-	LastRestartRefusal   *string `json:"last_restart_refusal,omitempty"`
-	LastRestartRefusalAt *string `json:"last_restart_refusal_at,omitempty"`
 }
 
 // CoreDumps is what the SPDK launcher found of the host's core_pattern when

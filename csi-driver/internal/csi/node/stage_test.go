@@ -17,6 +17,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -39,6 +40,9 @@ import (
 const (
 	extFS = "ext4"
 	xfsFS = "xfs"
+
+	// mkfsExt4 is the command a format of extFS runs.
+	mkfsExt4 = "mkfs." + extFS
 )
 
 // fakeDevice stands in for the NVMe-oF block device staging operates on.
@@ -153,15 +157,27 @@ func (f *fakeFabric) DisconnectController(context.Context, nvme.Controller) erro
 func (f *fakeFabric) IsConnected(context.Context, string) (bool, error)           { return true, nil }
 
 // fixedReading is a content reader that answers the same reading for every
-// device, which is how these tests say what is on the one device there is.
+// device, which is how these tests say what is on the one device there is. Like
+// blockdev.Prober, it also answers the wider zero read: the device is zero
+// throughout unless dataAt is set, and then it carries data from that offset.
+// Zero means unset, so data at offset 0 cannot be expressed, and needs no test
+// here: a first block with data never reads blank.
 type fixedReading struct {
 	reading blockdev.Reading
 	reads   int
+	dataAt  int64
 }
 
 func (r *fixedReading) Read(context.Context, blockdev.Device) (blockdev.Reading, error) {
 	r.reads++
 	return r.reading, nil
+}
+
+func (r *fixedReading) FirstNonZero(_ context.Context, _ blockdev.Device, n int64) (int64, bool, error) {
+	if r.dataAt > 0 && r.dataAt < n {
+		return r.dataAt, true, nil
+	}
+	return 0, false, nil
 }
 
 // stagingDir returns a fresh staging parent for one test, resolved through
@@ -183,6 +199,14 @@ func stagingServer(t *testing.T, reading blockdev.Reading, script []scriptedResu
 	*Server, *[][]string, *k8smount.FakeMounter,
 ) {
 	t.Helper()
+	return stagingServerOver(t, &fixedReading{reading: reading}, script)
+}
+
+// stagingServerOver is stagingServer over a content reader the test configures.
+func stagingServerOver(t *testing.T, content *fixedReading, script []scriptedResult) (
+	*Server, *[][]string, *k8smount.FakeMounter,
+) {
+	t.Helper()
 	// These tests are about the format decision on the plain shape, which the
 	// default-on dm indirection would wrap in a dmsetup the fake does not run.
 	t.Setenv("SPDKCSI_DM_INDIRECTION", "false")
@@ -197,7 +221,7 @@ func stagingServer(t *testing.T, reading blockdev.Reading, script []scriptedResu
 		seams: plans.NodeConfig{
 			Connector:  fabric,
 			Devices:    fabric,
-			Content:    &fixedReading{reading: reading},
+			Content:    content,
 			Filesystem: mounter.FilesystemOps(),
 		},
 		store: store,
@@ -308,14 +332,18 @@ func TestStageRefusesAFilesystemTheClassDidNotAskFor(t *testing.T) {
 	}
 }
 
-// The same rule on the other branch: a blank reading settled by the claim's
-// record. The record says what the volume was formatted as, so a class asking
-// for something else is the same disagreement, reached by a different road.
+// A blank first block on a volume the claim records as XFS, with data further
+// in, is a volume that lost its head. It is refused, and neither formatted nor
+// mounted, whatever the class asks for. A volume zero throughout is a new one
+// under a copied record instead (TestStageFormatsANewVolumeUnderACopiedRecord).
 //
-// Regression: 2026-09-06-staged-a-filesystem-the-class-did-not-ask-for.
-func TestStageRefusesWhenTheRecordedFilesystemIsNotTheClassOne(t *testing.T) {
-	ns, calls, fm := stagingServer(t,
-		blockdev.Reading{Content: blockdev.ContentBlank},
+// Regression: 2026-09-06-staged-a-filesystem-the-class-did-not-ask-for. This
+// test pinned the record-against-class refusal before SFAM-2887. With a reader
+// that can read wider, that refusal is reached only on encrypted volumes, which
+// TestFilesystemRefusesAnEncryptedVolumeRecordedAsAnotherFilesystem covers.
+func TestStageRefusesARecordedVolumeWithDataPastItsHead(t *testing.T) {
+	ns, calls, fm := stagingServerOver(t,
+		&fixedReading{reading: blockdev.Reading{Content: blockdev.ContentBlank}, dataAt: 1 << 20},
 		[]scriptedResult{{out: ""}, {out: ""}})
 
 	guard, _ := newPVCTestNodeServer(t, annotatedPVC(xfsFS))
@@ -329,7 +357,7 @@ func TestStageRefusesWhenTheRecordedFilesystemIsNotTheClassOne(t *testing.T) {
 	if err == nil {
 		t.Fatal("staging mounted a volume recorded as xfs for a class that asks for ext4")
 	}
-	for _, want := range []string{xfsFS, extFS} {
+	for _, want := range []string{xfsFS, "1048576"} {
 		if !strings.Contains(err.Error(), want) {
 			t.Errorf("the refusal does not name %s: %v", want, err)
 		}
@@ -339,6 +367,105 @@ func TestStageRefusesWhenTheRecordedFilesystemIsNotTheClassOne(t *testing.T) {
 	}
 	if len(fm.MountPoints) != 0 {
 		t.Errorf("staging mounted something anyway: %v", fm.MountPoints)
+	}
+}
+
+// Regression: SFAM-2887. A Velero file-system restore recreated a claim with
+// storage.simplyblock.io/on-disk-filesystem copied from the claim it was backed
+// up from, over a newly provisioned lvol. Staging mounted the blank device on
+// the record's word, the mount failed with "bad superblock" on every retry, no
+// mkfs was ever attempted, and the pod and the restore waited forever. A new
+// claim created with the annotation already set failed the same way.
+func TestStageFormatsANewVolumeUnderACopiedRecord(t *testing.T) {
+	ns, calls, fm := stagingServer(t,
+		blockdev.Reading{Content: blockdev.ContentBlank},
+		[]scriptedResult{{out: ""}, {out: ""}})
+
+	guard, _ := newPVCTestNodeServer(t, annotatedPVC(extFS))
+	ns.kubeClient, ns.manager = guard.kubeClient, guard.manager
+
+	vc := stagedContext()
+	vc[csicommon.CSIStorageNamespaceKey] = pvcTestNamespace
+	vc[csicommon.CSIStorageNameKey] = pvcTestName
+
+	if err := stageThroughTheStack(t, ns, stagingDir(t), vc); err != nil {
+		t.Fatalf("stage: %v", err)
+	}
+	call := ranFormat(calls)
+	if call == nil {
+		t.Fatalf("a new volume under a copied record was never formatted; the commands run were %v", *calls)
+	}
+	if call[0] != mkfsExt4 || call[len(call)-1] != fakeDevice {
+		t.Errorf("the format ran as %v, want mkfs.ext4 against %s", call, fakeDevice)
+	}
+	// A record naming no volume may be the volume's own, and a zero head is
+	// also what a volume that lost its first lvol cluster shows, so mkfs must
+	// not discard the rest of it.
+	// Regression: SFAM-2887 follow-up.
+	if i := slices.Index(call, "-E"); i < 0 || i+1 >= len(call) ||
+		!slices.Contains(strings.Split(call[i+1], ","), "nodiscard") {
+		t.Errorf("the format over a record ran as %v, which discards the whole device", call)
+	}
+	if len(fm.MountPoints) != 1 {
+		t.Errorf("the formatted device was not mounted: %v", fm.MountPoints)
+	}
+}
+
+// The same restore once records name their volume: the copied annotation names
+// the lvol of the claim it was backed up from, which is not this one, and the
+// new volume is zero through its head.
+//
+// Regression: SFAM-2887.
+func TestStageFormatsANewVolumeUnderARecordOfAnotherVolume(t *testing.T) {
+	ns, calls, fm := stagingServer(t,
+		blockdev.Reading{Content: blockdev.ContentBlank},
+		[]scriptedResult{{out: ""}, {out: ""}})
+
+	guard, _ := newPVCTestNodeServer(t, annotatedPVC(extFS+"@0b1f6a2e-9c3d-4e5f-8a7b-6c5d4e3f2a1b"))
+	ns.kubeClient, ns.manager = guard.kubeClient, guard.manager
+
+	vc := stagedContext()
+	vc[csicommon.CSIStorageNamespaceKey] = pvcTestNamespace
+	vc[csicommon.CSIStorageNameKey] = pvcTestName
+
+	if err := stageThroughTheStack(t, ns, stagingDir(t), vc); err != nil {
+		t.Fatalf("stage: %v", err)
+	}
+	if call := ranFormat(calls); call == nil || call[0] != mkfsExt4 {
+		t.Fatalf("a new volume under another volume's record ran %v, want mkfs.ext4", *calls)
+	}
+	if len(fm.MountPoints) != 1 {
+		t.Errorf("the formatted device was not mounted: %v", fm.MountPoints)
+	}
+}
+
+// Regression: PR #1295 review. A volume whose own claim records it as ext4 and
+// whose head now reads zero lost its first lvol cluster; the cluster is 2 MiB
+// times the data chunk count, so the whole wide read is zero too. The record
+// names this volume, so staging never formats it: it mounts as recorded, and
+// the mount is what fails.
+func TestStageNeverFormatsAVolumeItsOwnRecordVouchesFor(t *testing.T) {
+	ns, calls, fm := stagingServer(t,
+		blockdev.Reading{Content: blockdev.ContentBlank},
+		[]scriptedResult{{out: ""}, {out: ""}})
+
+	guard, _ := newPVCTestNodeServer(t, annotatedPVC(extFS+"@"+pvcTestLvol))
+	ns.kubeClient, ns.manager = guard.kubeClient, guard.manager
+
+	vc := stagedContext()
+	vc[csicommon.CSIStorageNamespaceKey] = pvcTestNamespace
+	vc[csicommon.CSIStorageNameKey] = pvcTestName
+
+	// The fake mounter accepts the mount a real one would refuse on a lost
+	// head, which is what lets this assert the decision rather than its error.
+	if err := stageThroughTheStack(t, ns, stagingDir(t), vc); err != nil {
+		t.Fatalf("stage: %v", err)
+	}
+	if call := ranFormat(calls); call != nil {
+		t.Fatalf("formatted a volume its own claim records as ext4: %v", call)
+	}
+	if len(fm.MountPoints) != 1 || fm.MountPoints[0].Type != extFS {
+		t.Errorf("staging did not mount the volume as its recorded ext4: %v", fm.MountPoints)
 	}
 }
 
@@ -358,7 +485,7 @@ func TestStageFormatsOnlyABlankDeviceWithNoRecord(t *testing.T) {
 	if call == nil {
 		t.Fatalf("a blank device was never formatted; the commands run were %v", *calls)
 	}
-	if call[0] != "mkfs.ext4" || call[len(call)-1] != fakeDevice {
+	if call[0] != mkfsExt4 || call[len(call)-1] != fakeDevice {
 		t.Errorf("the format ran as %v, want mkfs.ext4 against %s", call, fakeDevice)
 	}
 	if len(fm.MountPoints) != 1 {

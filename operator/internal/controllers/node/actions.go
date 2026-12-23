@@ -204,7 +204,7 @@ func (r *StorageNodeOpsReconciler) restartCall(
 	}
 	answerBefore := ""
 	if at := before.LastRestartRefusalAt; at != nil {
-		answerBefore = *at
+		answerBefore = at.UTC().Format(time.RFC3339Nano)
 	}
 	previous := ops.Status.RestartCall.DeepCopy()
 	var written simplyblockv1alpha2.RestartCallStatus
@@ -402,7 +402,7 @@ func (r *StorageNodeOpsReconciler) await(
 		return false, err
 	}
 	if reading.Status == nodeStatusOffline && inStepFor(machine) >= restartTakeUp {
-		return false, blockedf(RestartNotLanded, "%s%s", restartNotLanded(ops, reading), stopWaiting)
+		return false, blockedf(RestartNotLanded, "%s%s", restartNotLanded(ops), stopWaiting)
 	}
 	return false, nil
 }
@@ -485,22 +485,20 @@ func sameImage(asked, running string) bool {
 // it reads no answer as a restart that task may carry on. The control plane also
 // records nothing when it cannot read its task list, when another of its drivers
 // holds the restart, when the record fails, or when the replica running the
-// restart goes, so the message says only that the task may carry it on. Without
-// that, the step cannot tell a restart that failed from one that has not run.
-func restartNotLanded(ops *simplyblockv1alpha2.StorageNodeOps, reading NodeReading) string {
-	if reading.LastRestartRefusal != nil && ops.Status.RestartCall != nil {
+// restart goes, and a control plane older than sbcli#1924 records nothing at
+// all, which the reading cannot tell from none recorded. So the message says
+// both. Without the record, the step cannot tell a restart that failed from one
+// that has not run.
+func restartNotLanded(ops *simplyblockv1alpha2.StorageNodeOps) string {
+	if ops.Status.RestartCall != nil {
 		return fmt.Sprintf("node %s is offline after its restart, and the control plane has "+
-			"recorded no answer to the restart since it was asked for, so its restart task may "+
-			"carry it on; the control plane's log says if not", ops.Spec.NodeRef)
+			"recorded no answer to the restart since it was asked for: its restart task may "+
+			"carry it on, or the restart failed or has not run; the control plane's log says which",
+			ops.Spec.NodeRef)
 	}
 	return fmt.Sprintf("node %s is offline after its restart: the restart failed or has not run, "+
 		"and the control plane's log says why", ops.Spec.NodeRef)
 }
-
-// restartNotNow starts a restart answer that says to call again, as the control
-// plane spells it (StorageNode.RESTART_NOT_NOW_PREFIX). Any other answer is a
-// refusal.
-const restartNotNow = "not now: "
 
 // restartReissues is how many times a Restart asks for its restart again after
 // `not now`. A restart that fails the same way each time, such as one whose SPDK
@@ -529,8 +527,8 @@ func reissueBackoff(n int32) time.Duration {
 //
 // The control plane runs a restart in the background, and it records an answer
 // on the node (sbcli#1924) for every restart that stopped where nothing else
-// carries it on: a refusal, or a reason that starts with restartNotNow, which
-// means call again. The answer is this operation's when the control plane
+// carries it on: a refusal, or a reason that starts with restartAnswerNotNow,
+// which means call again. The answer is this operation's when the control plane
 // recorded it since the operation's latest call (restartAnswer), and a node
 // restarting or shutting down is waited on whatever the answer, because the
 // attempt the answer stopped has been replaced.
@@ -550,8 +548,8 @@ func (r *StorageNodeOpsReconciler) restartAnswered(
 	if !ok || reading.Status == nodeStatusInRestart || reading.Status == nodeStatusInShutdown {
 		return false, nil
 	}
-	if !strings.HasPrefix(answer, restartNotNow) {
-		return true, fatalf("the control plane refused the restart of node %s: %s", ops.Spec.NodeRef, answer)
+	if !strings.HasPrefix(answer, restartAnswerNotNow) {
+		return true, restartRefused(ops, answer)
 	}
 	made := ops.Status.RestartCall.Reissues
 	if made >= restartReissues {
@@ -583,49 +581,35 @@ func (r *StorageNodeOpsReconciler) restartAnswered(
 // call on the control plane (sbcli#1937).
 func restartAnswer(ops *simplyblockv1alpha2.StorageNodeOps, reading NodeReading) (string, bool) {
 	call := ops.Status.RestartCall
-	if call == nil || reading.LastRestartRefusal == nil || *reading.LastRestartRefusal == "" ||
-		reading.LastRestartRefusalAt == nil {
+	if call == nil || reading.LastRestartRefusal == "" || reading.LastRestartRefusalAt == nil {
 		return "", false
 	}
 	if !answeredSince(*reading.LastRestartRefusalAt, call.AnswerBefore) {
 		return "", false
 	}
-	return *reading.LastRestartRefusal, true
+	return reading.LastRestartRefusal, true
 }
 
 // answeredSince reports whether the answer dated at was recorded since the one
-// dated before. The node keeps only its latest answer and never puts an older
-// one back, so an answer with any other time is a later one. Comparing the times
-// for difference rather than for order leaves out the clocks of the control
-// plane's hosts, which wrote them and need not agree. Times are compared as
-// instants, so one instant spelled two ways is one answer. An answer that cannot
-// be dated is no answer, and one before which the call read none, or one it
-// read that cannot be parsed, is compared as written.
-func answeredSince(at, before string) bool {
-	answered, ok := controlPlaneTime(at)
-	if !ok {
-		return false
+// dated before, as the call wrote it (restartCall). The node keeps only its
+// latest answer and never puts an older one back, so an answer with any other
+// time is a later one. Comparing the times for difference rather than for order
+// leaves out the clocks of the control plane's hosts, which wrote them and need
+// not agree. Times are compared as instants, so one instant spelled two ways is
+// one answer. Any answer is new to a call that read none before it, or one it
+// cannot read.
+func answeredSince(at time.Time, before string) bool {
+	previous, err := time.Parse(time.RFC3339Nano, before)
+	if err != nil {
+		return true
 	}
-	if previous, ok := controlPlaneTime(before); ok {
-		return !answered.Equal(previous)
-	}
-	return at != before
+	return !at.Equal(previous)
 }
 
-// controlPlaneTime parses a time the control plane wrote: ISO 8601, with a "T"
-// or a space between date and time, and UTC when no zone is given.
-func controlPlaneTime(value string) (time.Time, bool) {
-	for _, layout := range []string{
-		time.RFC3339Nano,
-		"2006-01-02 15:04:05.999999999Z07:00",
-		"2006-01-02T15:04:05.999999999",
-		"2006-01-02 15:04:05.999999999",
-	} {
-		if at, err := time.Parse(layout, value); err == nil {
-			return at, true
-		}
-	}
-	return time.Time{}, false
+// restartRefused ends a Restart the control plane refused for good, with its
+// reason.
+func restartRefused(ops *simplyblockv1alpha2.StorageNodeOps, answer string) error {
+	return fatalf("the control plane refused the restart of node %s: %s", ops.Spec.NodeRef, answer)
 }
 
 // inStepFor is how long the machine has been in its current step: the step's

@@ -192,3 +192,63 @@ func TestNoFilesystemIsForcedPastItsOwnRefusal(t *testing.T) {
 		}
 	}
 }
+
+// Asked to keep the device's contents, each filesystem spells "do not discard"
+// its own way: mke2fs as the nodiscard extended option, mkfs.xfs as -K.
+func TestFilesystemStrategyKeepsTheDeviceContentsWhenAsked(t *testing.T) {
+	keep := FormatParameters{KeepDeviceContents: true}
+
+	if got := FilesystemStrategyFor("xfs").FormatOptions(nil, keep); !slices.Contains(got, "-K") {
+		t.Errorf("xfs: got %v, want -K", got)
+	}
+	if got := FilesystemStrategyFor("ext4").FormatOptions(nil, keep); !extendedOptionsContain(got, "nodiscard") {
+		t.Errorf("ext4: got %v, want -E nodiscard", got)
+	}
+	for _, fsType := range []string{"xfs", "ext4"} {
+		got := FilesystemStrategyFor(fsType).FormatOptions(nil, FormatParameters{})
+		if slices.Contains(got, "-K") || extendedOptionsContain(got, "nodiscard") {
+			t.Errorf("%s: got %v without being asked to keep the device contents", fsType, got)
+		}
+	}
+}
+
+// mke2fs keeps only the last -E it is given, so every extended option has to
+// travel in one: a second -E for nodiscard would silently drop the stripe
+// alignment, and the stripe alignment would drop a nodiscard the volume itself
+// passed (the CSI driver does on VDO).
+func TestExtStatesItsExtendedOptionsOnce(t *testing.T) {
+	striped := volstack.Geometry{ChunkBytes: 64 << 10, Stripes: 4}
+	for name, tc := range map[string]struct {
+		options []string
+		params  FormatParameters
+	}{
+		"asked to keep the contents":  {nil, FormatParameters{Geometry: striped, KeepDeviceContents: true}},
+		"the volume passed nodiscard": {[]string{"-E", "nodiscard"}, FormatParameters{Geometry: striped}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			got := FilesystemStrategyFor("ext4").FormatOptions(tc.options, tc.params)
+			count := 0
+			for _, o := range got {
+				if o == "-E" {
+					count++
+				}
+			}
+			if count != 1 {
+				t.Fatalf("got %v, want exactly one -E", got)
+			}
+			if !extendedOptionsContain(got, "nodiscard") || !extendedOptionsContain(got, "stride=16") {
+				t.Errorf("got %v, want nodiscard and the stripe alignment in the one -E", got)
+			}
+		})
+	}
+}
+
+// extendedOptionsContain reports whether any -E value in options lists want.
+func extendedOptionsContain(options []string, want string) bool {
+	for i := 0; i+1 < len(options); i++ {
+		if options[i] == "-E" && slices.Contains(strings.Split(options[i+1], ","), want) {
+			return true
+		}
+	}
+	return false
+}

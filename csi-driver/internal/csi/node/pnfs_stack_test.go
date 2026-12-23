@@ -29,12 +29,14 @@ import (
 	"github.com/simplyblock/atlas/lvol"
 	"github.com/simplyblock/atlas/nfsclient"
 	"github.com/simplyblock/atlas/nqn"
+	"github.com/simplyblock/atlas/nvmeof"
 	"github.com/simplyblock/atlas/volstack"
 	"github.com/simplyblock/atlas/volstack/layers"
 
 	"github.com/simplyblock/csi-driver/internal/controlplane"
 	csicommon "github.com/simplyblock/csi-driver/internal/csi/common"
 	"github.com/simplyblock/csi-driver/internal/guardian"
+	"github.com/simplyblock/csi-driver/internal/initiator"
 	sbkube "github.com/simplyblock/csi-driver/internal/kubernetes"
 )
 
@@ -445,9 +447,9 @@ func TestAPublishDoesNotWaitOutAHealThatHangs(t *testing.T) {
 	runner.healBlocks = true
 	ns := newPNFSServer(t, runner)
 	parent := stashedAt(t, pnfsStagedContext())
-	saved := pnfsPublishHealTimeout
-	pnfsPublishHealTimeout = 50 * time.Millisecond
-	t.Cleanup(func() { pnfsPublishHealTimeout = saved })
+	savedPath, savedSettle := pnfsHealPathTimeout, pnfsHealSettleTimeout
+	pnfsHealPathTimeout, pnfsHealSettleTimeout = 25*time.Millisecond, 25*time.Millisecond
+	t.Cleanup(func() { pnfsHealPathTimeout, pnfsHealSettleTimeout = savedPath, savedSettle })
 
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
@@ -519,5 +521,251 @@ func TestAFailedOverPNFSMountIsFoundByItsTargetLvol(t *testing.T) {
 	}
 	if len(*aliases) == 0 {
 		t.Error("the failed-over mount's alias was not refreshed")
+	}
+}
+
+// startTestGuardian starts a guardian that never ticks on its own and persists
+// to a file the test reads back.
+func startTestGuardian(t *testing.T, ctx context.Context) (*guardian.Guardian, string) {
+	t.Helper()
+	statePath := filepath.Join(t.TempDir(), "guardian.json")
+	cfg := guardian.NewDefaultConfig("worker-3")
+	cfg.StatePath = statePath
+	cfg.PollInterval = time.Hour
+	g, err := guardian.Start(ctx, cfg, sbkube.NewManager(fake.NewSimpleClientset()))
+	if err != nil {
+		t.Fatalf("start the guardian: %v", err)
+	}
+	return g, statePath
+}
+
+// guardianLvol is one lvol as the guardian persisted it.
+type guardianLvol struct {
+	PodUIDs  []string  `json:"podUIDs"`
+	BrokenAt time.Time `json:"brokenAt"`
+}
+
+// guardianLvols reads back what the guardian persisted at statePath.
+func guardianLvols(t *testing.T, statePath string) map[string]guardianLvol {
+	t.Helper()
+	raw, err := os.ReadFile(statePath)
+	if err != nil {
+		t.Fatalf("read the guardian state: %v", err)
+	}
+	var state struct {
+		Lvols map[string]guardianLvol `json:"lvols"`
+	}
+	if err := json.Unmarshal(raw, &state); err != nil {
+		t.Fatalf("parse the guardian state: %v", err)
+	}
+	return state.Lvols
+}
+
+// Regression: SFAM-2850 (2026-12-22-pnfs-guardian-heal), review of #1278 — a
+// heal reattached the namespace in place, but the guardian kept the volume
+// marked broken and deleted every opted-in pod using it on its next check,
+// although the mount kept working. With a pod on the node that is not opted in,
+// the entry never went away, and each replacement pod was deleted again.
+func TestAHealedPNFSVolumeIsNoLongerBrokenForTheGuardian(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	g, statePath := startTestGuardian(t, ctx)
+	namespaceIdentityReturning(t, map[string][2]string{pnfsTestHandle: {"deadbeef", "/dev/nvme2n1"}})
+	deviceAliasRecording(t)
+	ns := newPNFSServer(t, newRecordingRunner())
+	ns.AttachGuardian(g)
+	parent := stashedAt(t, pnfsStagedContext())
+	if _, err := ns.NodePublishVolume(ctx, pnfsPublishRequest(t, parent)); err != nil {
+		t.Fatalf("publish: %v", err)
+	}
+	g.MarkBrokenLvol(pvcTestLvol)
+
+	if err := ns.HealPNFSStagingMount(ctx, filepath.Join(parent, pnfsTestHandle)); err != nil {
+		t.Fatalf("heal: %v", err)
+	}
+
+	tracked, ok := guardianLvols(t, statePath)[pvcTestLvol]
+	if !ok {
+		t.Fatalf("the guardian stopped tracking the healed volume %s", pvcTestLvol)
+	}
+	if !tracked.BrokenAt.IsZero() {
+		t.Errorf("the guardian still has the healed volume broken since %v: its pods would be restarted", tracked.BrokenAt)
+	}
+}
+
+// The negative of the above: a heal that does not bring the namespace back
+// leaves the volume broken, so an opted-in pod is still restarted.
+func TestAPNFSVolumeWhoseHealFailsStaysBrokenForTheGuardian(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	g, statePath := startTestGuardian(t, ctx)
+	namespaceIdentityReturning(t, map[string][2]string{})
+	deviceAliasRecording(t)
+	ns := newPNFSServer(t, newRecordingRunner())
+	ns.AttachGuardian(g)
+	parent := stashedAt(t, pnfsStagedContext())
+	if _, err := ns.NodePublishVolume(ctx, pnfsPublishRequest(t, parent)); err != nil {
+		t.Fatalf("publish: %v", err)
+	}
+	g.MarkBrokenLvol(pvcTestLvol)
+
+	if err := ns.HealPNFSStagingMount(ctx, filepath.Join(parent, pnfsTestHandle)); err == nil {
+		t.Fatal("a heal that found no namespace reported success")
+	}
+
+	if guardianLvols(t, statePath)[pvcTestLvol].BrokenAt.IsZero() {
+		t.Error("a heal that failed cleared the guardian's broken mark")
+	}
+}
+
+// Regression: SFAM-2850 (2026-12-22-pnfs-guardian-heal), review of #1278 — a
+// failed-over pNFS volume is tracked under its clone's lvol, and the unpublish
+// released the handle's. The clone's entry outlived the pod, broken mark and
+// all, and a later opted-in pod using the volume on the node was restarted for
+// a failure it never saw.
+func TestUnpublishingAFailedOverPNFSVolumeReleasesItsGuardianEntry(t *testing.T) {
+	const clone = "c1c1c1c1-0000-4000-8000-00000000c10e"
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	g, statePath := startTestGuardian(t, ctx)
+	ns := newPNFSServer(t, newRecordingRunner())
+	// A pNFS publish binds the export and maps no device read-only, so there
+	// is no mapping for the unpublish to remove.
+	ns.deviceMapper = false
+	ns.AttachGuardian(g)
+	vc := pnfsStagedContext()
+	vc["targetLvolID"] = clone
+	parent := stashedAt(t, vc)
+	req := pnfsPublishRequest(t, parent)
+	req.VolumeContext = vc
+	if _, err := ns.NodePublishVolume(ctx, req); err != nil {
+		t.Fatalf("publish: %v", err)
+	}
+	g.MarkBrokenLvol(clone)
+
+	if _, err := ns.NodeUnpublishVolume(ctx, &csi.NodeUnpublishVolumeRequest{
+		VolumeId:   pnfsTestHandle,
+		TargetPath: req.TargetPath,
+	}); err != nil {
+		t.Fatalf("unpublish: %v", err)
+	}
+
+	if tracked, ok := guardianLvols(t, statePath)[clone]; ok {
+		t.Errorf("the guardian still tracks the clone %s for pods %v after its only pod was unpublished",
+			clone, tracked.PodUIDs)
+	}
+}
+
+// pnfsThreePaths answers a heal's lookup with a namespace served over three
+// paths, as a volume with a primary, a secondary, and a tertiary is.
+func pnfsThreePaths(context.Context, string, map[string]string) (lvol.Connection, string, error) {
+	endpoint := func(address string) lvol.Endpoint {
+		return lvol.Endpoint{Transport: "tcp", Address: address, Port: 4420}
+	}
+	return lvol.Connection{
+		NQN:       nqn.Make(pnfsTestCluster, pvcTestLvol),
+		UUID:      pvcTestLvol,
+		Endpoints: []lvol.Endpoint{endpoint("10.0.0.1"), endpoint("10.0.0.2"), endpoint("10.0.0.3")},
+	}, nqn.Host("worker-3"), nil
+}
+
+// Regression: SFAM-2850 (2026-12-22-pnfs-guardian-heal), review of #1278 — the
+// paths are connected one after another, each given up to
+// nvmeof.DefaultPathTimeout, and a publish's heal had 15 s in all: with the
+// first two paths dead, the third was never tried, and the direct path came
+// back only with the next background heal.
+func TestAPublishHealGivesEveryPathItsTurn(t *testing.T) {
+	runner := newRecordingRunner()
+	ns := newPNFSServer(t, runner)
+	ns.pnfsConnectionFn = pnfsThreePaths
+	parent := stashedAt(t, pnfsStagedContext())
+
+	if _, err := ns.NodePublishVolume(context.Background(), pnfsPublishRequest(t, parent)); err != nil {
+		t.Fatalf("publish: %v", err)
+	}
+
+	if !runner.called("heal") {
+		t.Fatalf("the publish never healed; calls=%v", runner.calls)
+	}
+	if want := 3 * nvmeof.DefaultPathTimeout; runner.healDeadline < want {
+		t.Errorf("the heal of a namespace with three paths had %v, want at least %v", runner.healDeadline, want)
+	}
+}
+
+// The primer's half of the same: the heal it starts in the background bounds
+// itself by the namespace's paths, so the primer adds no shorter deadline.
+func TestThePrimerLeavesAHealItsOwnBudget(t *testing.T) {
+	namespaceIdentityReturning(t, map[string][2]string{})
+	deviceAliasRecording(t)
+	p := newLayoutPrimer(primeDriver)
+	deadlines := make(chan time.Duration, 1)
+	p.heal = func(ctx context.Context, _ string) error {
+		left := time.Duration(0)
+		if deadline, ok := ctx.Deadline(); ok {
+			left = time.Until(deadline)
+		}
+		deadlines <- left
+		return nil
+	}
+
+	reconcileDeviceAliases(context.Background(), p, []nfsclient.Mount{pnfsMount(stagingMount, 6)})
+
+	select {
+	case left := <-deadlines:
+		if left != 0 {
+			t.Errorf("the primer cut the heal off after %v, whatever the namespace's paths need", left)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("a staged pNFS mount whose namespace is gone was never healed")
+	}
+}
+
+// Regression: SFAM-2850 (2026-12-22-pnfs-guardian-heal), review of #1288 — the
+// heal reattached the namespace under a new device name and left the old one
+// recorded for the path-loss watch. Its next pass reported the old device gone
+// and marked the volume broken after the heal had cleared the mark, so the
+// guardian restarted pods that had recovered.
+func TestAHealForgetsTheDeviceItReplaced(t *testing.T) {
+	const gone, current = "/dev/nvme0n1", "/dev/nvme3n1"
+	namespaceIdentityReturning(t, map[string][2]string{pnfsTestHandle: {"deadbeef", current}})
+	deviceAliasRecording(t)
+	initiator.MarkDevicePresent(gone, pvcTestLvol)
+	t.Cleanup(func() { initiator.ForgetDevice(gone) })
+	ns := newPNFSServer(t, newRecordingRunner())
+	parent := stashedAt(t, pnfsStagedContext())
+
+	if err := ns.HealPNFSStagingMount(context.Background(), filepath.Join(parent, pnfsTestHandle)); err != nil {
+		t.Fatalf("heal: %v", err)
+	}
+
+	if watched, ok := initiator.WatchedLvol(gone); ok {
+		t.Errorf("the device %s the heal replaced is still watched for %s: its removal would mark the healed volume broken",
+			gone, watched)
+	}
+}
+
+// Regression: SFAM-2850 (2026-12-22-pnfs-guardian-heal), review of #1288 — a
+// publish waits for a background heal holding the volume's lock, then runs its
+// own. With one allowance per path, the two together passed kubelet's
+// two-minute deadline on a namespace with four paths or more.
+func TestAPublishHealIsCappedWhateverTheNamespacesPaths(t *testing.T) {
+	runner := newRecordingRunner()
+	ns := newPNFSServer(t, runner)
+	ns.pnfsConnectionFn = func(
+		ctx context.Context, volumeID string, vc map[string]string,
+	) (lvol.Connection, string, error) {
+		connection, host, err := pnfsThreePaths(ctx, volumeID, vc)
+		connection.Endpoints = append(connection.Endpoints, connection.Endpoints...)
+		return connection, host, err
+	}
+	parent := stashedAt(t, pnfsStagedContext())
+
+	if _, err := ns.NodePublishVolume(context.Background(), pnfsPublishRequest(t, parent)); err != nil {
+		t.Fatalf("publish: %v", err)
+	}
+
+	if runner.healDeadline == 0 || runner.healDeadline > pnfsPublishHealCap {
+		t.Errorf("a publish's heal of a namespace with six paths had %v, want at most %v",
+			runner.healDeadline, pnfsPublishHealCap)
 	}
 }

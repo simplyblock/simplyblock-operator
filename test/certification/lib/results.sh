@@ -22,9 +22,19 @@ sha256_of() {
 #   fetch_results <namespace> <pod> <container> <source dir> <scratch dir> <local dir>
 fetch_results() {
   local ns="$1" pod="$2" container="$3" src="$4" scratch="$5" dest="$6" want attempt
-  want="$(oc -n "$ns" exec "$pod" -c "$container" -- \
-    sh -c "tar czf $scratch/results.tar.gz -C $src . && sha256sum $scratch/results.tar.gz" | cut -d' ' -f1)" ||
+  # The Level 3 harness image carries Python and no tar; Python's tarfile
+  # writes the same archive.
+  want="$(oc -n "$ns" exec "$pod" -c "$container" -- sh -c "
+    if command -v tar >/dev/null; then
+      tar czf $scratch/results.tar.gz -C $src .
+    else
+      cd $src && python3 -m tarfile -c $scratch/results.tar.gz .
+    fi && sha256sum $scratch/results.tar.gz" | cut -d' ' -f1)"
+  # The pipeline's status is cut's, so a failed pack shows as no checksum.
+  if [[ -z "$want" ]]; then
+    echo "the results could not be packed in pod $pod" >&2
     return 1
+  fi
   for attempt in 1 2 3; do
     oc -n "$ns" exec "$pod" -c "$container" -- cat "$scratch/results.tar.gz" >"$dest/.results.tar.gz" || true
     if [[ "$(sha256_of "$dest/.results.tar.gz")" == "$want" ]]; then

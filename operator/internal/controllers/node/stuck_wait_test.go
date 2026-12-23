@@ -24,7 +24,6 @@ import (
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/tools/events"
-	"k8s.io/utils/ptr"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
@@ -82,13 +81,13 @@ func aRestartAdding(name string, devices ...string) *simplyblockv1alpha2.Storage
 // operation, dated at, as sbcli#1924 records it.
 func (c *scriptedControlPlane) answering(answer string, at time.Time) *scriptedControlPlane {
 	reading := c.nodes[opsNodeID]
-	reading.LastRestartRefusal = ptr.To(answer)
-	reading.LastRestartRefusalAt = ptr.To(controlPlaneStamp(at))
+	at = at.UTC()
+	reading.LastRestartRefusal, reading.LastRestartRefusalAt = answer, &at
 	c.nodes[opsNodeID] = reading
 	return c
 }
 
-// controlPlaneStamp is a time as the control plane writes it.
+// controlPlaneStamp is an answer time as a restart call records it.
 func controlPlaneStamp(at time.Time) string {
 	return at.UTC().Format(time.RFC3339Nano)
 }
@@ -387,24 +386,20 @@ func TestAQueuedAbortReadFromAStaleCopyLeavesAnAdmittedOperationAlone(t *testing
 // the control plane brings back afterward still finishes it.
 func TestARestartThatLeftTheNodeOfflineSaysSo(t *testing.T) {
 	for _, c := range []struct {
-		name    string
-		answers bool
+		name string
 		// recorded is whether the operation's call recorded the answer time
 		// before it, which an operation started before it did does not have.
 		recorded bool
-		want     string
+		want     []string
 	}{
-		{"a control plane that records no answers", false, true, "the restart failed or has not run"},
-		{"a control plane that answered nothing since the call", true, true, "its restart task may carry it on"},
-		{"a call that recorded no answer time", true, false, "the restart failed or has not run"},
+		// A control plane that records no answers reads as one that recorded
+		// none since the call, so the message says what either means.
+		{"no answer since the call", true,
+			[]string{"its restart task may carry it on", "the restart failed or has not run"}},
+		{"a call that recorded no answer time", false, []string{"the restart failed or has not run"}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			api := aControlPlane().reporting(nodeStatusOffline)
-			if c.answers {
-				reading := api.nodes[opsNodeID]
-				reading.LastRestartRefusal = ptr.To("")
-				api.nodes[opsNodeID] = reading
-			}
 			ops := enteredAgo("a-restart", simplyblockv1alpha2.StorageNodeOpsActionRestart,
 				stepAwaiting, 4*time.Minute)
 			if c.recorded {
@@ -423,7 +418,7 @@ func TestARestartThatLeftTheNodeOfflineSaysSo(t *testing.T) {
 			if !announcedReason(r, RestartNotLanded) {
 				t.Error("nothing says the restart left the node offline")
 			}
-			for _, want := range []string{"offline after its restart", c.want, "spec.abort"} {
+			for _, want := range append([]string{"offline after its restart", "spec.abort"}, c.want...) {
 				if !strings.Contains(got.Status.Message, want) {
 					t.Errorf("message = %q, want %q in it", got.Status.Message, want)
 				}

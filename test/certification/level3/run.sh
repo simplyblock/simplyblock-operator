@@ -54,6 +54,8 @@
 #                     the run, recorded in run-info.txt ("none" for a rehearsal)
 #   HARNESS_REF       harness commit (default: pinned below)
 #   HARNESS_IMAGE     harness image (default: pinned below)
+#   GOLDEN_IMAGE_WAIT seconds to wait for the golden images to be up to date on
+#                     the class under test (default 2400)
 #   RESULTS_DIR       where level3/ goes (default: results/ next to this script)
 set -euo pipefail
 
@@ -106,10 +108,14 @@ done
 
 # shellcheck source=../lib/classes.sh
 source "$SCRIPT_DIR/../lib/classes.sh"
+# shellcheck source=../lib/environment.sh
+source "$SCRIPT_DIR/../lib/environment.sh"
 # shellcheck source=../lib/namespace.sh
 source "$SCRIPT_DIR/../lib/namespace.sh"
 # shellcheck source=../lib/results.sh
 source "$SCRIPT_DIR/../lib/results.sh"
+# shellcheck source=../lib/virt.sh
+source "$SCRIPT_DIR/../lib/virt.sh"
 if [[ -z "${STORAGE_CLASS:-}" ]]; then
   STORAGE_CLASS="$(find_class storageclass provisioner)" || { echo "set STORAGE_CLASS" >&2; exit 2; }
 fi
@@ -120,6 +126,15 @@ oc get storageclass "$STORAGE_CLASS" >/dev/null
 oc get volumesnapshotclass "$SNAPSHOT_CLASS" >/dev/null
 
 claim_run_namespace "$NAMESPACE" || exit 2
+
+# The harness clones VMs from the golden images with the snapshot class under
+# test, which only works when they live on the class under test: a rebuilt
+# storage cluster's new class is no default, and CDI imports to the cluster's
+# default class until one is (on AWS, gp3-csi, which TR-VIRT-018 then refuses).
+if [[ "$STEP" != package ]]; then
+  VIRT_DEFAULT_STATE="$(ensure_virt_default "$STORAGE_CLASS")" || exit 2
+  wait_golden_images "$STORAGE_CLASS" "${GOLDEN_IMAGE_WAIT:-2400}" "$POLL_SECONDS" || exit 2
+fi
 
 # The harness at the pinned commit: catalog, thresholds, and the two plans.
 HARNESS_DIR="$LEVEL3_DIR/.harness-$HARNESS_REF"
@@ -248,9 +263,14 @@ VERSION="$(oc get clusterversion version -o jsonpath='{.status.desired.version}'
 {
   echo "OpenShift:       $VERSION"
   echo "step:            $STEP"
+  echo "workers:         $(worker_os | paste -sd';' -)"
+  echo "THP:             $(worker_thp)"
+  echo "SMT:             $(worker_smt)"
+  echo "simplyblock:     $(simplyblock_install)"
   echo "harness:         $HARNESS_REF"
   echo "harness image:   $HARNESS_IMAGE"
   echo "storage class:   $STORAGE_CLASS"
+  echo "virt default:    ${VIRT_DEFAULT_STATE:-}"
   echo "snapshot class:  $SNAPSHOT_CLASS"
   echo "plan:            $PLAN ($SELECTED)"
   if [[ "$PLAN" == "level3-customer-no-load-80.yaml" ]]; then
@@ -272,6 +292,12 @@ cleanup() {
   if [[ -z "${KEEP_NAMESPACE:-}" ]]; then
     oc delete namespace "$NAMESPACE" --ignore-not-found --wait=false >/dev/null || true
   fi
+  # The harness removes its workloads' namespaces when a test ends, so any
+  # left are from a run that was interrupted: VMs, claims, and snapshots on
+  # the class under test, which would hold up the next run and an uninstall.
+  # kube-burner labels them, and the harness names them storage-cert-.
+  oc get namespaces -l kube-burner.io/job -o name 2>/dev/null | grep '^namespace/storage-cert-' |
+    xargs -r oc delete --wait=false >/dev/null 2>&1 || true
   rm -rf "$INPUTS"
 }
 trap cleanup EXIT

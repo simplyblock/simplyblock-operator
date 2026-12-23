@@ -39,10 +39,34 @@ import (
 	"github.com/simplyblock/csi-driver/internal/initiator"
 )
 
-// pnfsPublishHealTimeout bounds the heal a publish runs. A publish does not
-// fail on a heal, so a heal that waits for a namespace that does not appear
-// must not hold the publish, and the volume's lock, until kubelet gives up.
-var pnfsPublishHealTimeout = 15 * time.Second
+// A heal holds the volume's lock, and every other call for the volume on this
+// node waits behind it, so it is bounded: a publish does not fail on a heal,
+// and a heal that waits for a namespace that does not appear must not hold the
+// publish until kubelet gives up. The bound is taken in two parts, because the
+// paths are connected one after another, each given up to
+// nvmeof.DefaultPathTimeout, and a single bound for the whole heal cut a
+// namespace with dead paths off before its live one had its turn.
+var (
+	// pnfsHealLookupTimeout bounds the lookup of where the namespace is served.
+	pnfsHealLookupTimeout = 15 * time.Second
+	// pnfsHealPathTimeout is allowed once for each of the namespace's paths.
+	pnfsHealPathTimeout = nvmeof.DefaultPathTimeout
+	// pnfsHealSettleTimeout is allowed once for the namespace to appear after
+	// its paths are connected.
+	pnfsHealSettleTimeout = 10 * time.Second
+)
+
+// pnfsPublishHealCap bounds a publish's heal as a whole. A publish may first
+// wait for a background heal holding the volume's lock, and the two together
+// must stay within kubelet's deadline whatever the namespace's paths. The
+// background heal goes on to the paths a capped publish heal did not reach.
+var pnfsPublishHealCap = 45 * time.Second
+
+// pnfsHealBudget is how long the heal of a namespace with the given number of
+// paths may take once its connection is known.
+func pnfsHealBudget(paths int) time.Duration {
+	return pnfsHealSettleTimeout + time.Duration(max(paths, 1))*pnfsHealPathTimeout
+}
 
 // aliasDir is where the kernel looks for the device the layout names.
 const aliasDir = "/dev/disk/by-id"
@@ -360,9 +384,10 @@ func (ns *Server) stagePNFSVolume(
 	return stashVolumeContext(vc, req.GetStagingTargetPath())
 }
 
-// pnfsBackingPlan is the stack a stage brings up and a heal repairs: the
-// fabric alone, attached where the control plane says the namespace is served
-// now, or where the stashed context says when it cannot be asked.
+// pnfsBackingPlan is the stack a stage brings up, which a heal repairs (see
+// healPNFSBacking): the fabric alone, attached where the control plane says
+// the namespace is served now, or where the stashed context says when it
+// cannot be asked.
 func (ns *Server) pnfsBackingPlan(
 	ctx context.Context, volumeID string, vc map[string]string,
 ) (volstack.Plan, error) {
@@ -463,6 +488,9 @@ func releaseDeletedBacking(ctx context.Context, subsystemNQN, volumeUUID string)
 // removes, is reattached in place, and nothing above it needs restaging. Until
 // it is, every layout the client is given goes unused and its data goes through
 // the metadata server.
+//
+// A heal that brings the namespace back clears the guardian's broken mark,
+// since the volume's pods recovered without a restart.
 func (ns *Server) healPNFSBacking(ctx context.Context, volumeID, stagingParentPath string) error {
 	vc, err := lookupVolumeContext(stagingParentPath)
 	if err != nil {
@@ -471,34 +499,63 @@ func (ns *Server) healPNFSBacking(ctx context.Context, volumeID, stagingParentPa
 	if !isPNFSVolume(vc) {
 		return fmt.Errorf("pnfs: %s is not a staged pNFS volume", volumeID)
 	}
-	// Refreshed first: after a failover or a move the stash names where the
-	// volume was, and the control plane's answer is where it is now.
-	ns.refreshVolumeContext(ctx, volumeID, vc)
-	plan, err := ns.pnfsBackingPlan(ctx, volumeID, vc)
+	stashedLvolID := deviceLvolID(vc)
+	connection, hostNQN, err := ns.pnfsHealConnection(ctx, volumeID, vc)
 	if err != nil {
 		return err
 	}
 	if err := stashVolumeContext(vc, stagingParentPath); err != nil {
 		return fmt.Errorf("pnfs: stash the refreshed volume context of %s: %w", volumeID, err)
 	}
-	if err := ns.healStack(ctx, volumeID, plan, stagingParentPath); err != nil {
+
+	hctx, cancel := context.WithTimeout(ctx, pnfsHealBudget(len(connection.Endpoints)))
+	defer cancel()
+	plan := ns.stack.node(hostNQN, nil).RawBlock(connection)
+	if err := ns.healStack(hctx, volumeID, plan, stagingParentPath); err != nil {
 		return err
 	}
-	nguid, devicePath, err := namespaceIdentity(ctx, volumeID, deviceLvolID(vc))
+	nguid, devicePath, err := namespaceIdentity(hctx, volumeID, deviceLvolID(vc))
 	if err != nil {
 		return err
 	}
 	if _, err := deviceAlias(nguid, devicePath); err != nil {
 		return fmt.Errorf("pnfs: refreshing the device alias of %s: %w", volumeID, err)
 	}
+	// The device the heal replaced, under a name the kernel did not give back,
+	// would be reported gone on the path-loss watch's next pass and mark the
+	// volume broken again. healStack recorded the current one in the stash.
+	keep := []string{devicePath}
+	if healed, err := lookupVolumeContext(stagingParentPath); err == nil && healed["devicePath"] != "" {
+		keep = append(keep, healed["devicePath"])
+	}
+	initiator.ForgetReplacedDevices([]string{stashedLvolID, deviceLvolID(vc)}, keep...)
+	if ns.guardian != nil {
+		// Under both IDs: the mark is wherever the volume was registered, and
+		// a heal after a failover finds it under another than it was.
+		ns.guardian.MarkHealedLvol(stashedLvolID)
+		ns.guardian.MarkHealedLvol(deviceLvolID(vc))
+	}
 	return nil
 }
 
-// healPNFSBackingWithin is a publish's heal, bounded by pnfsPublishHealTimeout.
+// healPNFSBackingWithin is a publish's heal, bounded by pnfsPublishHealCap.
 func (ns *Server) healPNFSBackingWithin(ctx context.Context, volumeID, stagingParentPath string) error {
-	hctx, cancel := context.WithTimeout(ctx, pnfsPublishHealTimeout)
+	hctx, cancel := context.WithTimeout(ctx, pnfsPublishHealCap)
 	defer cancel()
 	return ns.healPNFSBacking(hctx, volumeID, stagingParentPath)
+}
+
+// pnfsHealConnection refreshes vc and answers where the namespace is served
+// now, within pnfsHealLookupTimeout. Refreshed first: after a failover or a
+// move the stash names where the volume was, and the control plane's answer is
+// where it is now.
+func (ns *Server) pnfsHealConnection(
+	ctx context.Context, volumeID string, vc map[string]string,
+) (lvol.Connection, string, error) {
+	lctx, cancel := context.WithTimeout(ctx, pnfsHealLookupTimeout)
+	defer cancel()
+	ns.refreshVolumeContext(lctx, volumeID, vc)
+	return ns.pnfsConnection(lctx, volumeID, vc)
 }
 
 // HealPNFSStagingMount heals the backing namespace of the pNFS staging mount at
@@ -611,7 +668,8 @@ func (ns *Server) registerPNFSPublish(volumeID string, vc map[string]string, tar
 	if lvolID == "" {
 		return
 	}
-	ns.guardian.RegisterPublish(clusterID, lvolID, targetPath)
+	// Released with the handle's lvol, the one NodeUnpublishVolume names.
+	ns.guardian.RegisterPublishReleasedWith(clusterID, lvolID, spec.VolumeUUID, targetPath)
 }
 
 // restagePNFSVolume repairs a dead pNFS staging mount. It takes the volume

@@ -24,6 +24,7 @@ package initiator
 
 import (
 	"context"
+	"slices"
 	"sync"
 
 	atlasnvme "github.com/simplyblock/atlas/nvme"
@@ -121,4 +122,34 @@ func PruneMissingDevices(ctx context.Context) []MissingDevice {
 		}
 	}
 	return missing
+}
+
+// ForgetReplacedDevices drops from the record every device that backs one of
+// lvolIDs and is none of keep, for a heal that reattached a volume in place
+// under a new device name. The old name is gone, and left in the record it is
+// reported missing on the next prune, which marks the volume broken after it
+// healed. A device recorded for another lvol stays, even under a name that
+// once was this volume's: the kernel reuses names.
+func ForgetReplacedDevices(lvolIDs []string, keep ...string) {
+	presenceMu.Lock()
+	defer presenceMu.Unlock()
+	for devicePath, lvolID := range deviceLvolID {
+		if lvolID == "" || !slices.Contains(lvolIDs, lvolID) || slices.Contains(keep, devicePath) {
+			continue
+		}
+		delete(devicePresent, devicePath)
+		delete(deviceLvolID, devicePath)
+		delete(deviceGen, devicePath)
+	}
+}
+
+// WatchedLvol reports the lvol devicePath is recorded as backing, and false
+// when it is not recorded.
+func WatchedLvol(devicePath string) (string, bool) {
+	presenceMu.Lock()
+	defer presenceMu.Unlock()
+	if !devicePresent[devicePath] {
+		return "", false
+	}
+	return deviceLvolID[devicePath], true
 }

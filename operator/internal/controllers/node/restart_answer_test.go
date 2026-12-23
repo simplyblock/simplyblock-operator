@@ -105,7 +105,7 @@ func TestARestartQueuedBehindARefusedOneDoesNotInheritItsRefusal(t *testing.T) {
 	if asked := api.asked("RestartNode"); asked != 1 {
 		t.Fatalf("RestartNode was issued %d time(s), want the restart asked for once", asked)
 	}
-	refusedAt := *api.nodes[opsNodeID].LastRestartRefusalAt
+	refusedAt := controlPlaneStamp(*api.nodes[opsNodeID].LastRestartRefusalAt)
 	if call := operationRead(t, apiClient, "a-restart").Status.RestartCall; call == nil || call.AnswerBefore != refusedAt {
 		t.Errorf("the call recorded %+v, want the answer before it dated %q", call, refusedAt)
 	}
@@ -148,7 +148,7 @@ func TestAnAnswerRecordedBeforeTheCallIsNotTheOperations(t *testing.T) {
 		{"a not now before the call", "not now: a peer restarts", true, ""},
 		{"a call that recorded no answer time", "the host cannot run the node", false, ""},
 		{"an answer time spelled another way", "the host cannot run the node", true,
-			answeredAt.UTC().Format("2006-01-02 15:04:05.999999999-07:00")},
+			answeredAt.In(time.FixedZone("CET", 3600)).Format(time.RFC3339Nano)},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			api := aControlPlane().reporting(nodeStatusOffline).answering(c.answer, answeredAt)
@@ -578,24 +578,5 @@ func TestARestartBackOnOtherImagesListsNoDevices(t *testing.T) {
 	}
 	if listed := opsNodeDevices(t, apiClient); slices.Contains(listed, "0000:04:00.0") {
 		t.Errorf("the node lists %v, a device of a restart that did not run", listed)
-	}
-}
-
-// The control plane writes its times as ISO 8601, with a "T" or a space, and
-// with or without a zone. Each is read, and an unreadable one answers nothing.
-func TestControlPlaneTimesAreRead(t *testing.T) {
-	want := time.Date(2026, 12, 22, 20, 0, 5, 123456000, time.UTC)
-	for _, value := range []string{
-		"2026-12-22T20:00:05.123456Z",
-		"2026-12-22T20:00:05.123456+00:00",
-		"2026-12-22 20:00:05.123456+00:00",
-		"2026-12-22T20:00:05.123456",
-	} {
-		if got, ok := controlPlaneTime(value); !ok || !got.Equal(want) {
-			t.Errorf("controlPlaneTime(%q) = %v, %v, want %v", value, got, ok, want)
-		}
-	}
-	if _, ok := controlPlaneTime("yesterday"); ok {
-		t.Error("an unreadable time was read")
 	}
 }
