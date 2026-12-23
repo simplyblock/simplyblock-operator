@@ -1,0 +1,319 @@
+#!/usr/bin/env bash
+# SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+# SPDX-License-Identifier: Apache-2.0
+
+#
+# One view of what happened to a simplyblock install: the events of every
+# simplyblock object in a namespace, in one list.
+#
+# The events were already there, and read one object at a time: `kubectl
+# describe` for each StorageNode, StorageDevice and StoragePool, and the control
+# plane's own log through its API. This reads them together. It takes the
+# operator's events and the control plane's log entries, which the operator
+# records as events on the objects they are about (reason ControlPlane...), and:
+#
+#   - filters them by criticality (--level) and by age (--since),
+#   - pairs a failure with the event that ended it, and says how long it
+#     lasted, or that it is still open (--unresolved lists only those),
+#   - nests them by object: a cluster, its nodes and their devices, its pools.
+#
+# It runs with the caller's own kubeconfig, needs nothing installed in the
+# cluster, and only reads: every call is a `kubectl get`.
+#
+# Kubernetes keeps an event for an hour by default, so this is the recent past.
+# Older entries of the control plane's log are in
+# `GET /api/v2/clusters/<id>/logs?level=...`; what is wrong now, however long
+# ago it started, is in the alerts and in each object's conditions.
+#
+# Installed on the PATH, kubectl runs it as a plugin: `kubectl simplyblock events`.
+#
+# Usage:
+#   kubectl-simplyblock-events [-n NAMESPACE | -A] [--level LEVEL] [--since DURATION]
+#                              [--unresolved] [--flat]
+set -euo pipefail
+
+usage() {
+  cat <<EOF
+Usage: kubectl simplyblock events [-n NAMESPACE | -A] [--level LEVEL]
+                                  [--since DURATION] [--unresolved] [--flat]
+
+List the events of every simplyblock object in one view: the operator's own and
+the control plane's log entries. A failure is shown with the event that ended
+it, or as open. Only reads from the cluster.
+
+Options:
+  -n, --namespace NAME  Namespace of the install (default: the current
+                        context's, or simplyblock)
+  -A, --all-namespaces  Read every namespace: the control plane's entries about
+                        a volume are recorded on its PersistentVolumeClaim,
+                        wherever that is
+      --level LEVEL     Only events of this level and the more severe: info,
+                        warning, error, critical (default: info). The
+                        operator's events are info or warning; error and
+                        critical are the control plane's
+      --since DURATION  Only events of the last DURATION, such as 30m, 6h or
+                        2d (default: all that Kubernetes still keeps)
+      --unresolved      Only failures that no later event has ended
+      --flat            One list in order of time, not nested by object
+  -h, --help            Show this help message
+EOF
+}
+
+NAMESPACE=""
+ALL_NAMESPACES=0
+LEVEL="info"
+SINCE=""
+UNRESOLVED=0
+FLAT=0
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    -n | --namespace) NAMESPACE="${2:?$1 needs a value}"; shift 2 ;;
+    -A | --all-namespaces) ALL_NAMESPACES=1; shift ;;
+    --level) LEVEL="${2:?$1 needs a value}"; shift 2 ;;
+    --since) SINCE="${2:?$1 needs a value}"; shift 2 ;;
+    --unresolved) UNRESOLVED=1; shift ;;
+    --flat) FLAT=1; shift ;;
+    -h | --help) usage; exit 0 ;;
+    *) echo "unknown argument: $1" >&2; usage >&2; exit 2 ;;
+  esac
+done
+
+case "$LEVEL" in
+  info) MIN_RANK=1 ;;
+  warning) MIN_RANK=2 ;;
+  error) MIN_RANK=3 ;;
+  critical) MIN_RANK=4 ;;
+  *) echo "unknown level: $LEVEL (one of info, warning, error, critical)" >&2; exit 2 ;;
+esac
+
+SINCE_SEC=0
+if [[ -n "$SINCE" ]]; then
+  if [[ ! "$SINCE" =~ ^([0-9]+)([smhd])$ ]]; then
+    echo "cannot read --since $SINCE: a number and one of s, m, h, d, such as 30m or 6h" >&2
+    exit 2
+  fi
+  case "${BASH_REMATCH[2]}" in
+    s) SINCE_SEC="${BASH_REMATCH[1]}" ;;
+    m) SINCE_SEC=$((BASH_REMATCH[1] * 60)) ;;
+    h) SINCE_SEC=$((BASH_REMATCH[1] * 3600)) ;;
+    d) SINCE_SEC=$((BASH_REMATCH[1] * 86400)) ;;
+  esac
+fi
+
+if [[ "$ALL_NAMESPACES" == 1 && -n "$NAMESPACE" ]]; then
+  echo "-n and -A cannot be used together" >&2
+  exit 2
+fi
+if [[ -z "$NAMESPACE" ]]; then
+  NAMESPACE="$(kubectl config view --minify -o 'jsonpath={..namespace}' 2>/dev/null || true)"
+  NAMESPACE="${NAMESPACE:-simplyblock}"
+fi
+SCOPE=(-n "$NAMESPACE")
+[[ "$ALL_NAMESPACES" == 1 ]] && SCOPE=(--all-namespaces)
+
+WORK="$(mktemp -d)"
+trap 'rm -rf "$WORK"' EXIT
+
+# The level the control plane gave an entry, which the operator keeps on the
+# event it records for it. A Kubernetes event has two types only.
+LEVEL_ANNOTATION="storage.simplyblock.io/control-plane-level"
+# The events the operator records for the control plane's log entries.
+BRIDGE="simplyblock.io/control-plane-bridge"
+
+# One event a line, tab-separated: when it was last seen, its type, reason,
+# object (kind, name, API version, namespace), who reported it, the control
+# plane's level, how often it was seen, the related object, and the message,
+# quoted so that a line break in it stays within the line.
+read -r -d '' EVENT_TEMPLATE <<'EOF' || true
+{{range .items}}{{$t := ""}}{{with .metadata.creationTimestamp}}{{$t = .}}{{end}}{{with .firstTimestamp}}{{$t = .}}{{end}}{{with .eventTime}}{{$t = .}}{{end}}{{with .lastTimestamp}}{{$t = .}}{{end}}{{with .series}}{{with .lastObservedTime}}{{$t = .}}{{end}}{{end}}{{$t}}{{"\t"}}{{.type}}{{"\t"}}{{.reason}}{{"\t"}}{{.involvedObject.kind}}{{"\t"}}{{.involvedObject.name}}{{"\t"}}{{with .involvedObject.apiVersion}}{{.}}{{end}}{{"\t"}}{{with .involvedObject.namespace}}{{.}}{{end}}{{"\t"}}{{with .reportingComponent}}{{.}}{{else}}{{with .source}}{{with .component}}{{.}}{{end}}{{end}}{{end}}{{"\t"}}{{with .metadata.annotations}}{{with index . "storage.simplyblock.io/control-plane-level"}}{{.}}{{end}}{{end}}{{"\t"}}{{with .series}}{{.count}}{{else}}{{with .count}}{{.}}{{end}}{{end}}{{"\t"}}{{with .related}}{{.kind}}/{{.name}}{{end}}{{"\t"}}{{with .message}}{{printf "%q" .}}{{end}}{{"\n"}}{{end}}
+EOF
+
+if ! kubectl get events "${SCOPE[@]}" -o "go-template=$EVENT_TEMPLATE" > "$WORK/events.tsv" 2> "$WORK/events.err"; then
+  echo "could not read the events: $(tr '\n' ' ' < "$WORK/events.err")" >&2
+  exit 1
+fi
+
+# Which object is part of which: a node of its cluster, a device of its node, a
+# pool of its cluster. A kind the cluster does not serve, or may not be read,
+# leaves its objects at the top; the events are listed all the same.
+: > "$WORK/parents.tsv"
+parents() { # KIND RESOURCE PARENT_KIND FIELD
+  kubectl get "$2" "${SCOPE[@]}" \
+    -o "go-template={{range .items}}$1{{\"\\t\"}}{{.metadata.name}}{{\"\\t\"}}$3{{\"\\t\"}}{{with .spec}}{{with .$4}}{{.}}{{end}}{{end}}{{\"\\n\"}}{{end}}" \
+    >> "$WORK/parents.tsv" 2>/dev/null || echo "note: could not read the $2, so their events are not nested" >&2
+}
+parents StorageNode storagenodes.storage.simplyblock.io StorageCluster clusterRef
+parents StorageDevice storagedevices.storage.simplyblock.io StorageNode nodeRef
+parents StoragePool storagepools.storage.simplyblock.io StorageCluster clusterRef
+
+NOW="$(date -u +%s)"
+
+# Step 1: keep the events of simplyblock objects and of the control plane, and
+# put the time each was last seen in front, in seconds, for the sort.
+awk -F'\t' -v bridge="$BRIDGE" '
+function epoch(ts,    y, m, d, rest, frac, a, era, yoe, doy, doe) {
+  if (length(ts) < 19) return 0
+  y = substr(ts, 1, 4) + 0; m = substr(ts, 6, 2) + 0; d = substr(ts, 9, 2) + 0
+  frac = 0
+  rest = substr(ts, 20)
+  if (substr(rest, 1, 1) == ".") { sub(/[^0-9.].*$/, "", rest); frac = rest + 0 }
+  # Days since 1970-01-01 of a civil date.
+  if (m <= 2) { y -= 1; m += 12 }
+  era = int(y / 400); yoe = y - era * 400
+  doy = int((153 * (m - 3) + 2) / 5) + d - 1
+  doe = yoe * 365 + int(yoe / 4) - int(yoe / 100) + doy
+  a = era * 146097 + doe - 719468
+  return a * 86400 + substr(ts, 12, 2) * 3600 + substr(ts, 15, 2) * 60 + substr(ts, 18, 2) + frac
+}
+{
+  if ($6 !~ /^storage\.simplyblock\.io\// && $8 != bridge) next
+  printf "%.6f\t%s\n", epoch($1), $0
+}' "$WORK/events.tsv" | sort -n -s -k1,1 > "$WORK/sorted.tsv"
+
+# Step 2: pair, filter and print.
+awk -F'\t' -v now="$NOW" -v since="$SINCE_SEC" -v min_rank="$MIN_RANK" \
+  -v unresolved="$UNRESOLVED" -v flat="$FLAT" -v bridge="$BRIDGE" -v all_ns="$ALL_NAMESPACES" \
+  -v parents_file="$WORK/parents.tsv" '
+BEGIN {
+  # A failure, and the events that end it on the same object. The reasons are
+  # those the operator records, and a test holds each to one it does.
+  pair("NodeOffline NodeFailed NodeDegraded NodeRestarting", "NodeOnline")
+  pair("ClusterDegraded ClusterReadOnly ClusterSuspended ClusterUnavailable", "ClusterRecovered")
+  pair("PoolInactive", "PoolActive")
+  pair("DeviceFailed DeviceDegraded", "DeviceOnline")
+  pair("DeviceSMARTFailing DeviceSMARTWarning", "DeviceSMARTRecovered")
+  pair("DeviceSlow", "DevicePerformanceRecovered")
+  pair("WorkerAway", "WorkerReturned")
+  pair("NetworkAttachmentLost NetworkAttachmentFailed NetworkAttachmentNotFound", "NetworkAttached")
+  pair("AllowedNodesUnresolved", "AllowedNodesResolved")
+
+  while ((getline row < parents_file) > 0) {
+    split(row, p, "\t")
+    if (p[4] != "") parent[p[1] "/" p[2]] = p[3] "/" p[4]
+  }
+  rank["info"] = 1; rank["warning"] = 2; rank["error"] = 3; rank["critical"] = 4
+  cutoff = (since > 0) ? now - since : 0
+}
+function pair(failures, recovery,    f, n, i) {
+  n = split(failures, f, " ")
+  for (i = 1; i <= n; i++) { ends[f[i]] = recovery; is_failure[f[i]] = 1 }
+  is_recovery[recovery] = 1
+}
+# The message as it was written: the quotes and escapes of %q undone, and a
+# line break turned into a space so that an event stays one line.
+function unquote(s,    out, i, c, n) {
+  if (s !~ /^".*"$/) return s
+  s = substr(s, 2, length(s) - 2)
+  out = ""; n = length(s)
+  for (i = 1; i <= n; i++) {
+    c = substr(s, i, 1)
+    if (c != "\\") { out = out c; continue }
+    i++; c = substr(s, i, 1)
+    if (c == "n" || c == "t" || c == "r") out = out " "
+    else out = out c
+  }
+  return out
+}
+function lasted(sec,    d, h, m, s, out) {
+  sec = int(sec + 0.5)
+  if (sec < 0) sec = 0
+  d = int(sec / 86400); h = int(sec % 86400 / 3600); m = int(sec % 3600 / 60); s = sec % 60
+  out = ""
+  if (d) out = out d "d"
+  if (h) out = out h "h"
+  if (m && !d) out = out m "m"
+  if (!d && !h && (s || out == "")) out = out s "s"
+  return out
+}
+function clock(ts) { return substr(ts, 1, 10) " " substr(ts, 12, 8) "Z" }
+{
+  n++
+  when[n] = $1 + 0; stamp[n] = $2; reason[n] = $4
+  object[n] = $5 "/" $6
+  if (all_ns == 1 && $8 != "") object[n] = object[n] " (" $8 ")"
+  key[n] = $5 "/" $6 "\t" $8
+  short[n] = $5 "/" $6
+  source[n] = ($9 == bridge) ? "control-plane" : "operator"
+  level[n] = tolower($10)
+  if (!(level[n] in rank)) level[n] = ($3 == "Warning") ? "warning" : "info"
+  count[n] = ($11 + 0 > 1) ? $11 + 0 : 1
+  related[n] = $12; message[n] = unquote($13)
+
+  # The event that ends a failure ends every failure of its object it is the
+  # end of, the oldest included: a node that was offline, then failed, is
+  # over both when it is online.
+  if (reason[n] in is_recovery) {
+    m = split(open_of[key[n]], o, " "); rest = ""
+    for (i = 1; i <= m; i++) {
+      if (ends[reason[o[i]]] == reason[n]) { ended_by[o[i]] = n; ended_one[n] = 1 }
+      else rest = rest " " o[i]
+    }
+    open_of[key[n]] = rest
+  }
+  if (reason[n] in is_failure) open_of[key[n]] = open_of[key[n]] " " n
+}
+function shown(i,    last) {
+  # The event that ended a failure is told on the failure line.
+  if (ended_one[i]) return 0
+  if (rank[level[i]] < min_rank) return 0
+  if (unresolved == 1 && !((reason[i] in is_failure) && !(i in ended_by))) return 0
+  last = (i in ended_by) ? when[ended_by[i]] : when[i]
+  return last >= cutoff
+}
+function state(i,    j) {
+  if (!(reason[i] in is_failure)) return "-"
+  if (!(i in ended_by)) return "open for " lasted(now - when[i])
+  j = ended_by[i]
+  return "ended after " lasted(when[j] - when[i]) " by " reason[j]
+}
+function line(i, indent, with_object,    out) {
+  out = indent clock(stamp[i]) "  " sprintf("%-8s", level[i]) "  " sprintf("%-13s", source[i]) "  "
+  if (with_object) out = out object[i] "  "
+  out = out reason[i]
+  if (count[i] > 1) out = out " (x" count[i] ")"
+  out = out "  [" state(i) "]"
+  if (related[i] != "") out = out "  with " related[i]
+  if (message[i] != "") out = out "  " message[i]
+  print out
+}
+function tree(obj, indent,    i, m, e, c, k) {
+  if (!(obj in has)) return
+  print indent obj
+  m = split(events_of[obj], e, " ")
+  for (i = 1; i <= m; i++) line(e[i], indent "  ", 0)
+  m = split(children[obj], c, "\t")
+  for (k = 1; k <= m; k++) tree(c[k], indent "  ")
+}
+END {
+  total = 0
+  for (i = 1; i <= n; i++) if (shown(i)) { total++; keep[i] = 1 }
+  if (total == 0) {
+    print "No events" (min_rank > 1 || since > 0 || unresolved == 1 ? " match" : " of simplyblock objects") "."
+    exit
+  }
+  if (flat == 1) {
+    for (i = 1; i <= n; i++) if (keep[i]) line(i, "", 1)
+    exit
+  }
+  # Nested: an object is printed when it or one below it has an event.
+  for (i = 1; i <= n; i++) {
+    if (!keep[i]) continue
+    obj = short[i]
+    if (all_ns == 1 && !(obj in parent) && obj !~ /^Storage(Cluster|Node|Device|Pool)\//) obj = object[i]
+    events_of[obj] = events_of[obj] " " i
+    if (!(obj in seen)) { seen[obj] = 1; order[++objects] = obj }
+  }
+  for (k = 1; k <= objects; k++) {
+    obj = order[k]
+    while (1) {
+      if (obj in has) break
+      has[obj] = 1
+      if (!(obj in parent)) { if (!(obj in is_root)) { is_root[obj] = 1; roots[++root_count] = obj }; break }
+      children[parent[obj]] = children[parent[obj]] (children[parent[obj]] == "" ? "" : "\t") obj
+      obj = parent[obj]
+    }
+  }
+  # Clusters first, then what belongs to none.
+  for (k = 1; k <= root_count; k++) if (roots[k] ~ /^StorageCluster\//) tree(roots[k], "")
+  for (k = 1; k <= root_count; k++) if (roots[k] !~ /^StorageCluster\//) tree(roots[k], "")
+}' "$WORK/sorted.tsv"
