@@ -156,6 +156,8 @@ func (f *fakeFabric) IsConnected(context.Context, string) (bool, error)         
 // device, which is how these tests say what is on the one device there is. Like
 // blockdev.Prober, it also answers the wider zero read: the device is zero
 // throughout unless dataAt is set, and then it carries data from that offset.
+// Zero means unset, so data at offset 0 cannot be expressed, and needs no test
+// here: a first block with data never reads blank.
 type fixedReading struct {
 	reading blockdev.Reading
 	reads   int
@@ -326,15 +328,16 @@ func TestStageRefusesAFilesystemTheClassDidNotAskFor(t *testing.T) {
 	}
 }
 
-// The same rule on the other branch: a blank reading settled by the claim's
-// record. The record says what the volume was formatted as, so a class asking
-// for something else is the same disagreement, reached by a different road. It
-// holds while the device carries data past its first block; a device that is
-// zero throughout is a new volume under a copied record, which
-// TestStageFormatsANewVolumeUnderACopiedRecord covers.
+// A blank first block on a volume the claim records as XFS, with data further
+// in, is a volume that lost its head. It is refused, and neither formatted nor
+// mounted, whatever the class asks for. A volume zero throughout is a new one
+// under a copied record instead (TestStageFormatsANewVolumeUnderACopiedRecord).
 //
-// Regression: 2026-09-06-staged-a-filesystem-the-class-did-not-ask-for.
-func TestStageRefusesWhenTheRecordedFilesystemIsNotTheClassOne(t *testing.T) {
+// Regression: 2026-09-06-staged-a-filesystem-the-class-did-not-ask-for. This
+// test pinned the record-against-class refusal before SFAM-2887; with a reader
+// that can read wider, that refusal is reached only on encrypted volumes, which
+// TestFilesystemRefusesAnEncryptedVolumeRecordedAsAnotherFilesystem covers.
+func TestStageRefusesARecordedVolumeWithDataPastItsHead(t *testing.T) {
 	ns, calls, fm := stagingServerOver(t,
 		&fixedReading{reading: blockdev.Reading{Content: blockdev.ContentBlank}, dataAt: 1 << 20},
 		[]scriptedResult{{out: ""}, {out: ""}})
@@ -350,8 +353,10 @@ func TestStageRefusesWhenTheRecordedFilesystemIsNotTheClassOne(t *testing.T) {
 	if err == nil {
 		t.Fatal("staging mounted a volume recorded as xfs for a class that asks for ext4")
 	}
-	if !strings.Contains(err.Error(), xfsFS) {
-		t.Errorf("the refusal does not name the recorded %s: %v", xfsFS, err)
+	for _, want := range []string{xfsFS, "1048576"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("the refusal does not name %s: %v", want, err)
+		}
 	}
 	if call := ranFormat(calls); call != nil {
 		t.Fatalf("staging formatted a volume the claim says holds a filesystem: %v", call)

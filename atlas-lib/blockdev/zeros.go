@@ -33,6 +33,9 @@ func (p *Prober) FirstNonZero(ctx context.Context, dev Device, n int64) (int64, 
 	if p.cfgErr != nil {
 		return 0, false, p.cfgErr
 	}
+	if n <= 0 {
+		return 0, false, fmt.Errorf("blockdev: a span of %d bytes reads nothing, so it says nothing about zeros", n)
+	}
 	if dev.SizeBytes == 0 {
 		return 0, false, errors.New("blockdev: the device reports no size, so how much of it to read is unknown")
 	}

@@ -622,8 +622,8 @@ func (f *Filesystem) blank(
 			f.detected = prior
 		}
 		// Recorded as formatted while the device cannot say otherwise: an
-		// encrypted volume, whose bytes read as noise whether it is new or not,
-		// or a reader that cannot read wider. The filesystem is treated as
+		// encrypted volume reading as noise, which it does whether it is new or
+		// not, or a reader that cannot read wider. The filesystem is treated as
 		// present and unmounted, and a mount that fails says the record and the
 		// device disagree, which is still not a reason to format.
 		return volstack.StateInactive, reading, volstack.Artifact{Devices: below.Devices}, nil
@@ -658,7 +658,6 @@ func (f *Filesystem) headIsZero(ctx context.Context, below volstack.Artifact) (b
 }
 
 // read takes the content reading of the device below.
-
 func (f *Filesystem) read(ctx context.Context, below volstack.Artifact) (blockdev.Reading, error) {
 	dev, ok := below.Device()
 	if !ok {

@@ -190,8 +190,8 @@ func TestFilesystemReadsWideOnlyWhenARecordMeetsABlankDevice(t *testing.T) {
 }
 
 // An encrypted volume reads as noise whether it is new or not, so zeros say
-// nothing about it. A record there still means mount, never format, and no wide
-// read is made.
+// nothing about a noise reading. A record there still means mount, never
+// format, and no wide read is made.
 func TestFilesystemLeavesAnEncryptedRecordedVolumeToTheRecord(t *testing.T) {
 	content := &headReader{reading: blockdev.Reading{Content: blockdev.ContentForeign}, nonZeroAt: -1}
 	ops := newFakeFS()
@@ -212,5 +212,63 @@ func TestFilesystemLeavesAnEncryptedRecordedVolumeToTheRecord(t *testing.T) {
 	}
 	if len(content.spans) != 0 {
 		t.Errorf("read %v bytes wide on an encrypted volume", content.spans)
+	}
+}
+
+// On an encrypted volume the plan and record disagreeing is still refused: its
+// noise says nothing, so the record is all there is, and the record names a
+// filesystem the plan does not declare.
+//
+// Regression: 2026-09-06-staged-a-filesystem-the-class-did-not-ask-for.
+func TestFilesystemRefusesAnEncryptedVolumeRecordedAsAnotherFilesystem(t *testing.T) {
+	content := &headReader{reading: blockdev.Reading{Content: blockdev.ContentForeign}, nonZeroAt: -1}
+	ops := newFakeFS()
+	l := NewFilesystem(FilesystemConfig{
+		FsType:      "xfs",
+		StagingPath: stagingPath,
+		Ops:         ops,
+		Content:     content,
+		PriorFormat: func(context.Context) (string, error) { return "ext4", nil },
+		Encrypted:   true,
+	})
+
+	_, err := l.Ensure(context.Background(), belowArtifact())
+	if err == nil {
+		t.Fatal("staged an encrypted volume recorded as ext4 for a plan asking for xfs")
+	}
+	for _, want := range []string{"ext4", "xfs"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("the refusal does not name %s: %v", want, err)
+		}
+	}
+	if len(ops.formatted) != 0 || len(ops.mounted) != 0 {
+		t.Errorf("acted on the device anyway: formatted %+v, mounted %+v", ops.formatted, ops.mounted)
+	}
+}
+
+// An encrypted volume whose plaintext head is zero was never given a
+// filesystem either: a new one reads as noise, and a filesystem writes its
+// metadata through the crypto layer. It takes the same wide read as any other
+// recorded volume that reads blank.
+func TestFilesystemFormatsAnEncryptedRecordedVolumeWhosePlaintextIsZero(t *testing.T) {
+	content := zeroDevice()
+	ops := newFakeFS()
+	l := NewFilesystem(FilesystemConfig{
+		FsType:      "xfs",
+		StagingPath: stagingPath,
+		Ops:         ops,
+		Content:     content,
+		PriorFormat: func(context.Context) (string, error) { return "xfs", nil },
+		Encrypted:   true,
+	})
+
+	if _, err := l.Ensure(context.Background(), belowArtifact()); err != nil {
+		t.Fatalf("ensure: %v", err)
+	}
+	if len(ops.formatted) != 1 {
+		t.Fatalf("formatted %+v, want once", ops.formatted)
+	}
+	if len(content.spans) != 1 {
+		t.Errorf("wide reads %v, want one", content.spans)
 	}
 }

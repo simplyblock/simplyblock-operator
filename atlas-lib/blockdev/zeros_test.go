@@ -14,7 +14,7 @@ import (
 
 const mib = 1 << 20
 
-// zeroDevice is a device of size bytes served by s.
+// zeroDevice is a device of size bytes, whose content the opener serves.
 func zeroDevice(size int64) Device {
 	return Device{Path: "/dev/nvme0n1", Name: "nvme0n1", LogicalBlockSize: 512, SizeBytes: uint64(size)}
 }
@@ -88,3 +88,47 @@ func (failingReader) ReadAt(context.Context, []byte, int64) (int, error) {
 	return 0, errors.New("input/output error")
 }
 func (failingReader) Close() error { return nil }
+
+// A span of nothing reads nothing, and an answer of "no non-zero byte" after
+// reading nothing would let a caller format on no evidence.
+func TestFirstNonZeroRefusesAnEmptySpan(t *testing.T) {
+	s := sparse{size: 1 << 30}
+	for _, n := range []int64{0, -1} {
+		if _, found, err := proberOver(s).FirstNonZero(context.Background(), zeroDevice(s.size), n); err == nil {
+			t.Errorf("FirstNonZero(n=%d) answered found=%t with no error, having read nothing", n, found)
+		}
+	}
+}
+
+// A device that reports no size cannot be bounded, so it is refused rather than
+// read up to n.
+func TestFirstNonZeroRefusesADeviceWithNoSize(t *testing.T) {
+	if _, _, err := proberOver(sparse{}).FirstNonZero(context.Background(), zeroDevice(0), 2*mib); err == nil {
+		t.Fatal("a device reporting no size was answered")
+	}
+}
+
+// A prober configured below the minimum region refuses this read as it refuses
+// a content reading.
+func TestFirstNonZeroRefusesAMisconfiguredProber(t *testing.T) {
+	s := sparse{size: 1 << 30}
+	p := NewProberWithOpener(func(context.Context, Device) (Reader, error) { return s.Reader(), nil },
+		WithRegionSize(MinRegionSize-1))
+	if _, _, err := p.FirstNonZero(context.Background(), zeroDevice(s.size), 2*mib); err == nil {
+		t.Fatal("a prober below the minimum region answered")
+	}
+}
+
+// A span that is not a whole number of regions is read to its end: the last,
+// shorter read still covers the final bytes.
+func TestFirstNonZeroReadsTheShortLastRegion(t *testing.T) {
+	const span = 3 * mib / 2
+	s := sparse{size: 1 << 30, bytes: map[int64][]byte{span - 1: {0x01}}}
+	at, found, err := proberOver(s).FirstNonZero(context.Background(), zeroDevice(s.size), span)
+	if err != nil {
+		t.Fatalf("FirstNonZero: %v", err)
+	}
+	if !found || at != span-1 {
+		t.Fatalf("FirstNonZero = (%d, %t), want (%d, true)", at, found, span-1)
+	}
+}
