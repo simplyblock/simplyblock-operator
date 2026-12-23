@@ -3,6 +3,10 @@ name: "CSI: Release Charts"
 # Packages the spdk-csi Helm chart and uploads it as the `helm-charts-csi` artifact.
 # It does NOT open a PR or publish anything — merging and publishing the unified
 # Helm repo is handled by the repo-global release workflow (repo_release.yaml).
+#
+# A run that names a version packages a release: the chart carries that version
+# and the images that release built. A run without one packages the chart as the
+# branch commits it.
 
 on:
   push:
@@ -12,6 +16,11 @@ on:
     paths:
       - 'csi-driver/charts/spdk-csi/latest/spdk-csi/Chart.yaml'
   workflow_call:
+    inputs:
+      version:
+        description: "Release tag (e.g. v26.3.2-1) the packaged chart names; empty packages the chart as committed"
+        required: false
+        type: string
 
 jobs:
   package:
@@ -25,13 +34,25 @@ jobs:
         with:
           version: v3.13.0
 
+      - name: Stamp the release images into the chart
+        if: inputs.version != ''
+        run: |
+          helm-charts/scripts/stamp-release-version.sh \
+            csi-driver/charts/spdk-csi/latest/spdk-csi "${{ inputs.version }}"
+
       - name: Package chart
         run: |
           cd csi-driver/charts/spdk-csi/latest/
-          VERSION="$(grep '^version:' spdk-csi/Chart.yaml | awk '{print $2}' | tr -d '"')"
-          helm package spdk-csi
+          RELEASE_TAG="${{ inputs.version }}"
+          if [ -n "$RELEASE_TAG" ]; then
+            VERSION="${RELEASE_TAG#v}"
+            set -- --version "$VERSION" --app-version "$VERSION"
+          else
+            VERSION="$(grep '^version:' spdk-csi/Chart.yaml | awk '{print $2}' | tr -d '"')"
+            set --
+          fi
           mkdir -p "../$VERSION"
-          mv "spdk-csi-$VERSION.tgz" "../$VERSION/"
+          helm package spdk-csi "$@" --destination "../$VERSION/"
 
       - name: Index chart repo
         run: helm repo index csi-driver/charts/spdk-csi/ --url https://install.simplyblock.io/helm
