@@ -20,6 +20,7 @@ package layers
 import (
 	"context"
 	"errors"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -347,5 +348,89 @@ func TestFilesystemReportsTheRecordItFormattedOver(t *testing.T) {
 	}
 	if p := l.Params().(FilesystemParams); p.FormattedOverRecord != nil {
 		t.Errorf("an ordinary format reported a record it formatted over: %+v", p.FormattedOverRecord)
+	}
+}
+
+// A format over a record rests on the head being zero, and the head of a volume
+// that lost its first lvol cluster (2 MiB times the data chunk count) is zero
+// too. A record naming no volume may be that volume's own, so the format must
+// not also discard the rest of it: without the discard, the blocks between
+// mkfs's own metadata are left as they were.
+//
+// Regression: SFAM-2887 follow-up.
+func TestFilesystemDoesNotDiscardWhenFormattingOverARecord(t *testing.T) {
+	for fsType, keeps := range map[string]func([]string) bool{
+		"xfs":  func(o []string) bool { return slices.Contains(o, "-K") },
+		"ext4": func(o []string) bool { return extendedOptionsContain(o, "nodiscard") },
+	} {
+		for _, owner := range notThisVolume {
+			t.Run(fsType+"/"+owner.String(), func(t *testing.T) {
+				l, ops := newRecordedFS(fsType, fsType, owner, zeroDevice())
+				if _, err := l.Ensure(context.Background(), belowArtifact()); err != nil {
+					t.Fatalf("ensure: %v", err)
+				}
+				if len(ops.formatted) != 1 {
+					t.Fatalf("formatted %+v, want once", ops.formatted)
+				}
+				if !keeps(ops.formatted[0].options) {
+					t.Errorf("formatted over a record with %v, which discards the whole device",
+						ops.formatted[0].options)
+				}
+			})
+		}
+	}
+}
+
+// A volume with no record is formatted as it always was: mkfs's discard on a
+// never-written volume is harmless, and this change does not reach it.
+func TestFilesystemDiscardsAsBeforeWithoutARecord(t *testing.T) {
+	for _, fsType := range []string{"xfs", "ext4"} {
+		l, ops := newRecordedFS(fsType, "", RecordOwnerAnotherVolume, zeroDevice())
+		if _, err := l.Ensure(context.Background(), belowArtifact()); err != nil {
+			t.Fatalf("%s: ensure: %v", fsType, err)
+		}
+		if len(ops.formatted) != 1 {
+			t.Fatalf("%s: formatted %+v, want once", fsType, ops.formatted)
+		}
+		if o := ops.formatted[0].options; slices.Contains(o, "-K") || extendedOptionsContain(o, "nodiscard") {
+			t.Errorf("%s: a volume with no record was formatted with %v", fsType, o)
+		}
+	}
+}
+
+// What the layer formatted over lives on it between an observation and the
+// format it leads to, so a layer instance that formats twice must not carry it
+// from a format over a record into one that is not.
+func TestFilesystemForgetsTheRecordBetweenFormats(t *testing.T) {
+	recorded := "xfs"
+	ops := newFakeFS()
+	l := NewFilesystem(FilesystemConfig{
+		FsType:      "xfs",
+		StagingPath: stagingPath,
+		Ops:         ops,
+		Content:     zeroDevice(),
+		PriorFormat: func(context.Context) (PriorRecord, error) {
+			return PriorRecord{FsType: recorded, Owner: RecordOwnerAnotherVolume}, nil
+		},
+	})
+
+	if _, err := l.Ensure(context.Background(), belowArtifact()); err != nil {
+		t.Fatalf("first ensure: %v", err)
+	}
+	if err := ops.Unmount(context.Background(), stagingPath); err != nil {
+		t.Fatalf("unmount: %v", err)
+	}
+	recorded = ""
+	if _, err := l.Ensure(context.Background(), belowArtifact()); err != nil {
+		t.Fatalf("second ensure: %v", err)
+	}
+	if len(ops.formatted) != 2 {
+		t.Fatalf("formatted %d times, want twice", len(ops.formatted))
+	}
+	if o := ops.formatted[1].options; slices.Contains(o, "-K") {
+		t.Errorf("the format with no record carried %v from the one before it", o)
+	}
+	if p := l.Params().(FilesystemParams); p.FormattedOverRecord != nil {
+		t.Errorf("the format with no record reported %+v from the one before it", p.FormattedOverRecord)
 	}
 }

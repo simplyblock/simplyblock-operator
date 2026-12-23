@@ -700,6 +700,14 @@ func (f *Filesystem) formatOptions(below volstack.Artifact) []string {
 	return f.strategy().FormatOptions(append([]string{}, f.cfg.FormatOptions...), FormatParameters{
 		Geometry:              below.Geometry,
 		ReservedBlocksPercent: f.cfg.ReservedBlocksPercent,
+		// A format over a record rests on a zero head, and a volume that lost
+		// its first lvol cluster (2 MiB times the data chunk count) has one too:
+		// a record naming no volume can be that volume's own. mkfs's discard
+		// would then release every block of it. Without the discard, mkfs still
+		// writes its metadata across the device (allocation group headers,
+		// inode tables, the log or journal), but the blocks in between are left
+		// as they were.
+		KeepDeviceContents: f.formattedOver != nil,
 	})
 }
 
