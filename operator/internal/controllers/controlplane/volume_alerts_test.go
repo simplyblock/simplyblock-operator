@@ -47,6 +47,15 @@ func TestAVolumeTheControlPlaneReportsOfflineIsAnAlert(t *testing.T) {
 			t.Errorf("the %s does not name the volume: %q", key, text)
 		}
 	}
+	// The event log only has the change to offline. What the storage node
+	// answered is in the volume monitor's log (review on #1294).
+	if d, _ := annotations["description"].(string); !strings.Contains(d, "lvol-monitor") ||
+		!strings.Contains(d, ComponentMonitoring) {
+		t.Errorf("the description does not say where the error is logged: %q", d)
+	}
+	if !slices.ContainsFunc(monitoringServices(), func(s service) bool { return s.name == "lvol-monitor" }) {
+		t.Error("the control plane runs no lvol-monitor container, which the alert sends the reader to")
+	}
 	// The claim is what the volume's owner knows it by.
 	if d, _ := annotations["description"].(string); !strings.Contains(d, "$labels.pvc_name") {
 		t.Errorf("the description does not name the claim: %q", d)

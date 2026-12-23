@@ -927,9 +927,12 @@ controlplane:
       # for alert rules created in Grafana that carry the label app=simplyblock.
       # The chart provisions no alert rules into Grafana: the install's alerts
       # are Prometheus rules, delivered by its Alertmanager, with receivers on
-      # the ControlPlane (spec.source.local.alerting). With none of the
-      # channels below enabled, no contact point and no notification policy
-      # are provisioned, and Grafana's own default policy stays in place.
+      # controlplane.alerting. So that an upgrade does not leave the install's
+      # alerts delivered to nobody, the chart refuses to render with a channel
+      # enabled here while controlplane.alerting has neither receivers nor a
+      # configSecret. With none of the channels below enabled, no contact
+      # point and no notification policy are provisioned, and Grafana's own
+      # default policy stays in place.
       #
       # The credentials below are rendered into the simplyblock-grafana-alerting
       # ConfigMap, so read access to the release namespace is read access to

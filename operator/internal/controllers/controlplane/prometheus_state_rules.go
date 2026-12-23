@@ -319,8 +319,8 @@ func volumeAlerts() []any {
 				"{{ $labels.pool_name }} of cluster {{ $labels.cluster_name }} offline for 5 minutes"+
 				"{{ if $labels.pvc_name }}; it belongs to the claim {{ $labels.pvc_name }}{{ end }}. "+
 				"It gave up on an operation on the volume, usually a delete the storage node refused, and the "+
-				"volume serves no I/O and keeps its space. The cluster's event log and the management API's "+
-				"volume record say what failed."),
+				"volume serves no I/O and keeps its space. The cluster's event log has the change to offline; "+
+				"the error itself is in the log of the lvol-monitor container of "+ComponentMonitoring+"."),
 	}
 }
 

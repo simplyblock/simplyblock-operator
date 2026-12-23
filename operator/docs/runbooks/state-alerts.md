@@ -108,9 +108,16 @@ repeated here.
 The control plane marks a volume offline when it gives up on an operation on
 it. Today that is a delete its storage node refuses: the volume is left behind
 with an I/O error flagged, serves no I/O and keeps its space. The alert names
-the volume, its pool and its claim (`pvc_name`). The cluster's event log says
-what failed. A node or a cluster that is down does not set its volumes offline;
-the alerts above cover those.
+the volume, its pool and its claim (`pvc_name`). The cluster's event log only
+records the change to offline. The error is in the log of the control plane's
+volume monitor, by the volume's id:
+
+```sh
+kubectl logs -n <namespace> deploy/simplyblock-monitoring -c lvol-monitor | grep <volume id>
+```
+
+A node or a cluster that is down does not set its volumes offline; the alerts
+above cover those.
 
 ### Control plane, CSI driver and object store
 
