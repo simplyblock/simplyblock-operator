@@ -113,12 +113,14 @@ func (ns *Server) NodeStageVolume(
 			// (EIO) mount that isStaged still reports as staged. Repair it in place
 			// instead of short-circuiting.
 			klog.Warning("volume already staged")
+			ns.rerecordStagedFilesystem(ctx, volumeID, stagingParentPath)
 			return &csi.NodeStageVolumeResponse{}, nil
 		} else {
 			klog.Warningf("volume %s already staged but its mount is dead; restaging", volumeID)
 			if err := ns.restageVolume(ctx, volumeID, stagingTargetPath, stagingParentPath, req.GetVolumeCapability()); err != nil { //nolint:lll // unwrappable string/log/signature
 				return nil, status.Errorf(codes.Internal, "restage volume %s: %v", volumeID, err)
 			}
+			ns.rerecordStagedFilesystem(ctx, volumeID, stagingParentPath)
 			return &csi.NodeStageVolumeResponse{}, nil
 		}
 	}

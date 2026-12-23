@@ -11,6 +11,7 @@ package node
 import (
 	"context"
 	"encoding/json"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -177,6 +178,8 @@ func TestRecordedFilesystem(t *testing.T) {
 		{name: "not a filesystem at all", annotation: "; rm -rf /", wantError: true},
 		{name: "a volume with no filesystem", annotation: "@" + pvcTestLvol, wantError: true},
 		{name: "an @ naming no volume", annotation: "xfs@", wantError: true},
+		{name: "a second @", annotation: "xfs@" + pvcTestLvol + "@x", wantError: true},
+		{name: "a volume that is not a UUID", annotation: "xfs@ " + pvcTestLvol, wantError: true},
 	}
 
 	for _, tc := range cases {
@@ -303,5 +306,59 @@ func TestRecordOnDiskFilesystem_NoClaim(t *testing.T) {
 
 	if got := patchedFilesystems(t, client); len(got) != 0 {
 		t.Fatalf("recordOnDiskFilesystem without a claim wrote %v, want no writes", got)
+	}
+}
+
+// A volume staged before records named their volume may never take a fresh
+// stage again, so the already-staged and restage paths upgrade its record from
+// the filesystem its stash names.
+func TestRerecordStagedFilesystem(t *testing.T) {
+	cases := []struct {
+		name       string
+		annotation string
+		stash      map[string]string
+		want       []string
+	}{
+		{name: "record naming no volume", annotation: "xfs",
+			stash: map[string]string{stagedFsTypeKey: "xfs"}, want: []string{"xfs@" + pvcTestLvol}},
+		{name: "record of this volume", annotation: "xfs@" + pvcTestLvol,
+			stash: map[string]string{stagedFsTypeKey: "xfs"}, want: nil},
+		{name: "stash names no filesystem", annotation: "xfs",
+			stash: map[string]string{}, want: nil},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			ns, client := newPVCTestNodeServer(t, annotatedPVC(tc.annotation))
+			parent := t.TempDir()
+			stash := map[string]string{
+				csicommon.CSIStorageNamespaceKey: pvcTestNamespace,
+				csicommon.CSIStorageNameKey:      pvcTestName,
+			}
+			for k, v := range tc.stash {
+				stash[k] = v
+			}
+			if err := stashVolumeContext(stash, parent); err != nil {
+				t.Fatalf("stash: %v", err)
+			}
+
+			ns.rerecordStagedFilesystem(context.Background(), pvcTestHandle, parent)
+
+			if got := patchedFilesystems(t, client); !slices.Equal(got, tc.want) {
+				t.Fatalf("rerecordStagedFilesystem wrote %v, want %v", got, tc.want)
+			}
+		})
+	}
+}
+
+// A staged volume whose stash cannot be read has nothing to record from, and
+// the call it runs under goes on.
+func TestRerecordStagedFilesystem_NoStash(t *testing.T) {
+	ns, client := newPVCTestNodeServer(t, annotatedPVC("xfs"))
+
+	ns.rerecordStagedFilesystem(context.Background(), pvcTestHandle, t.TempDir())
+
+	if got := patchedFilesystems(t, client); len(got) != 0 {
+		t.Fatalf("rerecordStagedFilesystem without a stash wrote %v, want no writes", got)
 	}
 }

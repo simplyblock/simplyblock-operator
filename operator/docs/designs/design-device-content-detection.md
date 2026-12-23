@@ -484,15 +484,20 @@ stages:
   so wider than any span worth reading. It is mounted as recorded, and the mount
   is what fails.
 - A record naming another volume was copied with its claim. One naming no volume
-  was written before records named theirs, by the driver or by the upgrade
-  backfill, and may be either. Both are checked by a second, wider read: a head
+  was written before records named theirs, by the driver or by hand, and may be
+  either. Both are checked by a second, wider read: a head
   that is zero through `layers.RecordedBlankSpan` (2 MiB) is formatted as the
   class asks, and anything non-zero in that span is refused. XFS and ext4 both
   write metadata past their first block within that span. The format is logged
   with the record it overruled.
 - Every successful stage rewrites a record that does not name this volume, so a
-  record naming none is upgraded on its volume's next stage, and a copied one
-  becomes the new volume's own.
+  copied one becomes the new volume's own. A record naming none is upgraded on
+  its volume's next `NodeStageVolume`, from the filesystem the staging stash
+  names when the volume is already staged: kubelet sends one whenever a pod
+  using the volume starts on the node, and on the restage of a dead mount. A
+  volume whose pods never restart keeps its unnamed record, and with it the
+  wider read, until one does.
+- A value whose `@` is not followed by a canonical lvol UUID is refused.
 
 An encrypted volume reads as noise whether it is new or not, so it stays on the
 record alone, whichever volume the record names: a copy shows the record is not

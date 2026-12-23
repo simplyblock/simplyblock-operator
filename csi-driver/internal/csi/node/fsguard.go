@@ -29,6 +29,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
 
+	"github.com/simplyblock/atlas/lvol"
 	"github.com/simplyblock/atlas/volstack/layers"
 
 	csicommon "github.com/simplyblock/csi-driver/internal/csi/common"
@@ -45,8 +46,9 @@ const (
 	// whose class names none.
 	//
 	// A value without the @ and the lvol was written before records named
-	// their volume, by this driver or by the upgrade backfill. It is read as a
-	// record of no named volume, and rewritten with the lvol on the next stage.
+	// their volume, by this driver or by hand. It is read as a record of no
+	// named volume, and rewritten with the lvol on the volume's next
+	// NodeStageVolume, including one that finds the volume already staged.
 	annotationOnDiskFilesystem = "storage.simplyblock.io/on-disk-filesystem"
 
 	// stagedFsTypeKey is the volume-context key under which the filesystem a
@@ -136,10 +138,10 @@ func (ns *Server) recordedFilesystem(
 	if !named {
 		return layers.PriorRecord{FsType: fsType, Owner: layers.RecordOwnerUnnamed}, nil
 	}
-	if lvolID == "" {
-		klog.Warningf("claim %s/%s records %q, whose @ names no volume; refusing to stage it",
+	if !lvol.IsCanonicalUUID(lvolID) {
+		klog.Warningf("claim %s/%s records %q, whose @ names no lvol UUID; refusing to stage it",
 			pvc.Namespace, pvc.Name, value)
-		return layers.PriorRecord{}, fmt.Errorf("the %s record %q names no volume", annotationOnDiskFilesystem, value)
+		return layers.PriorRecord{}, fmt.Errorf("the %s record %q names no lvol UUID", annotationOnDiskFilesystem, value)
 	}
 
 	this, err := recordVolumeID(volumeID)
@@ -225,4 +227,22 @@ func (ns *Server) recordOnDiskFilesystem(
 	}
 	klog.Infof("volume %s: recorded %s=%s on claim %s/%s",
 		volumeID, annotationOnDiskFilesystem, value, pvc.Namespace, pvc.Name)
+}
+
+// rerecordStagedFilesystem writes the record of a volume that is already staged,
+// from the filesystem its stash says it was staged with. It is how a record
+// written before records named their volume is upgraded on a volume that never
+// takes the fresh stage again: kubelet calls NodeStageVolume for a staged volume
+// whenever a pod using it starts on the node, and on the restage of a dead mount.
+// Like recordOnDiskFilesystem, it never fails the call it runs under.
+func (ns *Server) rerecordStagedFilesystem(ctx context.Context, volumeID, stagingParentPath string) {
+	if ns.kubeClient == nil {
+		return
+	}
+	stashed, err := lookupVolumeContext(stagingParentPath)
+	if err != nil {
+		klog.V(4).Infof("volume %s: no stash to record the on-disk filesystem from: %v", volumeID, err)
+		return
+	}
+	ns.recordOnDiskFilesystem(ctx, volumeID, stashed, strings.TrimSpace(stashed[stagedFsTypeKey]))
 }
