@@ -99,6 +99,19 @@ The `simplyblock-problems` rule already covers a cluster below a resource floor,
 over its capacity thresholds, or with degraded replication. Those alerts are not
 repeated here.
 
+### Volumes
+
+| Alert                      | Severity | Fires when                                     | For |
+|----------------------------|----------|------------------------------------------------|-----|
+| `SimplyblockVolumeOffline` | warning  | the control plane reports the volume `offline` | 5m  |
+
+The control plane marks a volume offline when it gives up on an operation on
+it. Today that is a delete its storage node refuses: the volume is left behind
+with an I/O error flagged, serves no I/O and keeps its space. The alert names
+the volume, its pool and its claim (`pvc_name`). The cluster's event log says
+what failed. A node or a cluster that is down does not set its volumes offline;
+the alerts above cover those.
+
 ### Control plane, CSI driver and object store
 
 | Alert                                      | Severity | Fires when                                                                                     | For |

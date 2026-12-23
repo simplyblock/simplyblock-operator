@@ -923,10 +923,13 @@ controlplane:
       pullPolicy: IfNotPresent
       # -- External Grafana endpoint reported to the control plane.
       endpoint: ""
-      # Receivers Grafana provisions into the "grafana-alerts" contact point.
-      # Every enabled channel is notified for every simplyblock alert. With none
-      # of them enabled, no contact point and no notification policy are
-      # provisioned, and Grafana's own default policy stays in place.
+      # Receivers Grafana provisions into the "grafana-alerts" contact point,
+      # for alert rules created in Grafana that carry the label app=simplyblock.
+      # The chart provisions no alert rules into Grafana: the install's alerts
+      # are Prometheus rules, delivered by its Alertmanager, with receivers on
+      # the ControlPlane (spec.source.local.alerting). With none of the
+      # channels below enabled, no contact point and no notification policy
+      # are provisioned, and Grafana's own default policy stays in place.
       #
       # The credentials below are rendered into the simplyblock-grafana-alerting
       # ConfigMap, so read access to the release namespace is read access to
