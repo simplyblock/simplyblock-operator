@@ -154,6 +154,26 @@ jobs:
         if: matrix.line != 'main'
         run: docker pull --platform linux/amd64 ${{ matrix.image }}:${{ steps.tags.outputs.release_tag }}
 
+      # The scan action exits the same way for a failed database download as for
+      # a finding. Downloading first makes a network error a workflow failure.
+      - name: Install Grype
+        id: grype
+        uses: anchore/scan-action/download-grype@1638637db639e0ade3258b51db49a9a137574c3e # v6
+
+      - name: Download Grype database
+        env:
+          GRYPE: ${{ steps.grype.outputs.cmd }}
+        run: |
+          for attempt in 1 2 3 4 5; do
+            if "$GRYPE" db update; then
+              exit 0
+            fi
+            echo "::warning::Grype database download failed (attempt ${attempt} of 5)."
+            sleep $((attempt * 10))
+          done
+          echo "::error::Could not download the Grype database."
+          exit 1
+
       # The gating scans continue on error so the released-image scans and the
       # diff still run. The "Fail job" step below turns their outcome into the
       # job result.
