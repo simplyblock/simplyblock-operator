@@ -70,10 +70,10 @@ func enteredAgo(
 	return ops
 }
 
-// aRestartAdding is a Restart adding the given devices, at the given step,
+// aRestartAdding is a Restart adding the given devices, waiting at Awaiting,
 // entered four minutes ago.
-func aRestartAdding(name string, at step, devices ...string) *simplyblockv1alpha2.StorageNodeOps {
-	ops := enteredAgo(name, simplyblockv1alpha2.StorageNodeOpsActionRestart, at, 4*time.Minute)
+func aRestartAdding(name string, devices ...string) *simplyblockv1alpha2.StorageNodeOps {
+	ops := enteredAgo(name, simplyblockv1alpha2.StorageNodeOpsActionRestart, stepAwaiting, 4*time.Minute)
 	ops.Spec.Restart = &simplyblockv1alpha2.NodeRestartSpec{NewSsdPcie: devices}
 	return ops
 }
@@ -173,7 +173,7 @@ func TestAnAbortAtAWaitingStepEndsTheOperation(t *testing.T) {
 // configure, with nothing pointing at why.
 func TestAnAbortedRestartNamesTheDevicesItLeavesUnlisted(t *testing.T) {
 	api := aControlPlane().reporting(nodeStatusOffline)
-	ops := aRestartAdding("add-devices", stepAwaiting, "0000:04:00.0")
+	ops := aRestartAdding("add-devices", "0000:04:00.0")
 	ops.Spec.Abort = true
 	r, apiClient := anOpsWorld(t, api, ops)
 	lockedBy(t, apiClient, "add-devices")
@@ -205,7 +205,7 @@ func TestAnAbortedRestartNamesTheDevicesItLeavesUnlisted(t *testing.T) {
 // finishes the operation, devices listed.
 func TestAnAbortAfterTheRestartLandedFinishesIt(t *testing.T) {
 	api := aControlPlane().reporting(nodeStatusOnline)
-	ops := aRestartAdding("add-devices", stepAwaiting, "0000:04:00.0")
+	ops := aRestartAdding("add-devices", "0000:04:00.0")
 	ops.Spec.Abort = true
 	r, apiClient := anOpsWorld(t, api, ops)
 	lockedBy(t, apiClient, "add-devices")
@@ -243,7 +243,7 @@ func TestADeletedRestartSettlesItsDevices(t *testing.T) {
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			api := aControlPlane().reporting(c.reported)
-			ops := aRestartAdding("add-devices", stepAwaiting, "0000:04:00.0")
+			ops := aRestartAdding("add-devices", "0000:04:00.0")
 			r, apiClient := anOpsWorld(t, api, ops)
 			lockedBy(t, apiClient, "add-devices")
 			listingDevices(t, apiClient, "0000:02:00.0")

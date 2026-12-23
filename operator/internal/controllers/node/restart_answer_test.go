@@ -563,7 +563,7 @@ func TestARestartBackOnOtherImagesListsNoDevices(t *testing.T) {
 	reading := api.nodes[opsNodeID]
 	reading.SpdkImage = "simplyblock/spdk:26.3.0"
 	api.nodes[opsNodeID] = reading
-	ops := calledAgo(aRestartAdding("a-restart", stepAwaiting, "0000:04:00.0"),
+	ops := calledAgo(aRestartAdding("a-restart", "0000:04:00.0"),
 		5*time.Minute, time.Now().Add(-time.Hour), 0)
 	ops.Status.RestartCall.SpdkImage = "simplyblock/spdk:26.4.0"
 	r, apiClient := anOpsWorld(t, api, ops)
