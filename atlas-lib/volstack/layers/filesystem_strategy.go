@@ -16,6 +16,8 @@ package layers
 
 import (
 	"fmt"
+	"slices"
+	"strings"
 
 	"github.com/simplyblock/atlas/volstack"
 )
@@ -36,6 +38,11 @@ type FormatParameters struct {
 	// privileged processes, as the volume asked for it. Empty leaves the
 	// filesystem at its own default, which is not what asking for zero means.
 	ReservedBlocksPercent string
+
+	// KeepDeviceContents skips mkfs's discard of the whole device, so a format
+	// overwrites only the filesystem's own metadata and leaves every other block
+	// as it was.
+	KeepDeviceContents bool
 }
 
 // FilesystemLayerStrategy is the per-filesystem half of the filesystem layer.
@@ -108,14 +115,35 @@ const extBlockBytes = 4096
 // than describing none.
 func (e extStrategy) FormatOptions(options []string, params FormatParameters) []string {
 	options = reserveBlocks(options, params.ReservedBlocksPercent)
+	if params.KeepDeviceContents {
+		options = withExtendedOption(options, "nodiscard")
+	}
 
 	geometry := params.Geometry
 	if !geometry.Known() || geometry.ChunkBytes%extBlockBytes != 0 {
 		return options
 	}
 	stride := geometry.ChunkBytes / extBlockBytes
-	return append(options, "-E", fmt.Sprintf("stride=%d,stripe_width=%d",
+	return withExtendedOption(options, fmt.Sprintf("stride=%d,stripe_width=%d",
 		stride, stride*int64(geometry.Stripes)))
+}
+
+// withExtendedOption adds opt to mke2fs's extended options. mke2fs keeps only
+// the last -E it is given, so when options already carry one, opt joins its
+// value instead of arriving as a second -E that would replace it.
+func withExtendedOption(options []string, opt string) []string {
+	for i := 0; i+1 < len(options); i++ {
+		if options[i] != "-E" {
+			continue
+		}
+		if slices.Contains(strings.Split(options[i+1], ","), opt) {
+			return options
+		}
+		out := slices.Clone(options)
+		out[i+1] += "," + opt
+		return out
+	}
+	return append(options, "-E", opt)
 }
 
 // reserveBlocks holds part of the filesystem back for privileged processes,
@@ -157,6 +185,10 @@ func (xfsStrategy) Name() string { return "xfs" }
 // blocks are relocated, so passing them there would be misleading rather than
 // merely useless.
 func (xfsStrategy) FormatOptions(options []string, params FormatParameters) []string {
+	if params.KeepDeviceContents && !slices.Contains(options, "-K") {
+		options = append(options, "-K")
+	}
+
 	geometry := params.Geometry
 	if !geometry.Known() {
 		return options

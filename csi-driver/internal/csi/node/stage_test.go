@@ -17,6 +17,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -396,6 +397,14 @@ func TestStageFormatsANewVolumeUnderACopiedRecord(t *testing.T) {
 	}
 	if call[0] != mkfsExt4 || call[len(call)-1] != fakeDevice {
 		t.Errorf("the format ran as %v, want mkfs.ext4 against %s", call, fakeDevice)
+	}
+	// A record naming no volume may be the volume's own, and a zero head is
+	// also what a volume that lost its first lvol cluster shows, so mkfs must
+	// not discard the rest of it.
+	// Regression: SFAM-2887 follow-up.
+	if i := slices.Index(call, "-E"); i < 0 || i+1 >= len(call) ||
+		!slices.Contains(strings.Split(call[i+1], ","), "nodiscard") {
+		t.Errorf("the format over a record ran as %v, which discards the whole device", call)
 	}
 	if len(fm.MountPoints) != 1 {
 		t.Errorf("the formatted device was not mounted: %v", fm.MountPoints)

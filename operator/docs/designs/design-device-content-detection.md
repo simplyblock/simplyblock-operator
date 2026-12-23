@@ -489,7 +489,13 @@ stages:
   that is zero through `layers.RecordedBlankSpan` (2 MiB) is formatted as the
   class asks, and anything non-zero in that span is refused. XFS and ext4 both
   write metadata past their first block within that span. The format is logged
-  with the record it overruled.
+  with the record it overruled. A record naming no volume may still be the
+  volume's own, on a volume that lost its whole first lvol cluster, so the format
+  skips mkfs's discard (`-K`, `-E nodiscard`). mkfs still writes its metadata
+  across the device (allocation group headers and the XFS log, ext4 inode
+  tables and journal), and ext4 zeroes its inode tables in the background after
+  mount, but the blocks in between are not released. That is a better starting
+  point for recovery, not a guarantee of one.
 - Every successful stage rewrites a record that does not name this volume, so a
   copied one becomes the new volume's own. A record naming none is upgraded on
   its volume's next `NodeStageVolume`, from the filesystem the staging stash
