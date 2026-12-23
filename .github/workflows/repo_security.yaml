@@ -43,6 +43,20 @@ jobs:
           - operator
           - rebalancer
           - csi
+          - fleet
+          - control-center
+          - control-center-mock
+          - gateway
+        # These four components do not exist on the 26.3 line.
+        exclude:
+          - line: "26.3"
+            component: fleet
+          - line: "26.3"
+            component: control-center
+          - line: "26.3"
+            component: control-center-mock
+          - line: "26.3"
+            component: gateway
         include:
           - component: operator
             image: docker.io/simplyblock/simplyblock-operator
@@ -53,6 +67,22 @@ jobs:
           - component: csi
             image: docker.io/simplyblock/spdkcsi
             internal_image: registry.simplyblock.ai/simplyblock/spdkcsi
+          - component: fleet
+            image: docker.io/simplyblock/simplyblock-fleet
+            internal_image: registry.simplyblock.ai/simplyblock/simplyblock-fleet
+          # Released to Quay only.
+          - component: control-center
+            image: quay.io/simplyblock-io/control-center
+            internal_image: registry.simplyblock.ai/simplyblock/control-center
+          - component: control-center-mock
+            image: quay.io/simplyblock-io/control-center-mock
+            internal_image: registry.simplyblock.ai/simplyblock/control-center-mock
+          # No release publishes the gateway yet, so there is no released image
+          # to compare with. Drop `released` once repo_release.yaml builds it.
+          - component: gateway
+            image: docker.io/simplyblock/gateway
+            internal_image: registry.simplyblock.ai/simplyblock/gateway
+            released: "false"
 
     steps:
       # The first checkout only supplies git remote access for the tag lookup.
@@ -68,6 +98,7 @@ jobs:
         id: tags
         env:
           LINE: ${{ matrix.line }}
+          RELEASED: ${{ matrix.released }}
         run: |
           latest() {
             while IFS= read -r name; do
@@ -106,6 +137,9 @@ jobs:
             echo "::error::Resolved tag '${tag}' for line ${LINE} does not match the release-tag shape."
             exit 1
           fi
+          if [[ "$RELEASED" == false ]]; then
+            tag=""
+          fi
           {
             echo "branch=${branch}"
             echo "branch_tag=$(sanitize "$branch")"
@@ -135,23 +169,35 @@ jobs:
       # Branch builds push only to the internal registry; their Docker Hub tag
       # is frozen at the last build before that change. Release branches cut
       # before it never pushed internally, so they fall back to Docker Hub.
+      # The Control Center builds run only when its sources change, so a release
+      # branch may have no image of its own; its release image is then the one
+      # built from the same sources.
       - name: Pull branch image
         id: branch-image
         env:
+          COMPONENT: ${{ matrix.component }}
           INTERNAL_REF: ${{ matrix.internal_image }}:${{ steps.tags.outputs.branch_tag }}
           PUBLIC_REF: ${{ matrix.image }}:${{ steps.tags.outputs.branch_tag }}
+          RELEASE_TAG: ${{ steps.tags.outputs.release_tag }}
+          RELEASE_REF: ${{ matrix.image }}:${{ steps.tags.outputs.release_tag }}
         run: |
           if docker pull --platform linux/amd64 "$INTERNAL_REF"; then
             ref="$INTERNAL_REF"
-          else
+          elif docker pull --platform linux/amd64 "$PUBLIC_REF"; then
             echo "::notice::${INTERNAL_REF} is not available; scanning ${PUBLIC_REF} instead."
-            docker pull --platform linux/amd64 "$PUBLIC_REF"
             ref="$PUBLIC_REF"
+          elif [[ "$COMPONENT" == control-center* && -n "$RELEASE_TAG" ]]; then
+            echo "::notice::No branch image is available; scanning ${RELEASE_REF} instead."
+            docker pull --platform linux/amd64 "$RELEASE_REF"
+            ref="$RELEASE_REF"
+          else
+            echo "::error::Neither ${INTERNAL_REF} nor ${PUBLIC_REF} is available."
+            exit 1
           fi
           echo "ref=${ref}" >> "$GITHUB_OUTPUT"
 
       - name: Pull released image
-        if: matrix.line != 'main'
+        if: steps.tags.outputs.release_tag != ''
         run: docker pull --platform linux/amd64 ${{ matrix.image }}:${{ steps.tags.outputs.release_tag }}
 
       # The gating scans continue on error so the released-image scans and the
@@ -172,7 +218,7 @@ jobs:
           output-file: grype-branch.json
 
       - name: Run Grype on released image (informational)
-        if: matrix.line != 'main'
+        if: steps.tags.outputs.release_tag != ''
         uses: anchore/scan-action@1638637db639e0ade3258b51db49a9a137574c3e # v6
         with:
           image: ${{ matrix.image }}:${{ steps.tags.outputs.release_tag }}
@@ -213,7 +259,7 @@ jobs:
           scanners: vuln,secret
 
       - name: Run Trivy on released image (informational)
-        if: matrix.line != 'main'
+        if: steps.tags.outputs.release_tag != ''
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
           image-ref: ${{ matrix.image }}:${{ steps.tags.outputs.release_tag }}
@@ -231,7 +277,7 @@ jobs:
       # as pending.
       - name: Compute pending-release CVEs
         id: diff
-        if: matrix.line != 'main'
+        if: steps.tags.outputs.release_tag != ''
         env:
           BRANCH: ${{ steps.tags.outputs.branch }}
         run: |
