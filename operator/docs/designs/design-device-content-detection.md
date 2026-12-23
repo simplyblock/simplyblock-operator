@@ -469,7 +469,41 @@ staged with, and
 to settle a blank probe. It covers a device that reads blank when the volume is
 known to have been formatted, and it is read from the Kubernetes API.
 
-Its limitation is that availability: the API server is unreachable in exactly the
+The annotation does not travel with the volume. A claim recreated from a backup
+or a manifest (a Velero file-system restore, a GitOps re-apply into a new
+namespace) carries the record of the volume it was copied from over a newly
+provisioned one, which reads blank. Taking the record's word mounts that blank
+device forever and never formats it (SFAM-2887).
+
+So the record names the volume it was written for, as
+`<filesystem>@<lvol UUID>`, and the node plugin compares that with the volume it
+stages:
+
+- A record naming this volume is never overruled. A blank head on it is a volume
+  that lost its first lvol cluster, which is 2 MiB times the data chunk count and
+  so wider than any span worth reading. It is mounted as recorded, and the mount
+  is what fails.
+- A record naming another volume was copied with its claim. One naming no volume
+  was written before records named theirs, by the driver or by hand, and may be
+  either. Both are checked by a second, wider read: a head
+  that is zero through `layers.RecordedBlankSpan` (2 MiB) is formatted as the
+  class asks, and anything non-zero in that span is refused. XFS and ext4 both
+  write metadata past their first block within that span. The format is logged
+  with the record it overruled.
+- Every successful stage rewrites a record that does not name this volume, so a
+  copied one becomes the new volume's own. A record naming none is upgraded on
+  its volume's next `NodeStageVolume`, from the filesystem the staging stash
+  names when the volume is already staged: kubelet sends one whenever a pod
+  using the volume starts on the node, and on the restage of a dead mount. A
+  volume whose pods never restart keeps its unnamed record, and with it the
+  wider read, until one does.
+- A value whose `@` is not followed by a canonical lvol UUID is refused.
+
+An encrypted volume reads as noise whether it is new or not, so it stays on the
+record alone, whichever volume the record names: a copy shows the record is not
+this volume's, not that this volume is empty.
+
+Its other limitation is availability: the API server is unreachable in exactly the
 cluster-wide incidents that also break a data path, and a node plugin restarted
 during such an incident has no informer cache to fall back on. The shipped
 behavior on an unreadable claim is to refuse staging, which is the right direction

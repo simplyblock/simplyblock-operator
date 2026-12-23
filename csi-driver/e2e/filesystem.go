@@ -144,10 +144,12 @@ var _ = ginkgo.Describe("SPDKCSI-FILESYSTEM", func() {
 		mounted = strings.TrimSpace(mounted)
 		gomega.Expect(mounted).NotTo(gomega.BeEmpty(), "read the filesystem mounted at /spdkvol")
 
+		// The record names the lvol it was written for after an @, which is what
+		// keeps a copy of the claim from vouching for a different volume.
 		gomega.Eventually(func() (string, error) {
 			return pvcAnnotation(f, ns, defaultPVCName, annotationOnDiskFilesystem)
-		}, 2*time.Minute, 5*time.Second).Should(gomega.Equal(mounted),
-			"the node plugin never recorded %s, the filesystem mounted at /spdkvol, on claim %s",
+		}, 2*time.Minute, 5*time.Second).Should(gomega.MatchRegexp(`^%s@[0-9a-f-]{36}$`, mounted),
+			"the node plugin never recorded %s, the filesystem mounted at /spdkvol, with its lvol on claim %s",
 			mounted, defaultPVCName)
 
 		ginkgo.By("create a subdirectory and write data")
