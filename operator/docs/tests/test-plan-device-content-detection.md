@@ -137,20 +137,24 @@ layer tests under `atlas-lib/volstack/layers/`.
 
 ### `filesystem` Dispatch (design §6)
 
-| #    | Scenario                                                                                       | Type       | Test                                                  |
-|------|------------------------------------------------------------------------------------------------|------------|-------------------------------------------------------|
-| U-33 | `ContentBlank` permits a format                                                                | Positive   | —                                                     |
-| U-34 | `ContentFilesystem` mounts the filesystem found and never formats                              | Regression | `TestStageNeverFormatsWhenPreflightFoundFilesystem`   |
-| U-35 | `ContentFilesystem` disagreeing with the requested type mounts what is on disk                 | Positive   | `TestStageMountsTheFoundFilesystemNotTheRequestedOne` |
-| U-36 | `ContentFilesystem` never reaches `SafeFormatAndMount`, so its internal probe cannot re-decide | Regression | `TestStageNeverFormatsWhenPreflightFoundFilesystem`   |
-| U-37 | `ContentFilesystem` never reaches `fsck -a`                                                    | Regression | `TestStageMountsTheFoundFilesystemNotTheRequestedOne` |
-| U-38 | `ContentStackLayer` refuses staging                                                            | Negative   | —                                                     |
-| U-39 | `ContentForeign` refuses staging                                                               | Negative   | `TestProbeDiskFormat`                                 |
-| U-40 | A read failure refuses staging                                                                 | Negative   | `TestProbeDiskFormat`                                 |
-| U-41 | A blank device with a claim annotation mounts the recorded filesystem                          | Regression | `TestAnnotatedFilesystem`                             |
-| U-42 | A blank device whose claim cannot be read refuses staging                                      | Negative   | `TestAnnotatedFilesystem_NoClaim`                     |
-| U-43 | A blank device with no annotation and a readable claim formats                                 | Positive   | —                                                     |
-| U-44 | The filesystem actually staged is recorded on the claim                                        | Positive   | `TestRecordOnDiskFilesystem`                          |
+| #    | Scenario                                                                                                                            | Type       | Test                                                                                                                  |
+|------|-------------------------------------------------------------------------------------------------------------------------------------|------------|-----------------------------------------------------------------------------------------------------------------------|
+| U-33 | `ContentBlank` permits a format                                                                                                     | Positive   | —                                                                                                                     |
+| U-34 | `ContentFilesystem` mounts the filesystem found and never formats                                                                   | Regression | `TestStageNeverFormatsWhenPreflightFoundFilesystem`                                                                   |
+| U-35 | `ContentFilesystem` disagreeing with the requested type mounts what is on disk                                                      | Positive   | `TestStageMountsTheFoundFilesystemNotTheRequestedOne`                                                                 |
+| U-36 | `ContentFilesystem` never reaches `SafeFormatAndMount`, so its internal probe cannot re-decide                                      | Regression | `TestStageNeverFormatsWhenPreflightFoundFilesystem`                                                                   |
+| U-37 | `ContentFilesystem` never reaches `fsck -a`                                                                                         | Regression | `TestStageMountsTheFoundFilesystemNotTheRequestedOne`                                                                 |
+| U-38 | `ContentStackLayer` refuses staging                                                                                                 | Negative   | —                                                                                                                     |
+| U-39 | `ContentForeign` refuses staging                                                                                                    | Negative   | `TestProbeDiskFormat`                                                                                                 |
+| U-40 | A read failure refuses staging                                                                                                      | Negative   | `TestProbeDiskFormat`                                                                                                 |
+| U-41 | A blank device with a claim annotation and data within its first 2 MiB is refused, neither formatted nor mounted                    | Regression | `TestFilesystemRefusesARecordedVolumeWithDataPastItsHead`                                                             |
+| U-69 | SFAM-2887: a blank device with a claim annotation and a head zero through 2 MiB is formatted (a copied claim over a new volume)     | Regression | `TestFilesystemFormatsAVolumeItsCopiedRecordDoesNotDescribe`, `TestStageFormatsANewVolumeUnderACopiedRecord`          |
+| U-70 | SFAM-2887: a copied annotation naming another filesystem formats as the class asks, or as the annotation where the class names none | Regression | `TestFilesystemFormatsAsThePlanWhenACopiedRecordNamesAnother`, `TestFilesystemFormatsAsTheRecordWhenThePlanNamesNone` |
+| U-71 | The 2 MiB read runs only when an annotation meets a blank reading, and a failure of it refuses staging                              | Negative   | `TestFilesystemReadsWideOnlyWhenARecordMeetsABlankDevice`, `TestFilesystemRefusesARecordedVolumeItCannotReadFurther`  |
+| U-72 | An encrypted volume with a claim annotation is mounted on the annotation and never read wider, since its bytes are noise when new   | Positive   | `TestFilesystemLeavesAnEncryptedRecordedVolumeToTheRecord`                                                            |
+| U-42 | A blank device whose claim cannot be read refuses staging                                                                           | Negative   | `TestAnnotatedFilesystem_NoClaim`                                                                                     |
+| U-43 | A blank device with no annotation and a readable claim formats                                                                      | Positive   | —                                                                                                                     |
+| U-44 | The filesystem actually staged is recorded on the claim                                                                             | Positive   | `TestRecordOnDiskFilesystem`                                                                                          |
 
 ### `lvmPV` Dispatch (design §6)
 

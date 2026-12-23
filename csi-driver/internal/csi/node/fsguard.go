@@ -4,11 +4,14 @@
 // The filesystem a volume is recorded as carrying, kept on its
 // PersistentVolumeClaim.
 //
-// blkid reporting nothing means either that the device is blank or that it
-// could not be read, and the two are indistinguishable from its exit code. The
-// record settles it: a volume formatted once has an annotation, so a blank
-// reading on it is a failed probe rather than an empty device, and staging
-// mounts what the claim says instead of formatting over data.
+// The content reading refuses a device it cannot read, so a blank reading is a
+// device whose first block is zero. The record is the second statement, kept
+// away from the device: a volume formatted once has the annotation, and the
+// filesystem layer does not format it on a blank first block alone. Because a
+// claim can be recreated with its annotations over a new volume (a Velero
+// file-system restore, a re-applied manifest), the layer then reads wider, and
+// formats a recorded volume only when its head is zero throughout
+// (layers.RecordedBlankSpan).
 package node
 
 import (
@@ -30,10 +33,11 @@ import (
 )
 
 const (
-	// annotationOnDiskFilesystem, set on a PersistentVolumeClaim, names the
-	// filesystem to put on that claim's volume. It overrides the filesystem the
-	// StorageClass asks for, which is what makes a single class usable by
-	// workloads that disagree about the filesystem they want.
+	// annotationOnDiskFilesystem, set on a PersistentVolumeClaim, records the
+	// filesystem that claim's volume was staged with. The node plugin writes it
+	// after the first successful stage and reads it when a device reads blank.
+	// It does not choose the filesystem of a new volume: the StorageClass does,
+	// and the record names it only for a volume whose class names none.
 	annotationOnDiskFilesystem = "storage.simplyblock.io/on-disk-filesystem"
 
 	// stagedFsTypeKey is the volume-context key under which the filesystem a

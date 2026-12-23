@@ -1,0 +1,216 @@
+// SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+// SPDX-License-Identifier: Apache-2.0
+
+// What the layer does when a prior-format record sits on a volume it does not
+// describe.
+//
+// The CSI driver keeps the record on the volume's claim, and a claim is a
+// portable object: a Velero file-system restore, a GitOps re-apply, or a
+// manifest copied to another namespace recreates it, annotation and all, over a
+// newly provisioned, never-written volume. Before the wider zero read below,
+// such a volume was mounted on the record's word, the mount failed on the blank
+// device, and nothing ever formatted it. The tests here pin the way out: a
+// recorded volume that reads blank is read again, further, and formatted only
+// when that read finds nothing but zeros.
+
+package layers
+
+import (
+	"context"
+	"errors"
+	"strconv"
+	"strings"
+	"testing"
+
+	"github.com/simplyblock/atlas/blockdev"
+)
+
+// headReader is a device whose content reading is fixed and whose head reads as
+// zeros up to nonZeroAt, or throughout when nonZeroAt is negative. It records
+// every wide read it was asked for.
+type headReader struct {
+	reading   blockdev.Reading
+	nonZeroAt int64
+	err       error
+	spans     []int64
+}
+
+func (r *headReader) Read(context.Context, blockdev.Device) (blockdev.Reading, error) {
+	return r.reading, nil
+}
+
+func (r *headReader) FirstNonZero(_ context.Context, _ blockdev.Device, n int64) (int64, bool, error) {
+	r.spans = append(r.spans, n)
+	if r.err != nil {
+		return 0, false, r.err
+	}
+	if r.nonZeroAt >= 0 && r.nonZeroAt < n {
+		return r.nonZeroAt, true, nil
+	}
+	return 0, false, nil
+}
+
+// newRecordedFS is the layer over a device read by content, with a record that
+// names recorded.
+func newRecordedFS(fsType, recorded string, content *headReader) (*Filesystem, *fakeFS) {
+	ops := newFakeFS()
+	return NewFilesystem(FilesystemConfig{
+		FsType:      fsType,
+		StagingPath: stagingPath,
+		Ops:         ops,
+		Content:     content,
+		PriorFormat: func(context.Context) (string, error) { return recorded, nil },
+	}), ops
+}
+
+// zeroDevice is a blank reading over a head that is zero as far as any read goes.
+func zeroDevice() *headReader {
+	return &headReader{reading: blockdev.Reading{Content: blockdev.ContentBlank}, nonZeroAt: -1}
+}
+
+// Regression: SFAM-2887. A Velero file-system restore recreated a claim whose
+// storage.simplyblock.io/on-disk-filesystem annotation recorded XFS, copied from
+// the claim it was backed up from, over a newly provisioned lvol. The device
+// read blank, the layer took the record's word that the volume was formatted,
+// and mounted it. The mount failed with "bad superblock" on every retry for an
+// hour, no mkfs was ever attempted, and the restore never started. The same
+// happened to any new claim created with the annotation already set.
+func TestFilesystemFormatsAVolumeItsCopiedRecordDoesNotDescribe(t *testing.T) {
+	content := zeroDevice()
+	l, ops := newRecordedFS("xfs", "xfs", content)
+
+	if _, err := l.Ensure(context.Background(), belowArtifact()); err != nil {
+		t.Fatalf("ensure: %v", err)
+	}
+	if len(ops.formatted) != 1 || ops.formatted[0].fsType != "xfs" {
+		t.Fatalf("a recorded volume that is zero through its head was formatted %+v, want once as xfs",
+			ops.formatted)
+	}
+	if len(ops.mounted) != 1 {
+		t.Errorf("mounted %d times after the format, want once", len(ops.mounted))
+	}
+	if len(content.spans) != 1 || content.spans[0] < RecordedBlankSpan {
+		t.Errorf("the format rested on wide reads of %v bytes, want one of at least %d",
+			content.spans, RecordedBlankSpan)
+	}
+}
+
+// A copied record names the filesystem of the volume it was copied from, which
+// says nothing about a volume that was never written. The plan decides what
+// that volume is formatted as, exactly as it does for a claim with no record.
+//
+// Regression: SFAM-2887.
+func TestFilesystemFormatsAsThePlanWhenACopiedRecordNamesAnother(t *testing.T) {
+	l, ops := newRecordedFS("xfs", "ext4", zeroDevice())
+
+	if _, err := l.Ensure(context.Background(), belowArtifact()); err != nil {
+		t.Fatalf("ensure: %v", err)
+	}
+	if len(ops.formatted) != 1 || ops.formatted[0].fsType != "xfs" {
+		t.Fatalf("formatted %+v, want once as the plan's xfs", ops.formatted)
+	}
+}
+
+// A plan that names no filesystem formats as the record names, so a restored
+// claim gets the filesystem its source volume had rather than the default.
+//
+// Regression: SFAM-2887.
+func TestFilesystemFormatsAsTheRecordWhenThePlanNamesNone(t *testing.T) {
+	l, ops := newRecordedFS("", "xfs", zeroDevice())
+
+	if _, err := l.Ensure(context.Background(), belowArtifact()); err != nil {
+		t.Fatalf("ensure: %v", err)
+	}
+	if len(ops.formatted) != 1 || ops.formatted[0].fsType != "xfs" {
+		t.Fatalf("formatted %+v, want once as the recorded xfs", ops.formatted)
+	}
+}
+
+// The other half of the guard. A recorded volume whose first block is zero but
+// which carries data further in is a volume that lost its head, not a new one,
+// and formatting it destroys whatever is left. It is refused, and neither
+// formatted nor mounted.
+func TestFilesystemRefusesARecordedVolumeWithDataPastItsHead(t *testing.T) {
+	const at = 3 << 19 // 1.5 MiB
+	content := zeroDevice()
+	content.nonZeroAt = at
+	l, ops := newRecordedFS("xfs", "xfs", content)
+
+	_, err := l.Ensure(context.Background(), belowArtifact())
+	if err == nil {
+		t.Fatal("staged a recorded volume carrying data at 1.5 MiB")
+	}
+	if !strings.Contains(err.Error(), strconv.Itoa(at)) {
+		t.Errorf("the refusal does not say where the data is: %v", err)
+	}
+	if len(ops.formatted) != 0 || len(ops.mounted) != 0 {
+		t.Errorf("acted on the device anyway: formatted %+v, mounted %+v", ops.formatted, ops.mounted)
+	}
+}
+
+// A wide read that fails is not evidence of zeros, so it is refused like every
+// other read that could not be made.
+func TestFilesystemRefusesARecordedVolumeItCannotReadFurther(t *testing.T) {
+	content := zeroDevice()
+	content.err = errors.New("short read at 1048576")
+	l, ops := newRecordedFS("xfs", "xfs", content)
+
+	if _, err := l.Ensure(context.Background(), belowArtifact()); err == nil {
+		t.Fatal("staged a recorded volume whose wide read failed")
+	}
+	if len(ops.formatted) != 0 || len(ops.mounted) != 0 {
+		t.Errorf("acted on the device anyway: formatted %+v, mounted %+v", ops.formatted, ops.mounted)
+	}
+}
+
+// The wide read is the price of a record that contradicts the device, and only
+// that case pays it: a blank volume with no record formats on the ordinary
+// reading, and a volume carrying a filesystem never gets here.
+func TestFilesystemReadsWideOnlyWhenARecordMeetsABlankDevice(t *testing.T) {
+	content := zeroDevice()
+	l, ops := newRecordedFS("xfs", "", content)
+	if _, err := l.Ensure(context.Background(), belowArtifact()); err != nil {
+		t.Fatalf("ensure: %v", err)
+	}
+	if len(ops.formatted) != 1 {
+		t.Fatalf("a blank volume with no record was formatted %d times, want once", len(ops.formatted))
+	}
+	if len(content.spans) != 0 {
+		t.Errorf("read %v bytes wide for a volume with no record", content.spans)
+	}
+
+	content = &headReader{reading: blockdev.Reading{Content: blockdev.ContentFilesystem, Type: "xfs"}, nonZeroAt: -1}
+	l, _ = newRecordedFS("xfs", "xfs", content)
+	if _, err := l.Ensure(context.Background(), belowArtifact()); err != nil {
+		t.Fatalf("ensure: %v", err)
+	}
+	if len(content.spans) != 0 {
+		t.Errorf("read %v bytes wide for a device that carries its filesystem", content.spans)
+	}
+}
+
+// An encrypted volume reads as noise whether it is new or not, so zeros say
+// nothing about it. A record there still means mount, never format, and no wide
+// read is made.
+func TestFilesystemLeavesAnEncryptedRecordedVolumeToTheRecord(t *testing.T) {
+	content := &headReader{reading: blockdev.Reading{Content: blockdev.ContentForeign}, nonZeroAt: -1}
+	ops := newFakeFS()
+	l := NewFilesystem(FilesystemConfig{
+		FsType:      "xfs",
+		StagingPath: stagingPath,
+		Ops:         ops,
+		Content:     content,
+		PriorFormat: func(context.Context) (string, error) { return "xfs", nil },
+		Encrypted:   true,
+	})
+
+	if _, err := l.Ensure(context.Background(), belowArtifact()); err != nil {
+		t.Fatalf("ensure: %v", err)
+	}
+	if len(ops.formatted) != 0 {
+		t.Fatalf("formatted an encrypted volume recorded as xfs: %+v", ops.formatted)
+	}
+	if len(content.spans) != 0 {
+		t.Errorf("read %v bytes wide on an encrypted volume", content.spans)
+	}
+}

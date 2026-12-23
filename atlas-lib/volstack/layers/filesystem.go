@@ -67,6 +67,26 @@ type ContentReader interface {
 	Read(ctx context.Context, dev blockdev.Device) (blockdev.Reading, error)
 }
 
+// ZeroReader is the wider read a recorded volume that reads blank is checked
+// with, which blockdev.Prober implements. A ContentReader without it leaves such
+// a volume to its record: mounted, never formatted.
+type ZeroReader interface {
+	FirstNonZero(ctx context.Context, dev blockdev.Device, n int64) (int64, bool, error)
+}
+
+var _ ZeroReader = (*blockdev.Prober)(nil)
+
+// RecordedBlankSpan is how much of a recorded volume's head has to read as
+// zeros before the layer formats it over the record.
+//
+// A content reading calls a device blank on its first block, which every
+// filesystem this layer creates writes to: XFS at offset 0, ext4 at 1024. Both
+// also write metadata beyond the first block within this span (the XFS
+// allocation btree roots, the ext4 group descriptor table at 4096), so two
+// megabytes of zeros on a recorded volume means it was never written and its
+// record was copied from another volume's claim.
+const RecordedBlankSpan = 2 << 20
+
 // FilesystemConfig is what a filesystem layer is built with.
 type FilesystemConfig struct {
 	// FsType is the filesystem this volume is. It decides what a blank device is
@@ -540,14 +560,16 @@ func (f *Filesystem) agrees(reading blockdev.Reading) error {
 		reading.Type, f.cfg.FsType, reading.Type)
 }
 
-// read takes the content reading of the device below.
 // blank decides what a device carrying no signature means, which is not always
 // that it is empty.
 //
 // The reading is a positive one, so a device that could not be read never
 // arrives here. The record is the second statement, kept away from the device so
-// that losing the device does not lose it: a volume it says was formatted is one
-// this layer may not format, whatever the device appears to say.
+// that losing the device does not lose it. It does not travel with the device
+// either: the CSI driver keeps it on the volume's claim, and a claim recreated
+// from a backup or a manifest carries the record of a volume it no longer has.
+// So a record that meets a blank reading is checked against the device by a
+// wider read (headIsZero), and only a head that is zero throughout overrules it.
 func (f *Filesystem) blank(
 	ctx context.Context, reading blockdev.Reading, below volstack.Artifact,
 ) (volstack.State, blockdev.Reading, volstack.Artifact, error) {
@@ -565,9 +587,30 @@ func (f *Filesystem) blank(
 				"so it is not a device this may format: %w", deviceOf(below), err)
 	}
 
-	switch {
-	case prior == "":
+	if prior == "" {
 		return volstack.StateAbsent, reading, volstack.Artifact{}, nil
+	}
+
+	if reading.Content == blockdev.ContentBlank {
+		zero, err := f.headIsZero(ctx, below)
+		if err != nil {
+			return volstack.StateAbsent, reading, volstack.Artifact{}, fmt.Errorf(
+				"filesystem: refusing to stage %s, which is recorded as carrying %s and reads blank: %w",
+				deviceOf(below), prior, err)
+		}
+		if zero {
+			// Nothing was ever written here, so the record describes some other
+			// volume, the one its claim was copied from. The plan decides what
+			// this one is formatted as, and the record only where the plan
+			// names nothing, as the filesystem the volume was meant to have.
+			if f.cfg.FsType == "" {
+				f.detected = prior
+			}
+			return volstack.StateAbsent, reading, volstack.Artifact{}, nil
+		}
+	}
+
+	switch {
 	case f.cfg.FsType != "" && prior != f.cfg.FsType:
 		return volstack.StateAbsent, reading, volstack.Artifact{}, fmt.Errorf(
 			"filesystem: refusing to stage %s, which is recorded as carrying %s where the plan "+
@@ -578,14 +621,43 @@ func (f *Filesystem) blank(
 		if f.cfg.FsType == "" {
 			f.detected = prior
 		}
-		// Recorded as formatted while nothing was found on it: the reading is a
-		// failed probe rather than an empty device, so the filesystem is treated as
-		// present and unmounted. Mounting it is the honest next step, and a mount
-		// that fails says the record and the device genuinely disagree, which is
-		// still not a reason to format.
+		// Recorded as formatted while the device cannot say otherwise: an
+		// encrypted volume, whose bytes read as noise whether it is new or not,
+		// or a reader that cannot read wider. The filesystem is treated as
+		// present and unmounted, and a mount that fails says the record and the
+		// device disagree, which is still not a reason to format.
 		return volstack.StateInactive, reading, volstack.Artifact{Devices: below.Devices}, nil
 	}
 }
+
+// headIsZero reads the first RecordedBlankSpan bytes of the device below and
+// reports whether all of them are zero. It reports false, with no error, when
+// the content reader cannot read wider.
+//
+// A head that is not zero is an error naming where the data starts, so that the
+// refusal it becomes can be checked by hand.
+func (f *Filesystem) headIsZero(ctx context.Context, below volstack.Artifact) (bool, error) {
+	wide, ok := f.cfg.Content.(ZeroReader)
+	if !ok {
+		return false, nil
+	}
+	dev, ok := below.Device()
+	if !ok {
+		return false, errors.New("the layer below exposes no single device to read")
+	}
+	at, found, err := wide.FirstNonZero(ctx, dev, RecordedBlankSpan)
+	if err != nil {
+		return false, fmt.Errorf("its first %d bytes cannot be read: %w", RecordedBlankSpan, err)
+	}
+	if found {
+		return false, fmt.Errorf(
+			"its first block is zero but it carries data at offset %d, so it is a volume that lost "+
+				"its head rather than a new one, and formatting it would destroy what is left", at)
+	}
+	return true, nil
+}
+
+// read takes the content reading of the device below.
 
 func (f *Filesystem) read(ctx context.Context, below volstack.Artifact) (blockdev.Reading, error) {
 	dev, ok := below.Device()

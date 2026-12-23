@@ -469,7 +469,19 @@ staged with, and
 to settle a blank probe. It covers a device that reads blank when the volume is
 known to have been formatted, and it is read from the Kubernetes API.
 
-Its limitation is that availability: the API server is unreachable in exactly the
+The annotation does not travel with the volume. A claim recreated from a backup
+or a manifest (a Velero file-system restore, a GitOps re-apply into a new
+namespace) carries the record of the volume it was copied from over a newly
+provisioned one, which reads blank. Taking the record's word mounts that blank
+device forever and never formats it (SFAM-2887). So a record that meets a blank
+reading is checked by a second, wider read: a head that is zero through
+`layers.RecordedBlankSpan` (2 MiB) is a volume that was never written, and it is
+formatted as the class asks; anything non-zero in that span is a volume that lost
+its first block, and it is refused. XFS and ext4 both write metadata past their
+first block within that span. An encrypted volume reads as noise whether it is new
+or not, so it stays on the record alone.
+
+Its other limitation is availability: the API server is unreachable in exactly the
 cluster-wide incidents that also break a data path, and a node plugin restarted
 during such an incident has no informer cache to fall back on. The shipped
 behavior on an unreadable claim is to refuse staging, which is the right direction
