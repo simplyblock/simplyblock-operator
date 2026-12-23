@@ -46,9 +46,6 @@ type recordingRunner struct {
 	// planned is the last plan each verb was given, for a test that reads a
 	// layer's parameters.
 	planned map[string]volstack.Plan
-	// healBlocks makes a heal wait until its context ends, as a fabric heal
-	// waiting for a namespace that never appears does.
-	healBlocks bool
 	// healDeadline is how long the last heal's context had left when the heal
 	// started, and zero when it had no deadline.
 	healDeadline time.Duration
@@ -96,10 +93,6 @@ func (r *recordingRunner) Heal(ctx context.Context, _ string, plan volstack.Plan
 	r.healDeadline = 0
 	if deadline, ok := ctx.Deadline(); ok {
 		r.healDeadline = time.Until(deadline)
-	}
-	if r.healBlocks {
-		<-ctx.Done()
-		return ctx.Err()
 	}
 	return r.healErr
 }
