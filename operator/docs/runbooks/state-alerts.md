@@ -25,14 +25,16 @@ have no resolution. They stay events and have no alert.
 ## What ships
 
 The ControlPlane controller applies the `simplyblock-state` PrometheusRule next
-to the install's Prometheus, which evaluates it. The alerts read two sources,
-and that Prometheus scrapes both:
+to the install's Prometheus, which evaluates it. The alerts read three
+sources, and that Prometheus scrapes them all:
 
-- **The operator's `/metrics`.** The state of the CRs, labelled with CR names
+- **The operator's `/metrics`.** The state of the CRs, labeled with CR names
   (`cluster`, `node`, `device`, `pool`, `worker`).
 - **The management API's `/api/v2/metrics`** (job `simplyblock_metrics`). The
-  control plane's own status, labelled with its IDs and names (`cluster`,
+  control plane's own status, labeled with its IDs and names (`cluster`,
   `cluster_name`, `snode`, `hostname`, `device`, `pool_name`).
+- **The pNFS metadata server's `/metrics`.** What its clients do, labeled with
+  the control plane's cluster ID and the client's name (`cluster`, `client`).
 
 When both sources carry a state, the alert reads the one that cannot hide it. A
 StorageCluster's phase shows `Rebalancing` or `Shrinking` in place of `Degraded`,
@@ -174,6 +176,27 @@ operator restart.
 
 [Two-node clusters: Kubernetes follows the storage fence](two-node-storage-fencing.md)
 describes what each state means and what to do when a node stays fenced.
+
+### pNFS
+
+| Alert                           | Severity | Fires when                                                          | For |
+|---------------------------------|----------|---------------------------------------------------------------------|-----|
+| `SimplyblockPNFSDataThroughMDS` | warning  | a client node sends over 1 MiB a minute through the metadata server | 10m |
+
+A pNFS client normally reads and writes the volume's NVMe device directly. When
+it cannot, its I/O goes through the metadata server: it keeps working, but
+slower, and every other client shares that server. The `client` label ends in the
+node's host name. To find the cause:
+
+1. Look for `PNFSDataThroughMDS` events on the node's RWX claims
+   (`kubectl get events -A --field-selector reason=PNFSDataThroughMDS`). They name
+   the volume and the result of the last probe.
+2. On the node, check that the volume's NVMe device is there and its paths are
+   live (`nvme list-subsys`).
+3. If the device is healthy, check the workload. Direct I/O that is not aligned
+   to the block size always goes through the server.
+
+The alert resolves within about 5 minutes of the data going direct again.
 
 ### The control plane's own alerts
 

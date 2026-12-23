@@ -10,16 +10,18 @@
 // Transitions with no resolution (a volume created, a node added) are events
 // only, and have no rule here.
 //
-// The rules read three sources the install's Prometheus scrapes:
+// The rules read four sources the install's Prometheus scrapes:
 //
 //   - the operator's /metrics (operatorMetricsMonitor): the state of the CRs,
-//     labelled with the CR names (cluster, node, device, pool);
+//     labeled with the CR names (cluster, node, device, pool);
 //   - the management API's /api/v2/metrics (the simplyblock_metrics job): the
-//     control plane's own status words, labelled with its ids (cluster,
+//     control plane's own status words, labeled with its ids (cluster,
 //     cluster_name, snode, hostname, device, pool_name), listed in
 //     controlPlaneMetrics;
 //   - each management API pod's /_meta/metrics (the simplyblock_api job): the
-//     API's own requests, by route and answer class (api_request_alerts.go).
+//     API's own requests, by route and answer class (api_request_alerts.go);
+//   - the pNFS metadata server's guest, through its pod: what its clients do,
+//     labeled with the control plane's cluster id.
 //
 // Where both carry a state, the rule reads the one that cannot hide it. The
 // StorageCluster phase shows Rebalancing or Shrinking over Degraded, and
@@ -57,6 +59,10 @@ const (
 	// sets no capacity warning: the DeviceNearlyFull event's default
 	// (node.DefaultNearlyFullPercent), which an external test holds it to.
 	deviceNearlyFullDefaultRatio = 0.8
+	// pnfsMDSBytesPerMinute is the data a pNFS client may send through the
+	// metadata server: what the server's own log tolerates (mdsDataThreshold
+	// in csi-driver/internal/mds/agent). A direct client sends next to none.
+	pnfsMDSBytesPerMinute = 1 << 20
 )
 
 // controlPlaneMetrics are the management API's metrics the rules read
@@ -483,7 +489,23 @@ func fencingAlerts() []any {
 	}
 }
 
-// stateRules are the alerts, one group per kind of object, labelled so the
+func pnfsAlerts() []any {
+	return []any{
+		alertRule("SimplyblockPNFSDataThroughMDS",
+			// Summed over the pods, so a takeover does not start the wait again.
+			fmt.Sprintf(`sum by (cluster, client) (rate(simplyblock_pnfs_mds_client_bytes_total[5m])) * 60 > %d`,
+				pnfsMDSBytesPerMinute),
+			"10m", "warning",
+			"pNFS client {{ $labels.client }} sends its data through the metadata server",
+			"{{ $labels.client }} has sent data through the pNFS metadata server of cluster {{ $labels.cluster }} "+
+				"for 10 minutes, now {{ $value | humanize1024 }}B a minute, instead of directly to the storage. "+
+				"Its volumes work, but slower. Either the node cannot use the volume's NVMe device, or a workload "+
+				"issues I/O that cannot go direct, such as unaligned direct I/O. The PNFSDataThroughMDS events on "+
+				"the claims name the volumes; check the NVMe connections on the node."),
+	}
+}
+
+// stateRules are the alerts, one group per kind of object, labeled so the
 // install's Prometheus selects them (prometheusResource's ruleSelector).
 func stateRules(namespace string) *unstructured.Unstructured {
 	group := func(name string, rules []any) any {
@@ -501,6 +523,7 @@ func stateRules(namespace string) *unstructured.Unstructured {
 			group("simplyblock-data-protection", dataProtectionAlerts()),
 			group("simplyblock-fencing", fencingAlerts()),
 			group("simplyblock-control-plane-alerts", feedAlerts()),
+			group("simplyblock-pnfs", pnfsAlerts()),
 		},
 	})
 }
