@@ -26,6 +26,7 @@ import (
 
 	simplyblockv1alpha2 "github.com/simplyblock/simplyblock-operator/api/v1alpha2"
 	"github.com/simplyblock/simplyblock-operator/internal/controllers/testsupport"
+	"github.com/simplyblock/simplyblock-operator/internal/utils"
 )
 
 // aPendingStoragePod is a storage-node pod the scheduler has looked at and
@@ -198,5 +199,89 @@ func TestAGatedPodIsAWaitRatherThanAFailure(t *testing.T) {
 
 	if announced(r.Recorder.(*events.FakeRecorder), PodSchedulingFailed) {
 		t.Error("a gated pod was announced as a scheduling failure")
+	}
+}
+
+// aPendingSpdkPod is the pod the control plane creates for a node's SPDK
+// process, refused by the scheduler. Nothing owns it and no DaemonSet wrote its
+// affinity: it names its worker in a node selector on the hostname label.
+func aPendingSpdkPod(worker, message string) *corev1.Pod {
+	return &corev1.Pod{
+		ObjectMeta: metav1.ObjectMeta{
+			Name:      "snode-spdk-pod-4436-b42229",
+			Namespace: "simplyblock",
+			Labels: map[string]string{
+				"app":           "spdk-app-4436",
+				utils.LabelRole: utils.LabelSpdkProxyRole,
+			},
+		},
+		Spec: corev1.PodSpec{NodeSelector: map[string]string{corev1.LabelHostname: worker}},
+		Status: corev1.PodStatus{
+			Phase: corev1.PodPending,
+			Conditions: []corev1.PodCondition{{
+				Type:    corev1.PodScheduled,
+				Status:  corev1.ConditionFalse,
+				Reason:  corev1.PodReasonUnschedulable,
+				Message: message,
+			}},
+		},
+	}
+}
+
+// Regression: 2026-12-24, simplyblock-operator#1315. The agent's pod ran, the
+// SPDK pod the node add created was refused for want of memory, and the node
+// add failed six times over an hour with "Connection refused" on a port nothing
+// was ever going to listen on. The node said NodeAddFailing and nothing else.
+func TestAnUnplaceableSpdkPodIsAnnouncedOnItsNode(t *testing.T) {
+	node := aHeldNode()
+	r := aSchedulingReporter(t, node, aStoragePod("worker-1"), aPendingSpdkPod("worker-1",
+		"0/7 nodes are available: 1 Insufficient memory, 6 node(s) didn't match Pod's node affinity/selector."))
+
+	reconcileNode(t, r, node)
+
+	var announcement string
+	for _, event := range drainReasons(r.Recorder.(*events.FakeRecorder)) {
+		if strings.Contains(event, PodSchedulingFailed) {
+			announcement = event
+		}
+	}
+	if announcement == "" {
+		t.Fatal("nothing announced PodSchedulingFailed for the SPDK pod, so the failing node add names no cause")
+	}
+	for _, want := range []string{"Insufficient memory", "worker-1", "snode-spdk-pod-4436-b42229"} {
+		if !strings.Contains(announcement, want) {
+			t.Errorf("the event says %q, want %q in it", announcement, want)
+		}
+	}
+}
+
+// Every node's reconcile lists every SPDK pod of the namespace, so the pod of
+// another worker is another node's event.
+func TestAnotherWorkersSpdkPodIsNotThisNodes(t *testing.T) {
+	node := aHeldNode()
+	r := aSchedulingReporter(t, node, aStoragePod("worker-1"),
+		aPendingSpdkPod("worker-2", "0/7 nodes are available: 1 Insufficient memory."))
+
+	reconcileNode(t, r, node)
+
+	if announced(r.Recorder.(*events.FakeRecorder), PodSchedulingFailed) {
+		t.Error("another worker's unplaceable SPDK pod was announced on this node")
+	}
+}
+
+// An SPDK pod that was placed is a node add on its way.
+func TestAPlacedSpdkPodIsAnnouncedNowhere(t *testing.T) {
+	node := aHeldNode()
+	pod := aPendingSpdkPod("worker-1", "")
+	pod.Spec.NodeName = "worker-1"
+	pod.Status = corev1.PodStatus{Phase: corev1.PodRunning, Conditions: []corev1.PodCondition{{
+		Type: corev1.PodScheduled, Status: corev1.ConditionTrue,
+	}}}
+	r := aSchedulingReporter(t, node, aStoragePod("worker-1"), pod)
+
+	reconcileNode(t, r, node)
+
+	if announced(r.Recorder.(*events.FakeRecorder), PodSchedulingFailed) {
+		t.Error("a placed SPDK pod was announced as a scheduling failure")
 	}
 }
