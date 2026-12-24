@@ -350,14 +350,17 @@ func (r *ClusterDeploymentConfigReconciler) activateTarget(
 		}
 	}
 
-	if held, err := r.nodeAddInFlight(ctx, config, cluster); err != nil || held {
-		return false, err
-	}
 	if askedBefore {
 		// The cluster was asked to activate before this document existed, and
 		// the control plane takes nodes into an activated cluster itself. This
-		// document's nodes are online and added, which is all it waited for.
+		// document's nodes are online, which is all it waited for. It does not
+		// wait on the cluster's node adds: a node is Online once its own add is
+		// through, and any other add is another document's, which could keep
+		// this one here past its deadline.
 		return true, nil
+	}
+	if held, err := r.nodeAddInFlight(ctx, config, cluster); err != nil || held {
+		return false, err
 	}
 
 	ops := &simplyblockv1alpha2.StorageClusterOps{

@@ -350,8 +350,10 @@ func TestADocumentBesideAnEarlierActivationFinishesOnceItsNodesAreOnline(t *test
 	}
 }
 
-// The node add still running holds this document as it holds the first.
-func TestADocumentBesideAnEarlierActivationWaitsForTheNodeAdd(t *testing.T) {
+// A node is Online once its own add is through, so a node add still listed on
+// the cluster is another document's. Waiting on it would keep this document in
+// the step past its deadline over work that is not its own.
+func TestADocumentBesideAnEarlierActivationDoesNotWaitOnAnotherDocumentsNodeAdd(t *testing.T) {
 	config, r := anExpandedDocument(t, simplyblockv1alpha2.StorageNodePhaseOnline)
 	anActivationOfAnEarlierDocument(t, r)
 	withClusterTasks(t, r,
@@ -361,8 +363,8 @@ func TestADocumentBesideAnEarlierActivationWaitsForTheNodeAdd(t *testing.T) {
 	if err != nil {
 		t.Fatalf("activate: %v", err)
 	}
-	if done {
-		t.Error("the step finished while the node add was still running")
+	if !done {
+		t.Error("the step waits on a node add although every node of the document is Online")
 	}
 }
 
