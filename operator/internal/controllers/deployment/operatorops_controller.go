@@ -124,6 +124,11 @@ const (
 	ConfigWritten  = "ConfigWritten"
 	ConfigExists   = "ConfigExists"
 	DeviceDeclined = "DeviceDeclined"
+	// NewClusterBesideExisting is a draft of a new cluster written in a
+	// namespace that already holds one. The draft is valid, and it is also what
+	// a growth run that left out spec.discover.clusterRef produces, so the run
+	// names the clusters that are there and the field that grows one.
+	NewClusterBesideExisting = "NewClusterBesideExisting"
 
 	// ConfigRefused is a fleet the run inspected and could not draft a document
 	// for. It is not a device or a worker being declined, which leaves a smaller
@@ -693,16 +698,30 @@ func (r *OperatorOpsReconciler) write(
 	if config.Spec.Cluster != nil {
 		notes = append(notes, controlPlaneTaintNotes(config.Spec.Cluster, &plan, settled)...)
 	}
+	// Not in draftFor, whose errors refuse the run: a namespace that could not
+	// be listed is a pass to repeat, and says nothing against the fleet.
+	beside, err := r.findClustersBeside(ctx, ops, spec)
+	if err != nil {
+		return false, err
+	}
 
 	if err := r.Create(ctx, config); err != nil {
 		if !apierrors.IsAlreadyExists(err) {
 			return false, err
 		}
+		// The finding is about the draft this run built, and the document that
+		// stands is another: it may be approved, and the cluster it made may be
+		// the one the finding would name.
+		beside = nil
 		// A run whose name was reused, or one that crashed after creating the
 		// document and before recording it. The document is what matters and
 		// it exists, so the run adopts it rather than failing.
 		r.event(ops, corev1.EventTypeNormal, ConfigExists,
 			fmt.Sprintf("%s already existed and was left as it is", config.Name))
+	}
+
+	if beside != nil {
+		plan.Findings = append(plan.Findings, *beside)
 	}
 
 	for _, note := range notes {
@@ -727,8 +746,62 @@ func (r *OperatorOpsReconciler) write(
 
 	ops.Status.ConfigRef = config.Name
 	ops.Status.Message = fmt.Sprintf("wrote %s awaiting approval: %s", config.Name, plan.Summary())
+	// The one finding the message repeats, because it is about whether this
+	// draft should be approved at all, and an event is gone within the hour.
+	for _, found := range plan.Findings {
+		if found.Reason == NewClusterBesideExisting {
+			ops.Status.Message += ". " + found.Message
+		}
+	}
 	observeDevicesFound(ops.Namespace, plan.DeviceCount())
 	return true, r.status(ctx, ops)
+}
+
+// findClustersBeside is the finding of a run that drafts a new cluster in a
+// namespace that already holds one, or nil.
+//
+// A run that names no cluster drafts a new one, and the document it writes is
+// valid whatever else the namespace holds. It is also exactly what a run meant
+// to grow a cluster writes when spec.discover.clusterRef was left out, and
+// approving that one makes a second cluster of the workers that were to join
+// the first. Nothing but the run can tell a reviewer which of the two they are
+// looking at, so it names the clusters and the field.
+//
+// It is a finding and not a refusal, because a second cluster is a deployment
+// somebody may want.
+func (r *OperatorOpsReconciler) findClustersBeside(
+	ctx context.Context,
+	ops *simplyblockv1alpha2.OperatorOps,
+	spec *simplyblockv1alpha2.DiscoverSpec,
+) (*discoverypkg.Finding, error) {
+	if spec.ClusterRef != "" || r.Client == nil {
+		return nil, nil
+	}
+	var clusters simplyblockv1alpha2.StorageClusterList
+	if err := r.List(ctx, &clusters, client.InNamespace(ops.Namespace)); err != nil {
+		return nil, fmt.Errorf("list the StorageClusters of namespace %s: %w", ops.Namespace, err)
+	}
+	names := make([]string, 0, len(clusters.Items))
+	for i := range clusters.Items {
+		// A cluster being deleted is not one to grow, and a run that follows
+		// its removal is the redeployment this finding would argue against.
+		if !clusters.Items[i].DeletionTimestamp.IsZero() {
+			continue
+		}
+		names = append(names, clusters.Items[i].Name)
+	}
+	if len(names) == 0 {
+		return nil, nil
+	}
+	slices.Sort(names)
+	return &discoverypkg.Finding{
+		Reason: NewClusterBesideExisting,
+		Message: fmt.Sprintf(
+			"the draft creates a new cluster, and namespace %s already holds %s. "+
+				"A run that is to add its workers to one of them names it in spec.discover.clusterRef, "+
+				"and this draft is then deleted instead of approved",
+			ops.Namespace, strings.Join(names, ", ")),
+	}, nil
 }
 
 // refuseUnreadableFilter refuses a run whose device filter names a size range
