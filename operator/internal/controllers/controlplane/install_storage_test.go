@@ -372,6 +372,44 @@ func TestTheDriversVolumesPlaceThePlugin(t *testing.T) {
 	}
 }
 
+// A holder the placement already selects gets no term of its own. Each term is
+// part of the pod template, so one for every FoundationDB volume would restart
+// the plugin on every node as each volume is provisioned.
+func TestAHolderThePlacementSelectsAddsNoTerm(t *testing.T) {
+	cp := localClassControlPlane()
+	cp.Spec.Source.Local.NodeSelector = map[string]string{"role": "cp"}
+	held := func(name, node string) *corev1.PersistentVolume {
+		return &corev1.PersistentVolume{
+			ObjectMeta: metav1.ObjectMeta{Name: name},
+			Spec: corev1.PersistentVolumeSpec{
+				PersistentVolumeSource: corev1.PersistentVolumeSource{CSI: &corev1.CSIPersistentVolumeSource{
+					Driver: LocalStorageDriverName, VolumeHandle: name,
+				}},
+				NodeAffinity: &corev1.VolumeNodeAffinity{Required: &corev1.NodeSelector{
+					NodeSelectorTerms: []corev1.NodeSelectorTerm{{MatchExpressions: []corev1.NodeSelectorRequirement{{
+						Key: localStorageTopologyKey, Operator: corev1.NodeSelectorOpIn, Values: []string{node},
+					}}}},
+				}},
+			},
+		}
+	}
+	placed := &corev1.Node{ObjectMeta: metav1.ObjectMeta{Name: "cp-1", Labels: map[string]string{"role": "cp"}}}
+	moved := &corev1.Node{ObjectMeta: metav1.ObjectMeta{Name: "old-worker", Labels: map[string]string{"role": "storage"}}}
+	r, _ := storageReconciler(t, cp, placed, moved, held("pvc-1", "cp-1"), held("pvc-2", "old-worker"))
+	ctx := context.Background()
+	if err := r.applyLocalStorage(ctx, cp); err != nil {
+		t.Fatal(err)
+	}
+	var ds appsv1.DaemonSet
+	if err := r.Get(ctx, client.ObjectKey{Namespace: testNamespace, Name: localStorageName}, &ds); err != nil {
+		t.Fatal(err)
+	}
+	terms := requiredTerms(&ds)
+	if len(terms) != 2 || len(terms[1].MatchFields) != 1 || terms[1].MatchFields[0].Values[0] != "old-worker" {
+		t.Fatalf("terms = %+v, want the placement and only old-worker, which it no longer selects", terms)
+	}
+}
+
 // An install waiting for the plugin re-applies it on every pass, so a plugin
 // an earlier operator built wrong is repaired by the next one instead of
 // holding the install past its deadline (U-130).
