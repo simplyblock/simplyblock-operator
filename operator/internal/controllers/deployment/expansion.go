@@ -307,18 +307,25 @@ func (r *ClusterDeploymentConfigReconciler) activateTarget(
 ) (bool, error) {
 	opName := cluster + "-activate"
 
-	// An activation already asked for is this step done, whatever the nodes
-	// and the tasks say since. A node that leaves Online after the request, or
-	// a node add somebody starts after it, is not something this deployment
-	// waits on any more: what holds the activation back is what came before
-	// the request.
+	// An activation this document already asked for is this step done,
+	// whatever the nodes and the tasks say since. A node that leaves Online
+	// after the request, or a node add somebody starts after it, is not
+	// something this deployment waits on any more: what holds the activation
+	// back is what came before the request.
+	//
+	// The request has to be this document's own. The name is the cluster's, so
+	// a document that adds workers to a cluster finds the request of the
+	// document that created it, and that one answered for other nodes: taking
+	// it for this step done reported a document Expanded while its nodes were
+	// not up (simplyblock-operator#1313).
 	var raised simplyblockv1alpha2.StorageClusterOps
 	err := r.Get(ctx, client.ObjectKey{Namespace: config.Namespace, Name: opName}, &raised)
-	if err == nil {
-		return true, nil
-	}
-	if !apierrors.IsNotFound(err) {
+	if err != nil && !apierrors.IsNotFound(err) {
 		return false, fmt.Errorf("reading StorageClusterOps %s: %w", opName, err)
+	}
+	askedBefore := err == nil
+	if askedBefore && metav1.IsControlledBy(&raised, config) {
+		return true, nil
 	}
 
 	for _, name := range config.Status.NodeRefs {
@@ -343,6 +350,15 @@ func (r *ClusterDeploymentConfigReconciler) activateTarget(
 		}
 	}
 
+	if askedBefore {
+		// The cluster was asked to activate before this document existed, and
+		// the control plane takes nodes into an activated cluster itself. This
+		// document's nodes are online, which is all it waited for. It does not
+		// wait on the cluster's node adds: a node is Online once its own add is
+		// through, and any other add is another document's, which could keep
+		// this one here past its deadline.
+		return true, nil
+	}
 	if held, err := r.nodeAddInFlight(ctx, config, cluster); err != nil || held {
 		return false, err
 	}
