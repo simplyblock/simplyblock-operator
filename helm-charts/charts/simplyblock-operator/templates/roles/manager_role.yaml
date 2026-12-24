@@ -168,6 +168,15 @@ rules:
   - watch
 - apiGroups:
   - apps
+  resourceNames:
+  - ebs-csi-node
+  resources:
+  - daemonsets
+  verbs:
+  - create
+  - patch
+- apiGroups:
+  - apps
   resources:
   - daemonsets
   - statefulsets
