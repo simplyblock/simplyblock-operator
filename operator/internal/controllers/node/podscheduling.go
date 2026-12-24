@@ -21,6 +21,7 @@ package node
 
 import (
 	"context"
+	"slices"
 
 	corev1 "k8s.io/api/core/v1"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -28,6 +29,7 @@ import (
 	"github.com/simplyblock/atlas/kube"
 
 	simplyblockv1alpha2 "github.com/simplyblock/simplyblock-operator/api/v1alpha2"
+	"github.com/simplyblock/simplyblock-operator/internal/utils"
 )
 
 // objectNameField is the field a DaemonSet pod's node affinity is written
@@ -37,44 +39,84 @@ const objectNameField = "metadata.name"
 
 // +kubebuilder:rbac:groups="",resources=pods,verbs=get;list;watch
 
-// reportPodScheduling announces a storage-node pod that cannot be placed on this
-// node's worker.
+// reportPodScheduling announces a pod of this node that cannot be placed on its
+// worker: the node agent's, or the SPDK pod the control plane creates for it.
 //
 // It reports rather than decides: a node whose pod is unplaceable is already
 // held by whichever step is waiting on the worker, and failing it here would
 // turn a condition that resolves when somebody frees capacity into one that
 // needs the object recreated.
 //
+// The SPDK pod is the one a node add waits on. The control plane creates it
+// through the agent and then dials the port it is to serve, so a pod the
+// scheduler refused reaches the node as a node add that fails on a refused
+// connection, attempt after attempt (simplyblock-operator#1315).
+//
 // An unreadable pod list says nothing, because the alternative is announcing a
 // scheduling failure on the strength of not having looked.
 func (r *StorageNodeReconciler) reportPodScheduling(
 	ctx context.Context, node *simplyblockv1alpha2.StorageNode,
 ) {
-	var pods corev1.PodList
-	err := r.List(ctx, &pods,
-		client.InNamespace(node.Namespace),
-		client.MatchingLabels{
+	kinds := []struct {
+		name   string
+		labels client.MatchingLabels
+	}{
+		{"storage-node pod", client.MatchingLabels{
 			kube.LabelApp:                kube.AppStorageNode,
 			kube.LabelSimplyblockCluster: node.Spec.ClusterRef,
-		})
-	if err != nil {
-		return
+		}},
 	}
+	// An SPDK pod is selected by its role alone, because its cluster label
+	// carries the backend's UUID, which a node that is still being added may
+	// not be able to name. Nothing on it says which node of a worker it is for
+	// either, and a worker can carry several. So only a node that is not Online
+	// reads it: a node serving I/O has its pod, and a refused one on its worker
+	// is a sibling's.
+	if node.Status.Phase != simplyblockv1alpha2.StorageNodePhaseOnline {
+		kinds = append(kinds, struct {
+			name   string
+			labels client.MatchingLabels
+		}{"SPDK pod", client.MatchingLabels{utils.LabelRole: utils.LabelSpdkProxyRole}})
+	}
+	workers := r.workerNames(ctx, node.Spec.WorkerNode)
+	for _, kind := range kinds {
+		var pods corev1.PodList
+		if err := r.List(ctx, &pods, client.InNamespace(node.Namespace), kind.labels); err != nil {
+			continue
+		}
+		for i := range pods.Items {
+			pod := &pods.Items[i]
+			// A pod on its way out keeps the condition it had, and says nothing
+			// about the one that replaces it.
+			if !pod.DeletionTimestamp.IsZero() || !slices.Contains(workers, podWorker(pod)) {
+				continue
+			}
+			message, refused := podSchedulingRefusal(pod)
+			if !refused {
+				continue
+			}
+			r.emit(node, corev1.EventTypeWarning, PodSchedulingFailed,
+				"the "+kind.name+" "+pod.Name+" cannot be placed on "+
+					node.Spec.WorkerNode+": "+message)
+			return
+		}
+	}
+}
 
-	for i := range pods.Items {
-		pod := &pods.Items[i]
-		if podWorker(pod) != node.Spec.WorkerNode {
-			continue
-		}
-		message, refused := podSchedulingRefusal(pod)
-		if !refused {
-			continue
-		}
-		r.emit(node, corev1.EventTypeWarning, PodSchedulingFailed,
-			"the storage-node pod "+pod.Name+" cannot be placed on "+
-				node.Spec.WorkerNode+": "+message)
-		return
+// workerNames is what a pod may call the worker: the Node's name, and its
+// hostname label where the two differ, as they do on fleets whose nodes are
+// named by their FQDN. The SPDK pod is pinned by the label. A Node that cannot
+// be read leaves the name alone.
+func (r *StorageNodeReconciler) workerNames(ctx context.Context, worker string) []string {
+	names := []string{worker}
+	var object corev1.Node
+	if err := r.Get(ctx, client.ObjectKey{Name: worker}, &object); err != nil {
+		return names
 	}
+	if hostname := object.Labels[corev1.LabelHostname]; hostname != "" && hostname != worker {
+		names = append(names, hostname)
+	}
+	return names
 }
 
 // podWorker is the worker a storage-node pod belongs to.
@@ -84,9 +126,16 @@ func (r *StorageNodeReconciler) reportPodScheduling(
 // controller writes the worker into the pod's node affinity as a metadata.name
 // match field and leaves the binding to the scheduler, so an unplaced pod names
 // its worker there and nowhere else.
+//
+// The SPDK pod is no DaemonSet's. The control plane pins it with a node selector
+// on the hostname label, which the caller compares with the worker's own label
+// as well as with its name.
 func podWorker(pod *corev1.Pod) string {
 	if pod.Spec.NodeName != "" {
 		return pod.Spec.NodeName
+	}
+	if hostname := pod.Spec.NodeSelector[corev1.LabelHostname]; hostname != "" {
+		return hostname
 	}
 	affinity := pod.Spec.Affinity
 	if affinity == nil || affinity.NodeAffinity == nil ||
