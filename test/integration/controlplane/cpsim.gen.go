@@ -1183,6 +1183,33 @@ func (e ClustersBackupsCreateApiV2ClustersClusterIdBackupsPostParamsResponseForm
 	}
 }
 
+// Defines values for ClustersLogsApiV2ClustersClusterIdLogsGetParamsLevel.
+const (
+	ClustersLogsApiV2ClustersClusterIdLogsGetParamsLevelCritical ClustersLogsApiV2ClustersClusterIdLogsGetParamsLevel = "critical"
+	ClustersLogsApiV2ClustersClusterIdLogsGetParamsLevelDebug    ClustersLogsApiV2ClustersClusterIdLogsGetParamsLevel = "debug"
+	ClustersLogsApiV2ClustersClusterIdLogsGetParamsLevelError    ClustersLogsApiV2ClustersClusterIdLogsGetParamsLevel = "error"
+	ClustersLogsApiV2ClustersClusterIdLogsGetParamsLevelInfo     ClustersLogsApiV2ClustersClusterIdLogsGetParamsLevel = "info"
+	ClustersLogsApiV2ClustersClusterIdLogsGetParamsLevelWarning  ClustersLogsApiV2ClustersClusterIdLogsGetParamsLevel = "warning"
+)
+
+// Valid indicates whether the value is a known member of the ClustersLogsApiV2ClustersClusterIdLogsGetParamsLevel enum.
+func (e ClustersLogsApiV2ClustersClusterIdLogsGetParamsLevel) Valid() bool {
+	switch e {
+	case ClustersLogsApiV2ClustersClusterIdLogsGetParamsLevelCritical:
+		return true
+	case ClustersLogsApiV2ClustersClusterIdLogsGetParamsLevelDebug:
+		return true
+	case ClustersLogsApiV2ClustersClusterIdLogsGetParamsLevelError:
+		return true
+	case ClustersLogsApiV2ClustersClusterIdLogsGetParamsLevelInfo:
+		return true
+	case ClustersLogsApiV2ClustersClusterIdLogsGetParamsLevelWarning:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for ClustersReplicationPoliciesCreateApiV2ClustersClusterIdReplicationPoliciesPostParamsResponseFormat.
 const (
 	ClustersReplicationPoliciesCreateApiV2ClustersClusterIdReplicationPoliciesPostParamsResponseFormatEmpty      ClustersReplicationPoliciesCreateApiV2ClustersClusterIdReplicationPoliciesPostParamsResponseFormat = "empty"
@@ -3793,11 +3820,18 @@ type ClustersIostatsApiV2ClustersClusterIdIostatsGetParams struct {
 
 // ClustersLogsApiV2ClustersClusterIdLogsGetParams defines parameters for ClustersLogsApiV2ClustersClusterIdLogsGet.
 type ClustersLogsApiV2ClustersClusterIdLogsGetParams struct {
+	// Limit How many entries to return at most, the newest ones.
 	Limit *int `form:"limit,omitempty" json:"limit,omitempty"`
 
 	// Watch Stream state changes as Server-Sent Events instead of returning a plain response: a `snapshot` event with the current state first, then `created`/`updated`/`deleted` events carrying the full resource representation. A `deleted` event carries the resource's final state when it is still retrievable (e.g. a volume whose status became `deleted`), or an empty object once it is gone entirely. Streams do not support resume; reconnecting clients receive a fresh snapshot. Changes written by pre-upgrade components may take up to 30 seconds to appear.
 	Watch *bool `form:"watch,omitempty" json:"watch,omitempty"`
+
+	// Level Only return entries of this level and the more severe: debug, info, warning, error, critical. Without it, every entry.
+	Level *ClustersLogsApiV2ClustersClusterIdLogsGetParamsLevel `form:"level,omitempty" json:"level,omitempty"`
 }
+
+// ClustersLogsApiV2ClustersClusterIdLogsGetParamsLevel defines parameters for ClustersLogsApiV2ClustersClusterIdLogsGet.
+type ClustersLogsApiV2ClustersClusterIdLogsGetParamsLevel string
 
 // ClustersReplicationPoliciesCreateApiV2ClustersClusterIdReplicationPoliciesPostParams defines parameters for ClustersReplicationPoliciesCreateApiV2ClustersClusterIdReplicationPoliciesPost.
 type ClustersReplicationPoliciesCreateApiV2ClustersClusterIdReplicationPoliciesPostParams struct {
@@ -8354,6 +8388,19 @@ func (siw *ServerInterfaceWrapper) ClustersLogsApiV2ClustersClusterIdLogsGet(w h
 			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "watch"})
 		} else {
 			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "watch", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "level" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "level", r.URL.Query(), &params.Level, runtime.BindQueryParameterOptions{Type: "", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "level"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "level", Err: err})
 		}
 		return
 	}
