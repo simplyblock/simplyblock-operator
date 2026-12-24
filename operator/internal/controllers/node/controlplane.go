@@ -32,6 +32,8 @@ import (
 	"sync"
 	"time"
 
+	atlascp "github.com/simplyblock/atlas/controlplane"
+
 	simplyblockv1alpha2 "github.com/simplyblock/simplyblock-operator/api/v1alpha2"
 	"github.com/simplyblock/simplyblock-operator/internal/controllers/controlplane"
 	"github.com/simplyblock/simplyblock-operator/internal/cpinformer/subscriptions"
@@ -363,8 +365,8 @@ func (c *httpControlPlane) StorageNode(
 ) (NodeReading, bool, error) {
 	body, err := c.call(ctx, http.MethodGet,
 		fmt.Sprintf("/api/v2/clusters/%s/storage-nodes/%s", clusterID, nodeID), nil)
-	var refusal *ControlPlaneError
-	if errors.As(err, &refusal) && refusal.Status == http.StatusNotFound {
+	var refusal *atlascp.StatusError
+	if errors.As(err, &refusal) && refusal.StatusCode == http.StatusNotFound {
 		return NodeReading{}, false, nil
 	}
 	if err != nil {
@@ -417,8 +419,8 @@ func (c *httpControlPlane) RemovalAdmission(
 	ctx context.Context, clusterID, nodeID string,
 ) (RemovalAdmission, bool, error) {
 	body, err := c.call(ctx, http.MethodGet, c.nodePath(clusterID, nodeID, "removal-admission"), nil)
-	var refusal *ControlPlaneError
-	if errors.As(err, &refusal) && refusal.Status == http.StatusNotFound {
+	var refusal *atlascp.StatusError
+	if errors.As(err, &refusal) && refusal.StatusCode == http.StatusNotFound {
 		return RemovalAdmission{}, false, nil
 	}
 	if err != nil {
@@ -531,9 +533,9 @@ func (c *httpControlPlane) delete(ctx context.Context, path string) error {
 	return err
 }
 
-// call performs one request and turns a non-2xx into a ControlPlaneError carrying
-// the status and the body, which is what makes a refusal visible in
-// `kubectl describe` without reading the operator's log.
+// call performs one request and turns a non-2xx into an atlascp.StatusError. It
+// carries the status and the body, so a refusal is visible in `kubectl describe`
+// without reading the operator's log.
 func (c *httpControlPlane) call(
 	ctx context.Context, method, path string, body any,
 ) ([]byte, error) {
@@ -542,7 +544,9 @@ func (c *httpControlPlane) call(
 		return nil, fmt.Errorf("%s %s: %w", method, path, err)
 	}
 	if status >= 300 {
-		return nil, &ControlPlaneError{Status: status, Body: string(response)}
+		return nil, &atlascp.StatusError{
+			Op: method + " " + path, StatusCode: status, Body: strings.TrimSpace(string(response)),
+		}
 	}
 	return response, nil
 }
@@ -551,24 +555,11 @@ func (c *httpControlPlane) call(
 // about is the outcome the delete asked for, reached either by this call's own
 // lost response or by somebody else (§8.2).
 func ignoreGone(err error) error {
-	var refusal *ControlPlaneError
-	if errors.As(err, &refusal) && refusal.Status == http.StatusNotFound {
+	var refusal *atlascp.StatusError
+	if errors.As(err, &refusal) && refusal.StatusCode == http.StatusNotFound {
 		return nil
 	}
 	return err
-}
-
-// ControlPlaneError is a request the control plane refused. It carries the status
-// and the whole body, because the body is where the control plane says why, and
-// refusalReason reads it whole. Error carries only the control plane's message
-// from it, through webapi.ErrorDetail, because the text reaches events and status.
-type ControlPlaneError struct {
-	Status int
-	Body   string
-}
-
-func (e *ControlPlaneError) Error() string {
-	return fmt.Sprintf("the control plane answered %d: %s", e.Status, webapi.ErrorDetail([]byte(e.Body)))
 }
 
 // clientFor is the client this call goes out on.

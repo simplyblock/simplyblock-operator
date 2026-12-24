@@ -145,7 +145,7 @@ func TestARefusedServiceClassChangeCarriesTheControlPlanesReason(t *testing.T) {
 		cluster:        func(string) (atlascp.Cluster, error) { return activeCluster(), nil },
 		serviceClasses: func(string) (ServiceClassConfig, error) { return ServiceClassConfig{}, nil },
 		setServiceClasses: func(string, ServiceClassConfig) error {
-			return &ControlPlaneError{Status: http.StatusConflict, Body: "classes still used by volumes: silver"}
+			return &atlascp.StatusError{Op: "test", StatusCode: http.StatusConflict, Body: "classes still used by volumes: silver"}
 		},
 	}
 	rec := &recorder{}
@@ -168,7 +168,7 @@ func TestAControlPlaneWithoutServiceClassesIsReported(t *testing.T) {
 	api := &fakeControlPlane{
 		cluster: func(string) (atlascp.Cluster, error) { return activeCluster(), nil },
 		serviceClasses: func(string) (ServiceClassConfig, error) {
-			return ServiceClassConfig{}, &ControlPlaneError{Status: http.StatusNotFound, Body: "Not Found"}
+			return ServiceClassConfig{}, &atlascp.StatusError{Op: "test", StatusCode: http.StatusNotFound, Body: "Not Found"}
 		},
 	}
 	rec := &recorder{}

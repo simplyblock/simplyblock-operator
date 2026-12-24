@@ -114,8 +114,8 @@ func TestAConflictedReleaseIsReportedRatherThanSwallowed(t *testing.T) {
 func TestAdoptionByNameDoesNotPersistAnEmptyCredential(t *testing.T) {
 	api := &fakeControlPlane{
 		create: func(atlascp.CreateClusterParams) (atlascp.Cluster, error) {
-			return atlascp.Cluster{}, &ControlPlaneError{
-				Status: 409, Body: "a cluster of that name exists",
+			return atlascp.Cluster{}, &atlascp.StatusError{
+				Op: "test", StatusCode: 409, Body: "a cluster of that name exists",
 			}
 		},
 		byName: func(string) (atlascp.Cluster, bool, error) {

@@ -27,6 +27,7 @@ import (
 	"net/http"
 	"strconv"
 
+	atlascp "github.com/simplyblock/atlas/controlplane"
 	corev1 "k8s.io/api/core/v1"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	logf "sigs.k8s.io/controller-runtime/pkg/log"
@@ -193,8 +194,8 @@ func (r *StorageClusterOpsReconciler) requestGrowDevices(
 ) (bool, error) {
 	growth, err := r.API.GrowDevices(ctx, clusterID)
 	if err != nil {
-		var refusal *ControlPlaneError
-		if errors.As(err, &refusal) && refusal.Status == http.StatusConflict {
+		var refusal *atlascp.StatusError
+		if errors.As(err, &refusal) && refusal.StatusCode == http.StatusConflict {
 			return false, fatalf("the control plane refused to grow the devices of cluster %s: %s",
 				ops.Spec.ClusterRef, webapi.ErrorDetail([]byte(refusal.Body)))
 		}

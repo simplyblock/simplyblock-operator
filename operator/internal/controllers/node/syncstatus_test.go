@@ -478,7 +478,7 @@ func TestANodeWithDataOnItIsDrainedBeforeItGoes(t *testing.T) {
 // was released on any terminal phase, so a refused removal left the backend node
 // Online with nothing in Kubernetes tracking it.
 func TestTheNodeFollowsHowItsRemovalEnded(t *testing.T) {
-	const refusal = `the control plane answered 400: {"detail":"no host-disjoint node available"}`
+	const refusal = "DELETE /api/v2/clusters/c1/storage-nodes/n1: control-plane returned 400: no host-disjoint node available"
 
 	cases := []struct {
 		name        string

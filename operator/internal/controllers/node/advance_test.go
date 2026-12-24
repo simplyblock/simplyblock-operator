@@ -28,6 +28,7 @@ import (
 	"testing"
 	"time"
 
+	atlascp "github.com/simplyblock/atlas/controlplane"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -514,7 +515,7 @@ func TestAStepHeldOnADeferralDropsWhatIsNextAtItsDeadline(t *testing.T) {
 	} {
 		t.Run(string(c.action), func(t *testing.T) {
 			api := aControlPlane().reporting(c.reported).
-				refusing(c.method, &ControlPlaneError{Status: c.status, Body: `{"detail":"a peer is restarting"}`})
+				refusing(c.method, &atlascp.StatusError{Op: "test", StatusCode: c.status, Body: `{"detail":"a peer is restarting"}`})
 			ops := anAdvancingOperation("an-operation", c.action, stepRequesting)
 			r, apiClient := anOpsWorld(t, api, ops)
 			lockedBy(t, apiClient, "an-operation")
