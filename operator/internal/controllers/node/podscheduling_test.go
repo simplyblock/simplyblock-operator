@@ -14,6 +14,7 @@ import (
 	"context"
 	"strings"
 	"testing"
+	"time"
 
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -283,5 +284,57 @@ func TestAPlacedSpdkPodIsAnnouncedNowhere(t *testing.T) {
 
 	if announced(r.Recorder.(*events.FakeRecorder), PodSchedulingFailed) {
 		t.Error("a placed SPDK pod was announced as a scheduling failure")
+	}
+}
+
+// A worker can carry several nodes, and nothing on an SPDK pod says which one
+// it is for. A node that is Online has its pod, so a refused one on its worker
+// is a sibling's, and a warning on the node serving I/O would name the wrong
+// one.
+func TestAnOnlineNodeIsNotToldOfASiblingsSpdkPod(t *testing.T) {
+	node := aHeldNode()
+	node.Status.Phase = simplyblockv1alpha2.StorageNodePhaseOnline
+	r := aSchedulingReporter(t, node, aStoragePod("worker-1"),
+		aPendingSpdkPod("worker-1", "0/7 nodes are available: 1 Insufficient memory."))
+
+	reconcileNode(t, r, node)
+
+	if announced(r.Recorder.(*events.FakeRecorder), PodSchedulingFailed) {
+		t.Error("an Online node was told of an unplaceable SPDK pod that cannot be its own")
+	}
+}
+
+// The pod of a failed attempt lingers in Terminating with the condition it had,
+// while the pod of the next attempt starts.
+func TestAnSpdkPodOnItsWayOutIsAnnouncedNowhere(t *testing.T) {
+	node := aHeldNode()
+	pod := aPendingSpdkPod("worker-1", "0/7 nodes are available: 1 Insufficient memory.")
+	pod.DeletionTimestamp = &metav1.Time{Time: time.Now()}
+	pod.Finalizers = []string{"test.simplyblock.io/held"}
+	r := aSchedulingReporter(t, node, aStoragePod("worker-1"), pod)
+
+	reconcileNode(t, r, node)
+
+	if announced(r.Recorder.(*events.FakeRecorder), PodSchedulingFailed) {
+		t.Error("an SPDK pod that is being deleted was announced as a scheduling failure")
+	}
+}
+
+// The control plane pins the SPDK pod by the hostname label, and on a fleet
+// whose nodes are named by their FQDN the label is the short name.
+func TestAnSpdkPodPinnedByAHostnameLabelThatIsNotTheNodeNameIsAnnounced(t *testing.T) {
+	node := aHeldNode()
+	node.Spec.WorkerNode = "worker-1.example.internal"
+	worker := &corev1.Node{ObjectMeta: metav1.ObjectMeta{
+		Name:   "worker-1.example.internal",
+		Labels: map[string]string{corev1.LabelHostname: "worker-1"},
+	}}
+	r := aSchedulingReporter(t, node, worker,
+		aPendingSpdkPod("worker-1", "0/7 nodes are available: 1 Insufficient memory."))
+
+	reconcileNode(t, r, node)
+
+	if !announced(r.Recorder.(*events.FakeRecorder), PodSchedulingFailed) {
+		t.Error("nothing announced the SPDK pod pinned by the worker's hostname label")
 	}
 }
