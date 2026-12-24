@@ -283,6 +283,89 @@ func TestAnActivationAlreadyAskedForIsDoneWhateverTheNodesDoSince(t *testing.T) 
 	}
 }
 
+// anActivationOfAnEarlierDocument is the request the document that created the
+// cluster raised: the same name this document would raise its own under, and
+// another document's.
+func anActivationOfAnEarlierDocument(t *testing.T, r *ClusterDeploymentConfigReconciler) {
+	t.Helper()
+	ops := &simplyblockv1alpha2.StorageClusterOps{
+		ObjectMeta: metav1.ObjectMeta{
+			Name: theCluster + "-activate", Namespace: theNamespace,
+			OwnerReferences: []metav1.OwnerReference{{
+				APIVersion: simplyblockv1alpha2.GroupVersion.String(), Kind: "ClusterDeploymentConfig",
+				Name: "the-document-that-created-the-cluster", UID: "an-earlier-document",
+				Controller: new(true),
+			}},
+		},
+		Spec: simplyblockv1alpha2.StorageClusterOpsSpec{
+			ClusterRef: theCluster,
+			Action:     simplyblockv1alpha2.StorageClusterOpsActionActivate,
+		},
+	}
+	if err := r.Create(context.Background(), ops); err != nil {
+		t.Fatalf("raise the earlier document's activation: %v", err)
+	}
+}
+
+// Regression: 2026-12-24, simplyblock-operator#1313. A document that adds
+// workers to a cluster found the activation the cluster's first document had
+// raised, took it for its own, and reported Expanded eleven seconds after it
+// was approved, while its node was not up and, in one run, never came up. The
+// request under that name answers for the nodes of the document that raised it
+// and for no others.
+func TestADocumentWaitsForItsNodesBesideAnEarlierDocumentsActivation(t *testing.T) {
+	config, r := anExpandedDocument(t, simplyblockv1alpha2.StorageNodePhaseProvisioning)
+	anActivationOfAnEarlierDocument(t, r)
+
+	done, err := r.activateCluster(context.Background(), config)
+	if err != nil {
+		t.Fatalf("activate: %v", err)
+	}
+	if done {
+		t.Error("the step finished on another document's activation while this one's nodes were provisioning")
+	}
+	if !emitted(r, AwaitingNodes) {
+		t.Error("a document waiting for its nodes emitted no AwaitingNodes")
+	}
+}
+
+// The cluster those nodes join was activated by the earlier request, so once
+// they are online the step is done and nothing further is asked for.
+func TestADocumentBesideAnEarlierActivationFinishesOnceItsNodesAreOnline(t *testing.T) {
+	config, r := anExpandedDocument(t, simplyblockv1alpha2.StorageNodePhaseOnline)
+	anActivationOfAnEarlierDocument(t, r)
+
+	done, err := r.activateCluster(context.Background(), config)
+	if err != nil {
+		t.Fatalf("activate: %v", err)
+	}
+	if !done {
+		t.Error("the step did not finish with every node online")
+	}
+	if n := activationsAsked(t, r); n != 1 {
+		t.Errorf("%d operations, want only the earlier document's activation", n)
+	}
+	if emitted(r, ActivationRequested) {
+		t.Error("the document reports an activation it did not ask for")
+	}
+}
+
+// The node add still running holds this document as it holds the first.
+func TestADocumentBesideAnEarlierActivationWaitsForTheNodeAdd(t *testing.T) {
+	config, r := anExpandedDocument(t, simplyblockv1alpha2.StorageNodePhaseOnline)
+	anActivationOfAnEarlierDocument(t, r)
+	withClusterTasks(t, r,
+		simplyblockv1alpha2.ClusterTask{ID: "task-1", Type: utils.TaskTypeNodeAdd, Status: "running"})
+
+	done, err := r.activateCluster(context.Background(), config)
+	if err != nil {
+		t.Fatalf("activate: %v", err)
+	}
+	if done {
+		t.Error("the step finished while the node add was still running")
+	}
+}
+
 // A document that reaches Expanded reports the terminal step Completed, so
 // `kubectl get` shows no step it is still on.
 func TestAnExpandedDocumentReportsCompleted(t *testing.T) {
