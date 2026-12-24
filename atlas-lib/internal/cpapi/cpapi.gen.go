@@ -1186,6 +1186,33 @@ func (e ClustersBackupsCreateApiV2ClustersClusterIdBackupsPostParamsResponseForm
 	}
 }
 
+// Defines values for ClustersLogsApiV2ClustersClusterIdLogsGetParamsLevel.
+const (
+	ClustersLogsApiV2ClustersClusterIdLogsGetParamsLevelCritical ClustersLogsApiV2ClustersClusterIdLogsGetParamsLevel = "critical"
+	ClustersLogsApiV2ClustersClusterIdLogsGetParamsLevelDebug    ClustersLogsApiV2ClustersClusterIdLogsGetParamsLevel = "debug"
+	ClustersLogsApiV2ClustersClusterIdLogsGetParamsLevelError    ClustersLogsApiV2ClustersClusterIdLogsGetParamsLevel = "error"
+	ClustersLogsApiV2ClustersClusterIdLogsGetParamsLevelInfo     ClustersLogsApiV2ClustersClusterIdLogsGetParamsLevel = "info"
+	ClustersLogsApiV2ClustersClusterIdLogsGetParamsLevelWarning  ClustersLogsApiV2ClustersClusterIdLogsGetParamsLevel = "warning"
+)
+
+// Valid indicates whether the value is a known member of the ClustersLogsApiV2ClustersClusterIdLogsGetParamsLevel enum.
+func (e ClustersLogsApiV2ClustersClusterIdLogsGetParamsLevel) Valid() bool {
+	switch e {
+	case ClustersLogsApiV2ClustersClusterIdLogsGetParamsLevelCritical:
+		return true
+	case ClustersLogsApiV2ClustersClusterIdLogsGetParamsLevelDebug:
+		return true
+	case ClustersLogsApiV2ClustersClusterIdLogsGetParamsLevelError:
+		return true
+	case ClustersLogsApiV2ClustersClusterIdLogsGetParamsLevelInfo:
+		return true
+	case ClustersLogsApiV2ClustersClusterIdLogsGetParamsLevelWarning:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for ClustersReplicationPoliciesCreateApiV2ClustersClusterIdReplicationPoliciesPostParamsResponseFormat.
 const (
 	ClustersReplicationPoliciesCreateApiV2ClustersClusterIdReplicationPoliciesPostParamsResponseFormatEmpty      ClustersReplicationPoliciesCreateApiV2ClustersClusterIdReplicationPoliciesPostParamsResponseFormat = "empty"
@@ -3799,11 +3826,18 @@ type ClustersIostatsApiV2ClustersClusterIdIostatsGetParams struct {
 
 // ClustersLogsApiV2ClustersClusterIdLogsGetParams defines parameters for ClustersLogsApiV2ClustersClusterIdLogsGet.
 type ClustersLogsApiV2ClustersClusterIdLogsGetParams struct {
+	// Limit How many entries to return at most, the newest ones.
 	Limit *int `form:"limit,omitempty" json:"limit,omitempty"`
 
 	// Watch Stream state changes as Server-Sent Events instead of returning a plain response: a `snapshot` event with the current state first, then `created`/`updated`/`deleted` events carrying the full resource representation. A `deleted` event carries the resource's final state when it is still retrievable (e.g. a volume whose status became `deleted`), or an empty object once it is gone entirely. Streams do not support resume; reconnecting clients receive a fresh snapshot. Changes written by pre-upgrade components may take up to 30 seconds to appear.
 	Watch *bool `form:"watch,omitempty" json:"watch,omitempty"`
+
+	// Level Only return entries of this level and the more severe: debug, info, warning, error, critical. Without it, every entry.
+	Level *ClustersLogsApiV2ClustersClusterIdLogsGetParamsLevel `form:"level,omitempty" json:"level,omitempty"`
 }
+
+// ClustersLogsApiV2ClustersClusterIdLogsGetParamsLevel defines parameters for ClustersLogsApiV2ClustersClusterIdLogsGet.
+type ClustersLogsApiV2ClustersClusterIdLogsGetParamsLevel string
 
 // ClustersReplicationPoliciesCreateApiV2ClustersClusterIdReplicationPoliciesPostParams defines parameters for ClustersReplicationPoliciesCreateApiV2ClustersClusterIdReplicationPoliciesPost.
 type ClustersReplicationPoliciesCreateApiV2ClustersClusterIdReplicationPoliciesPostParams struct {
@@ -6019,6 +6053,20 @@ type ClientInterface interface {
 	ClustersIostatsApiV2ClustersClusterIdIostatsGet(ctx context.Context, clusterId openapi_types.UUID, params *ClustersIostatsApiV2ClustersClusterIdIostatsGetParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// ClustersLogsApiV2ClustersClusterIdLogsGet Clusters:Logs
+	//
+	// The cluster's event log: its most recent `limit` entries, oldest first.
+	//
+	// `level` reads the log by criticality: `level=warning` returns warnings,
+	// errors and criticals, and `limit` then counts those. The log is keyed by
+	// time, so the entries of a level are found by reading it from its newest
+	// entry, which stops once `limit` are found and after 5000 entries at most.
+	// When it stops there with fewer than `limit` found, the answer carries
+	// `X-Log-Scan-Truncated: true`: older entries of the level may exist.
+	//
+	// With `watch`, the first snapshot is the newest 50 entries, or with `level`
+	// the newest 50 of that level and the more severe, wherever in the log they
+	// are. Each entry is then sent as it is logged. `limit` does not apply to a
+	// watch.
 	//
 	// Corresponds with GET /api/v2/clusters/{cluster_id}/logs (the `ClustersLogsApiV2ClustersClusterIdLogsGet` operationId).
 	ClustersLogsApiV2ClustersClusterIdLogsGet(ctx context.Context, clusterId openapi_types.UUID, params *ClustersLogsApiV2ClustersClusterIdLogsGetParams, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -9414,6 +9462,20 @@ func (c *Client) ClustersIostatsApiV2ClustersClusterIdIostatsGet(ctx context.Con
 }
 
 // ClustersLogsApiV2ClustersClusterIdLogsGet Clusters:Logs
+//
+// The cluster's event log: its most recent `limit` entries, oldest first.
+//
+// `level` reads the log by criticality: `level=warning` returns warnings,
+// errors and criticals, and `limit` then counts those. The log is keyed by
+// time, so the entries of a level are found by reading it from its newest
+// entry, which stops once `limit` are found and after 5000 entries at most.
+// When it stops there with fewer than `limit` found, the answer carries
+// `X-Log-Scan-Truncated: true`: older entries of the level may exist.
+//
+// With `watch`, the first snapshot is the newest 50 entries, or with `level`
+// the newest 50 of that level and the more severe, wherever in the log they
+// are. Each entry is then sent as it is logged. `limit` does not apply to a
+// watch.
 //
 // Corresponds with GET /api/v2/clusters/{cluster_id}/logs (the `ClustersLogsApiV2ClustersClusterIdLogsGet` operationId).
 func (c *Client) ClustersLogsApiV2ClustersClusterIdLogsGet(ctx context.Context, clusterId openapi_types.UUID, params *ClustersLogsApiV2ClustersClusterIdLogsGetParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
@@ -16112,6 +16174,18 @@ func NewClustersLogsApiV2ClustersClusterIdLogsGetRequest(server string, clusterI
 		if params.Watch != nil {
 
 			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "watch", *params.Watch, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "boolean", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.Level != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "level", *params.Level, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "", Format: ""}); err != nil {
 				return nil, err
 			} else {
 				for _, qp := range strings.Split(queryFrag, "&") {
@@ -23886,6 +23960,20 @@ type ClientWithResponsesInterface interface {
 	ClustersIostatsApiV2ClustersClusterIdIostatsGetWithResponse(ctx context.Context, clusterId openapi_types.UUID, params *ClustersIostatsApiV2ClustersClusterIdIostatsGetParams, reqEditors ...RequestEditorFn) (*ClustersIostatsApiV2ClustersClusterIdIostatsGetResponse, error)
 
 	// ClustersLogsApiV2ClustersClusterIdLogsGetWithResponse Clusters:Logs
+	//
+	// The cluster's event log: its most recent `limit` entries, oldest first.
+	//
+	// `level` reads the log by criticality: `level=warning` returns warnings,
+	// errors and criticals, and `limit` then counts those. The log is keyed by
+	// time, so the entries of a level are found by reading it from its newest
+	// entry, which stops once `limit` are found and after 5000 entries at most.
+	// When it stops there with fewer than `limit` found, the answer carries
+	// `X-Log-Scan-Truncated: true`: older entries of the level may exist.
+	//
+	// With `watch`, the first snapshot is the newest 50 entries, or with `level`
+	// the newest 50 of that level and the more severe, wherever in the log they
+	// are. Each entry is then sent as it is logged. `limit` does not apply to a
+	// watch.
 	//
 	// Returns a wrapper object for the known response body format(s).
 	//
@@ -36202,6 +36290,20 @@ func (c *ClientWithResponses) ClustersIostatsApiV2ClustersClusterIdIostatsGetWit
 }
 
 // ClustersLogsApiV2ClustersClusterIdLogsGetWithResponse Clusters:Logs
+//
+// The cluster's event log: its most recent `limit` entries, oldest first.
+//
+// `level` reads the log by criticality: `level=warning` returns warnings,
+// errors and criticals, and `limit` then counts those. The log is keyed by
+// time, so the entries of a level are found by reading it from its newest
+// entry, which stops once `limit` are found and after 5000 entries at most.
+// When it stops there with fewer than `limit` found, the answer carries
+// `X-Log-Scan-Truncated: true`: older entries of the level may exist.
+//
+// With `watch`, the first snapshot is the newest 50 entries, or with `level`
+// the newest 50 of that level and the more severe, wherever in the log they
+// are. Each entry is then sent as it is logged. `limit` does not apply to a
+// watch.
 //
 // Returns a wrapper object for the known response body format(s).
 //
