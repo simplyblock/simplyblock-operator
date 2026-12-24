@@ -700,7 +700,8 @@ func (r *OperatorOpsReconciler) write(
 	}
 	// Not in draftFor, whose errors refuse the run: a namespace that could not
 	// be listed is a pass to repeat, and says nothing against the fleet.
-	if err := r.findClustersBeside(ctx, ops, spec, &plan); err != nil {
+	beside, err := r.findClustersBeside(ctx, ops, spec)
+	if err != nil {
 		return false, err
 	}
 
@@ -708,11 +709,19 @@ func (r *OperatorOpsReconciler) write(
 		if !apierrors.IsAlreadyExists(err) {
 			return false, err
 		}
+		// The finding is about the draft this run built, and the document that
+		// stands is another: it may be approved, and the cluster it made may be
+		// the one the finding would name.
+		beside = nil
 		// A run whose name was reused, or one that crashed after creating the
 		// document and before recording it. The document is what matters and
 		// it exists, so the run adopts it rather than failing.
 		r.event(ops, corev1.EventTypeNormal, ConfigExists,
 			fmt.Sprintf("%s already existed and was left as it is", config.Name))
+	}
+
+	if beside != nil {
+		plan.Findings = append(plan.Findings, *beside)
 	}
 
 	for _, note := range notes {
@@ -748,8 +757,8 @@ func (r *OperatorOpsReconciler) write(
 	return true, r.status(ctx, ops)
 }
 
-// findClustersBeside adds a finding to the plan of a run that drafts a new
-// cluster in a namespace that already holds one.
+// findClustersBeside is the finding of a run that drafts a new cluster in a
+// namespace that already holds one, or nil.
 //
 // A run that names no cluster drafts a new one, and the document it writes is
 // valid whatever else the namespace holds. It is also exactly what a run meant
@@ -764,32 +773,35 @@ func (r *OperatorOpsReconciler) findClustersBeside(
 	ctx context.Context,
 	ops *simplyblockv1alpha2.OperatorOps,
 	spec *simplyblockv1alpha2.DiscoverSpec,
-	plan *discoverypkg.Plan,
-) error {
+) (*discoverypkg.Finding, error) {
 	if spec.ClusterRef != "" || r.Client == nil {
-		return nil
+		return nil, nil
 	}
 	var clusters simplyblockv1alpha2.StorageClusterList
 	if err := r.List(ctx, &clusters, client.InNamespace(ops.Namespace)); err != nil {
-		return fmt.Errorf("list the StorageClusters of namespace %s: %w", ops.Namespace, err)
-	}
-	if len(clusters.Items) == 0 {
-		return nil
+		return nil, fmt.Errorf("list the StorageClusters of namespace %s: %w", ops.Namespace, err)
 	}
 	names := make([]string, 0, len(clusters.Items))
 	for i := range clusters.Items {
+		// A cluster being deleted is not one to grow, and a run that follows
+		// its removal is the redeployment this finding would argue against.
+		if !clusters.Items[i].DeletionTimestamp.IsZero() {
+			continue
+		}
 		names = append(names, clusters.Items[i].Name)
 	}
+	if len(names) == 0 {
+		return nil, nil
+	}
 	slices.Sort(names)
-	plan.Findings = append(plan.Findings, discoverypkg.Finding{
+	return &discoverypkg.Finding{
 		Reason: NewClusterBesideExisting,
 		Message: fmt.Sprintf(
 			"the draft creates a new cluster, and namespace %s already holds %s. "+
 				"A run that is to add its workers to one of them names it in spec.discover.clusterRef, "+
 				"and this draft is then deleted instead of approved",
 			ops.Namespace, strings.Join(names, ", ")),
-	})
-	return nil
+	}, nil
 }
 
 // refuseUnreadableFilter refuses a run whose device filter names a size range

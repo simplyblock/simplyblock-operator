@@ -10,6 +10,7 @@ import (
 	"context"
 	"strings"
 	"testing"
+	"time"
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -35,17 +36,14 @@ func draftFindings(t *testing.T, spec *simplyblockv1alpha2.DiscoverSpec, existin
 	ops := &simplyblockv1alpha2.OperatorOps{
 		ObjectMeta: metav1.ObjectMeta{Name: "discover-1", Namespace: opsNamespace},
 	}
-	plan := discoverypkg.Plan{}
-	if err := r.findClustersBeside(context.Background(), ops, spec, &plan); err != nil {
+	finding, err := r.findClustersBeside(context.Background(), ops, spec)
+	if err != nil {
 		t.Fatalf("the namespace's clusters could not be read: %v", err)
 	}
-	var found []discoverypkg.Finding
-	for _, finding := range plan.Findings {
-		if finding.Reason == NewClusterBesideExisting {
-			found = append(found, finding)
-		}
+	if finding == nil {
+		return nil
 	}
-	return found
+	return []discoverypkg.Finding{*finding}
 }
 
 // A run that names no cluster drafts a new one. Beside a cluster that already
@@ -89,5 +87,17 @@ func TestAGrowthDraftCarriesNoSuchFinding(t *testing.T) {
 		storageClusterNamed(opsNamespace, "cluster-a"))
 	if len(found) != 0 {
 		t.Fatalf("findings = %+v, want none for a run that names its cluster", found)
+	}
+}
+
+// A cluster stuck in deletion is not one to grow, and the run that follows its
+// removal is the redeployment the finding would argue against.
+func TestAClusterBeingDeletedIsNotReported(t *testing.T) {
+	leaving := storageClusterNamed(opsNamespace, "old")
+	leaving.DeletionTimestamp = &metav1.Time{Time: time.Now()}
+	leaving.Finalizers = []string{"test.simplyblock.io/held"}
+
+	if found := draftFindings(t, &simplyblockv1alpha2.DiscoverSpec{}, leaving); len(found) != 0 {
+		t.Errorf("a cluster that is being deleted was reported: %v", found)
 	}
 }
