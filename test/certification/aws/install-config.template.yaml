@@ -13,6 +13,8 @@
 #
 # Workers are metal instances: OpenShift Virtualization runs VMs only on bare
 # metal on AWS, and the instance-store NVMe drives are simplyblock's storage.
+# With DEVICE_CLASS=lblk they are virtual machines, and cluster.sh adds EBS data
+# volumes to their MachineSet.
 apiVersion: v1
 kind: InstallConfig
 metadata:
