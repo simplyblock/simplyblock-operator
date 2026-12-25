@@ -130,8 +130,9 @@ func TestAMigrationOfANodeNamingItsDisksByIdentityNeedsTheTargetsDevices(t *test
 		}
 	}
 	// An operation created before this refusal existed may have set the target
-	// up on an earlier pass, and the refusal does not undo that.
-	if !strings.Contains(err.Error(), "keeps the storage-plane label") {
+	// up on an earlier pass. The entry it wrote stays, and the label goes when
+	// the operation ends (releasePreparedTarget).
+	if !strings.Contains(err.Error(), "keeps the configuration entry") {
 		t.Errorf("the refusal does not say what an earlier pass left on the target: %v", err)
 	}
 	if names, cloned := targetBlockNames(t, apiClient); cloned {

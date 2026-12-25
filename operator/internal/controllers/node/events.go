@@ -125,6 +125,10 @@ const (
 	// machine configuration of the cluster's storage workers.
 	TargetNotPrepared = "TargetNotPrepared"
 
+	// TargetNotReleased says a relocation that ended before the move could not
+	// take the storage-plane label off the worker it had prepared.
+	TargetNotReleased = "TargetNotReleased"
+
 	// RelocationNotLanded says the node of a relocation is not on the target:
 	// its restart failed, or something else brought it back where it was.
 	RelocationNotLanded = "RelocationNotLanded"

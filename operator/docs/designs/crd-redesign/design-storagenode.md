@@ -2294,6 +2294,27 @@ not on OpenShift and is not waited on. A target that is not `Ready` is refused
 before it has been labeled and waited on after, because the reboot is the
 preparation.
 
+**A Migrate that ends in `Preparing` takes its target out of the storage plane
+again.** `Preparing` labels the target, and the label is what starts the agent
+pod there. An operation that is aborted, fails, or is deleted in that step has
+moved no node, so the label is removed when it ends. Three conditions keep it:
+
+- The operation did not write it. An operation that labels a worker which
+  carried no storage-plane label records that first, in the annotation
+  `storage.simplyblock.io/migrate-labeled-target` on itself, and only a label
+  recorded there is removed. A worker that was in the storage plane before is
+  there for a reason of its own, and on OpenShift taking it out reboots it.
+- A `StorageNode` of the cluster names the worker.
+- Another Migrate that has started and not ended is aimed at it. One that is
+  still queued does not keep the label, because it labels the worker itself
+  when it starts.
+
+The configuration entry written for the target stays. The label is removed by a
+patch that names only it, and the slot labels of other clusters on the worker
+are not touched. A label that cannot be removed is announced as
+`TargetNotReleased` and does not hold the operation. From `Relocating` on
+nothing is removed, because a restart aimed at the target may be on its way.
+
 **`AwaitingNode` completes on where the node is, and not only on its status.** A
 relocation restart that fails leaves the node `offline`, and the control plane's
 own restart of an offline node brings it back where its record says it is, which
@@ -2706,6 +2727,7 @@ The phase-change events (`NodeOnline` to `BackendNodeMissing`) are raised once, 
 | The operation failed                                                                                | `Warning` | `OperationFailed`             | `StorageNodeOps` |
 | The operation was canceled                                                                          | `Normal`  | `OperationAborted`            | `StorageNodeOps` |
 | `spec.abort` arrived at a step that cannot be stopped                                               | `Warning` | `AbortRefused`                | `StorageNodeOps` |
+| A Migrate that ended in `Preparing` could not take the label off its target                         | `Warning` | `TargetNotReleased`           | `StorageNodeOps` |
 | A step's deadline expired                                                                           | `Warning` | `StepDeadlineExceeded`        | `StorageNodeOps` |
 | A drain is blocked by pinned volumes                                                                | `Warning` | `DrainBlocked`                | `StorageNodeOps` |
 | A drain is blocked by unmanaged volumes                                                             | `Warning` | `DrainBlocked`                | `StorageNodeOps` |
