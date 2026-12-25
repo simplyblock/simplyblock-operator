@@ -12,6 +12,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
@@ -54,6 +55,7 @@ func (r *ControlPlaneReconciler) applyLocalStorage(ctx context.Context, cp *simp
 	if err != nil {
 		return err
 	}
+	nodes = r.holdersOutsidePlacement(ctx, cp, nodes)
 	objects, err := localStorageObjects(cp, r.OpenShift, nodes)
 	if err != nil {
 		return err
@@ -85,6 +87,49 @@ func (r *ControlPlaneReconciler) localStorageVolumeNodes(ctx context.Context) ([
 		}
 	}
 	return nodes, nil
+}
+
+// holdersOutsidePlacement drops the holders one of the two placements already
+// selects, which in a running control plane is nearly all of them: FoundationDB
+// claims land where the FoundationDB selector points.
+//
+// A holder's term is part of the plugin's pod template, so every term that
+// comes or goes restarts the plugin on every node, one at a time. Naming the
+// holders the placement covers anyway would do that once for each FoundationDB
+// volume as it is provisioned, while the others are still being created.
+//
+// A node that cannot be read, or one of a placement that leaves the plugin
+// unconstrained, stays in the list: a term too many is harmless, and a term
+// too few takes the plugin away from a mounted volume.
+func (r *ControlPlaneReconciler) holdersOutsidePlacement(
+	ctx context.Context, cp *simplyblockv1alpha2.ControlPlane, holders []string,
+) []string {
+	placements := []map[string]string{cp.Spec.Source.Local.NodeSelector, foundationDBNodeSelector(cp)}
+	var outside []string
+	for _, name := range holders {
+		var node corev1.Node
+		if err := r.Get(ctx, client.ObjectKey{Name: name}, &node); err != nil {
+			outside = append(outside, name)
+			continue
+		}
+		selected := slices.ContainsFunc(placements, func(selector map[string]string) bool {
+			if len(selector) == 0 {
+				return false
+			}
+			for key, value := range selector {
+				// The label has to be there: a selector may ask for an empty
+				// value, which a node without the label would read as too.
+				if held, ok := node.Labels[key]; !ok || held != value {
+					return false
+				}
+			}
+			return true
+		})
+		if !selected {
+			outside = append(outside, name)
+		}
+	}
+	return outside
 }
 
 // volumeNode is the node a PV of the driver lives on, or empty when its
