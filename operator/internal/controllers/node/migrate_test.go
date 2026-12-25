@@ -919,3 +919,57 @@ func TestANodeAlreadyOnlineOnTheTargetIsNotRestarted(t *testing.T) {
 		t.Errorf("%d restarts were issued against a node that is where it is wanted", len(api.restarts))
 	}
 }
+
+// Regression: 2026-12-25, simplyblock-operator#1320. A relocation onto a worker
+// whose one slot another node of the cluster filled went through Preparing and
+// was refused only by the control plane's restart call, for want of a free
+// group of cores. Whether the node being moved survives that depends on the
+// order the control plane checks in, so the operation asks before it asks
+// anything of the control plane.
+func TestATargetWhoseSlotsAreAllFilledIsRefused(t *testing.T) {
+	r, _ := anOpsWorld(t, aControlPlane(), aWorker(opsTarget, true), aNodeOfTheClusterOn("a-peer", opsTarget))
+
+	_, err := performing(t, r, aRelocation(), stepPreparing)
+
+	var fatal *terminalStepError
+	if !errors.As(err, &fatal) || !strings.Contains(err.Error(), "a-peer") {
+		t.Errorf("err = %v, want the terminal kind naming the node that fills the target", err)
+	}
+}
+
+// A removed node keeps its object, and its worker with it. It runs nothing
+// there, so the worker it was removed from is free to take a relocation.
+func TestARemovedNodeDoesNotFillTheTarget(t *testing.T) {
+	removed := aNodeOfTheClusterOn("a-removed-peer", opsTarget)
+	removed.Status.Phase = simplyblockv1alpha2.StorageNodePhaseRemoved
+	r, _ := anOpsWorld(t, aControlPlane(), aWorker(opsTarget, true), removed)
+
+	_, err := performing(t, r, aRelocation(), stepPreparing)
+
+	var fatal *terminalStepError
+	if errors.As(err, &fatal) {
+		t.Errorf("err = %v, want the target taken although a removed node names it", err)
+	}
+}
+
+// A worker runs one node for each socket the cluster uses and each node of a
+// socket, so a second slot on the target is room for the relocation.
+func TestATargetWithAFreeSlotIsNotRefusedForTheNodeItHosts(t *testing.T) {
+	r, apiClient := anOpsWorld(t, aControlPlane(), aWorker(opsTarget, true), aNodeOfTheClusterOn("a-peer", opsTarget))
+	var cluster simplyblockv1alpha2.StorageCluster
+	key := client.ObjectKey{Namespace: opsNamespace, Name: opsCluster}
+	if err := apiClient.Get(context.Background(), key, &cluster); err != nil {
+		t.Fatalf("reading the cluster: %v", err)
+	}
+	cluster.Spec.StorageNodes = &simplyblockv1alpha2.StorageNodesSpec{SocketsToUse: []string{"0", "1"}}
+	if err := apiClient.Update(context.Background(), &cluster); err != nil {
+		t.Fatalf("giving the cluster a second socket: %v", err)
+	}
+
+	_, err := performing(t, r, aRelocation(), stepPreparing)
+
+	var fatal *terminalStepError
+	if errors.As(err, &fatal) {
+		t.Errorf("err = %v, want the target taken while one of its two slots is free", err)
+	}
+}

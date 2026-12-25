@@ -147,6 +147,20 @@ func (r *StorageNodeOpsReconciler) migratePrepare(
 			"Kubernetes nodes names that differ before the first dot", target, other)
 	}
 
+	// Asked here, where nothing has been asked of the control plane: its
+	// restart call refuses a target with no free group of cores too, and what
+	// becomes of the node then is the control plane's to decide
+	// (simplyblock-operator#1320).
+	filling, err := r.nodesFilling(ctx, node, target)
+	if err != nil {
+		return false, err
+	}
+	if slots := slotsPerWorker(cluster); len(filling) >= slots {
+		return false, fatalf("target worker %s runs %d storage node(s) of cluster %s, and node(s) %s "+
+			"already fill them: migrate to a worker with a free slot", target, slots,
+			node.Spec.ClusterRef, strings.Join(filling, ", "))
+	}
+
 	if !workerReady(&worker) {
 		// A target this operation has put into the storage plane is one that
 		// is being made ready, and on OpenShift that takes it through a reboot.
@@ -448,6 +462,47 @@ func (r *StorageNodeOpsReconciler) clusterWorkers(
 		workers[peer.Spec.WorkerNode] = append(workers[peer.Spec.WorkerNode], peer.Name)
 	}
 	return workers, nil
+}
+
+// slotsPerWorker is how many storage nodes of the cluster one worker runs: one
+// for each socket the cluster uses and each node of a socket (slotSocket).
+func slotsPerWorker(cluster *simplyblockv1alpha2.StorageCluster) int {
+	sockets, perSocket := 1, 1
+	if workload := cluster.Spec.StorageNodes; workload != nil {
+		if len(workload.SocketsToUse) > 0 {
+			sockets = len(workload.SocketsToUse)
+		}
+		if workload.NodesPerSocket != nil && *workload.NodesPerSocket > 0 {
+			perSocket = int(*workload.NodesPerSocket)
+		}
+	}
+	return sockets * perSocket
+}
+
+// nodesFilling names the nodes of the moved node's cluster that run on a
+// worker, the moved node aside.
+//
+// A removed node keeps its object and the worker it names, and runs nothing
+// there, so it fills no slot. Neither does one that is being deleted.
+func (r *StorageNodeOpsReconciler) nodesFilling(
+	ctx context.Context, moved *simplyblockv1alpha2.StorageNode, worker string,
+) ([]string, error) {
+	var nodes simplyblockv1alpha2.StorageNodeList
+	if err := r.List(ctx, &nodes, client.InNamespace(moved.Namespace)); err != nil {
+		return nil, fmt.Errorf("list the cluster's nodes: %w", err)
+	}
+	var filling []string
+	for i := range nodes.Items {
+		peer := &nodes.Items[i]
+		if peer.Spec.ClusterRef != moved.Spec.ClusterRef || peer.Spec.WorkerNode != worker ||
+			peer.Name == moved.Name || !peer.DeletionTimestamp.IsZero() ||
+			peer.Status.Phase == simplyblockv1alpha2.StorageNodePhaseRemoved {
+			continue
+		}
+		filling = append(filling, peer.Name)
+	}
+	slices.Sort(filling)
+	return filling, nil
 }
 
 // workerSharingAHostname names a worker of workers, other than target, whose

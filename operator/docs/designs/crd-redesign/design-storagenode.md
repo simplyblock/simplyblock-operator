@@ -2294,6 +2294,15 @@ not on OpenShift and is not waited on. A target that is not `Ready` is refused
 before it has been labeled and waited on after, because the reboot is the
 preparation.
 
+**`Preparing` refuses a target with no free slot.** A worker runs one node of the
+cluster for each socket in `socketsToUse` and each of `nodesPerSocket`. A target
+on which that many other nodes of the cluster already run is refused before it
+is written or labeled, and the message names those nodes. A node in phase
+`Removed`, or one that is being deleted, runs nothing on its worker and fills no
+slot. The control plane refuses such a restart as well, for want of a free group
+of cores, and the operation does not rely on that: by then the restart call has
+been made, and what becomes of the node is the control plane's to decide.
+
 **`AwaitingNode` completes on where the node is, and not only on its status.** A
 relocation restart that fails leaves the node `offline`, and the control plane's
 own restart of an offline node brings it back where its record says it is, which
