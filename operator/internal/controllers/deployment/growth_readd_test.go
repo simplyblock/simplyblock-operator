@@ -22,11 +22,11 @@ import (
 	simplyblockv1alpha2 "github.com/simplyblock/simplyblock-operator/api/v1alpha2"
 )
 
-// aNodeBuiltOn is a node of the cluster named after the worker it was built on,
-// and running on worker now.
-func aNodeBuiltOn(built, worker string) *simplyblockv1alpha2.StorageNode {
+// aNodeBuiltOnWorker1 is a node of the cluster built on worker-1, which its
+// name says, and running on worker now.
+func aNodeBuiltOnWorker1(worker string) *simplyblockv1alpha2.StorageNode {
 	return &simplyblockv1alpha2.StorageNode{
-		ObjectMeta: metav1.ObjectMeta{Name: nodeName(theCluster, built, 0), Namespace: theNamespace},
+		ObjectMeta: metav1.ObjectMeta{Name: nodeName(theCluster, "worker-1", 0), Namespace: theNamespace},
 		Spec: simplyblockv1alpha2.StorageNodeSpec{
 			ClusterRef: theCluster,
 			WorkerNode: worker,
@@ -77,7 +77,7 @@ func liveOn(nodes []simplyblockv1alpha2.StorageNode, worker string) []string {
 
 // Regression: 2026-12-25, simplyblock-operator#1324.
 func TestAGrowthDocumentGivesANodeToAWorkerItsFirstNodeMovedAwayFrom(t *testing.T) {
-	moved := aNodeBuiltOn("worker-1", "worker-9")
+	moved := aNodeBuiltOnWorker1("worker-9")
 
 	nodes, recorded := grown(t, 1, moved)
 
@@ -99,7 +99,7 @@ func TestAGrowthDocumentGivesANodeToAWorkerItsFirstNodeMovedAwayFrom(t *testing.
 // The name a second node of a worker takes is found again on every pass, so
 // the passes after the first create nothing.
 func TestGrowingOntoAWorkerWhoseNameIsTakenIsIdempotent(t *testing.T) {
-	nodes, _ := grown(t, 3, aNodeBuiltOn("worker-1", "worker-9"))
+	nodes, _ := grown(t, 3, aNodeBuiltOnWorker1("worker-9"))
 
 	if len(nodes) != 3 {
 		t.Fatalf("three passes left %d nodes, want the moved one and one per worker", len(nodes))
@@ -109,7 +109,7 @@ func TestGrowingOntoAWorkerWhoseNameIsTakenIsIdempotent(t *testing.T) {
 // A node the document itself built and somebody then removed is not built a
 // second time by a document that is still creating its other nodes.
 func TestADocumentDoesNotRebuildANodeOfItsOwnThatWasRemoved(t *testing.T) {
-	removed := aNodeBuiltOn("worker-1", "worker-1")
+	removed := aNodeBuiltOnWorker1("worker-1")
 	removed.Status.Phase = simplyblockv1alpha2.StorageNodePhaseRemoved
 	config := aDocument(nil)
 	config.Status.ClusterRef = theCluster
@@ -132,7 +132,7 @@ func TestADocumentDoesNotRebuildANodeOfItsOwnThatWasRemoved(t *testing.T) {
 
 // Regression: 2026-12-25, simplyblock-operator#1326.
 func TestAGrowthDocumentGivesANodeToAWorkerWhoseNodeWasRemoved(t *testing.T) {
-	removed := aNodeBuiltOn("worker-1", "worker-1")
+	removed := aNodeBuiltOnWorker1("worker-1")
 	removed.Status.Phase = simplyblockv1alpha2.StorageNodePhaseRemoved
 
 	nodes, recorded := grown(t, 2, removed)
