@@ -254,13 +254,21 @@ func (w *Workload) ReleaseWorker(
 	return nil
 }
 
-// ReleaseUnusedWorker removes a cluster's storage-plane labels from a worker
+// ReleaseUnusedWorker removes a cluster's storage-plane label from a worker
 // that no node of the cluster names, and leaves any other worker as it is.
 //
 // It is ReleaseWorker for a worker nothing moved off: one that was labeled for
 // a node that then never came. The nodes are read from the API server where
 // that is possible, because a node re-pointed onto the worker a moment ago is
 // the one case in which removing the label takes a running agent away.
+//
+// Only the selector label goes. A worker no node of the cluster was on carries
+// no slot key of that cluster, and the slot keys it does carry are another
+// cluster's.
+//
+// The label is removed by a patch that names it and nothing else, so a copy of
+// the worker that is a version behind does not refuse it. The caller is an
+// operation on its way out, and nothing asks again.
 func (w *Workload) ReleaseUnusedWorker(ctx context.Context, namespace, cluster, worker string) error {
 	var node corev1.Node
 	if err := w.Get(ctx, client.ObjectKey{Name: worker}, &node); err != nil {
@@ -285,7 +293,12 @@ func (w *Workload) ReleaseUnusedWorker(ctx context.Context, namespace, cluster, 
 			return nil
 		}
 	}
-	return w.stripStoragePlane(ctx, &node, cluster)
+	base := node.DeepCopy()
+	delete(node.Labels, atlaskube.LabelStorageNodeSet)
+	if err := w.Patch(ctx, &node, client.MergeFrom(base)); err != nil {
+		return fmt.Errorf("remove worker %s from cluster %s's storage plane: %w", worker, cluster, err)
+	}
+	return nil
 }
 
 // desiredSlotLabels is the per-slot label set one worker should carry for one

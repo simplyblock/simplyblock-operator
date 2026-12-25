@@ -2296,13 +2296,24 @@ preparation.
 
 **A Migrate that ends in `Preparing` takes its target out of the storage plane
 again.** `Preparing` labels the target, and the label is what starts the agent
-pod there. An operation that is aborted or fails in that step has moved no node,
-so the label is removed when it ends, unless a `StorageNode` of the cluster names
-the worker or another Migrate that has not ended is aimed at it. The
-configuration entry written for the target stays. A label that cannot be removed
-is announced as `TargetNotReleased` and does not hold the operation. From
-`Relocating` on nothing is removed, because a restart aimed at the target may be
-on its way.
+pod there. An operation that is aborted, fails, or is deleted in that step has
+moved no node, so the label is removed when it ends. Three conditions keep it:
+
+- The operation did not write it. An operation that labels a worker which
+  carried no storage-plane label records that first, in the annotation
+  `storage.simplyblock.io/migrate-labeled-target` on itself, and only a label
+  recorded there is removed. A worker that was in the storage plane before is
+  there for a reason of its own, and on OpenShift taking it out reboots it.
+- A `StorageNode` of the cluster names the worker.
+- Another Migrate that has started and not ended is aimed at it. One that is
+  still queued does not keep the label, because it labels the worker itself
+  when it starts.
+
+The configuration entry written for the target stays. The label is removed by a
+patch that names only it, and the slot labels of other clusters on the worker
+are not touched. A label that cannot be removed is announced as
+`TargetNotReleased` and does not hold the operation. From `Relocating` on
+nothing is removed, because a restart aimed at the target may be on its way.
 
 **`AwaitingNode` completes on where the node is, and not only on its status.** A
 relocation restart that fails leaves the node `offline`, and the control plane's
