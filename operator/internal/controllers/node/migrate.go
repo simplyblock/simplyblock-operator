@@ -943,11 +943,75 @@ func RelocationClaim(
 // stopsBeforeTheMove is what a refusal in Preparing leaves behind on target.
 // Preparing is re-entered until the target's pod is ready, so a refusal can come
 // after an earlier pass of the same migration wrote the target's entry and
-// labeled it, and it does not undo them.
+// labeled it. The label is taken off again when the operation ends
+// (releasePreparedTarget), and the entry stays.
 func stopsBeforeTheMove(target string) string {
 	return "The migration stops before the node moves. If an earlier pass of this migration " +
-		"already set worker " + target + " up, the worker keeps the storage-plane label and the " +
-		"configuration entry that pass gave it"
+		"already set worker " + target + " up, the worker keeps the configuration entry that " +
+		"pass gave it, and leaves the storage plane unless a node of the cluster is on it"
+}
+
+// releasePreparedTarget takes the target of a Migrate that ended in Preparing
+// out of the storage plane again.
+//
+// Preparing labels the target, and the label is what starts the agent pod
+// there. Nothing else takes it off a worker no node was ever on: ReleaseWorker
+// runs when a node has moved, and this operation ends before one did. A target
+// that cannot run a node, one with no devices, was left with the label and an
+// agent pod failing its init container for good (simplyblock-operator#1321).
+//
+// Only Preparing. From Relocating on a restart aimed at the target may be on
+// its way, and the agent it is aimed at must stay.
+//
+// The label is the cluster's and not this operation's, so the worker keeps it
+// while any node of the cluster names it, a removed one included, and while
+// another Migrate that has not ended is aimed at it: that one labeled it too.
+//
+// It is best effort. The operation is ending for a reason of its own, and a
+// label that could not be removed is said in an event and not allowed to hold
+// the operation or the node's lock.
+func (r *StorageNodeOpsReconciler) releasePreparedTarget(
+	ctx context.Context, ops *simplyblockv1alpha2.StorageNodeOps,
+) {
+	if ops.Spec.Action != simplyblockv1alpha2.StorageNodeOpsActionMigrate ||
+		step(ops.Status.Step.State) != stepPreparing || r.Workload == nil {
+		return
+	}
+	target := ops.Spec.MigrateParams().TargetWorkerNode
+	if target == "" {
+		return
+	}
+	if err := r.releaseTarget(ctx, ops, target); err != nil {
+		r.emit(ctx, ops, corev1.EventTypeWarning, TargetNotReleased, fmt.Sprintf(
+			"Worker %s may keep the storage-plane label this migration gave it: %v", target, err))
+	}
+}
+
+func (r *StorageNodeOpsReconciler) releaseTarget(
+	ctx context.Context, ops *simplyblockv1alpha2.StorageNodeOps, target string,
+) error {
+	node, err := r.node(ctx, ops)
+	if err != nil {
+		return err
+	}
+	if node.Spec.WorkerNode == target {
+		return nil
+	}
+
+	var operations simplyblockv1alpha2.StorageNodeOpsList
+	if err := r.List(ctx, &operations, client.InNamespace(ops.Namespace)); err != nil {
+		return fmt.Errorf("list the operations: %w", err)
+	}
+	for i := range operations.Items {
+		other := &operations.Items[i]
+		if other.Name == ops.Name || terminalOps(other.Status.Phase) ||
+			other.Spec.Action != simplyblockv1alpha2.StorageNodeOpsActionMigrate ||
+			other.Spec.MigrateParams().TargetWorkerNode != target {
+			continue
+		}
+		return nil
+	}
+	return r.Workload.ReleaseUnusedWorker(ctx, node.Namespace, node.Spec.ClusterRef, target)
 }
 
 // mergePCIAddresses adds the devices a migration bound (PCI addresses or device
