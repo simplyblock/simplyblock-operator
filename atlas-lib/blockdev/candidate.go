@@ -366,7 +366,9 @@ func judge(ctx context.Context, prober *Prober, disk Disk, usage Usage, byName m
 	switch reading.Content {
 	case ContentBlank:
 	case ContentForeign:
-		if reading.Type == "gpt" || reading.Type == "dos" {
+		// A vSAN disk, an ESXi disk, and a ceph-disk OSD are GPTs too. The
+		// reading names their owner, and the override applies as to any table.
+		if partitionTable(reading.Type) || reading.Type == "dos" {
 			// A partition table found in the bytes and no partition children in
 			// sysfs is a table the kernel has not acted on, which is exactly
 			// the stale table the override exists for.
@@ -377,10 +379,12 @@ func judge(ctx context.Context, prober *Prober, disk Disk, usage Usage, byName m
 		}
 		c.reject(ReasonNotBlank, reading.Detail)
 	case ContentStackLayer:
-		// An LVM label is the only stack layer the signatures name today. One
-		// added later is refused as NotBlank until it is given its own reason,
-		// rather than being reported as LVM.
-		if reading.Type == "LVM2_member" {
+		// An LVM label is the only stack layer the signatures name today, as
+		// a plain physical volume or one ceph-volume made, which pvremove hands
+		// back once Ceph has let go of the OSD. One added later is refused as
+		// NotBlank until it is given its own reason, rather than being
+		// reported as LVM.
+		if reading.Type == "LVM2_member" || reading.Type == typeCephVolume {
 			c.reject(ReasonLVMPhysicalVolume, reading.Detail)
 			break
 		}

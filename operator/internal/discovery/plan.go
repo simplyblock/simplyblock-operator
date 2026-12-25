@@ -505,17 +505,17 @@ func classAndFilterRules(run *simplyblockv1alpha2.DiscoverSpec) []DeviceRule {
 
 	// Two settings decide what a partition table costs a disk, and each means
 	// one thing. blockDeviceUnit is the choice of a logical block device run
-	// between whole disks and partitions. enablePartitionedDevices waives a
-	// stale partition table, and the disk is taken whole.
+	// between whole disks and partitions. enablePartitionedDevices waives what
+	// a previous use left on a disk, and the disk is taken whole.
 	//
 	// A run of partitions proposes the usable partitions and takes no disk
 	// whole, so the waiver has nothing to apply to. Every other run takes
-	// whole disks, and the waiver admits a disk whose only refusal is its
-	// table. A logical block device run of whole disks also takes a disk whose
+	// whole disks, and the waiver admits a disk whose only refusals are
+	// what a previous use left. A logical block device run of whole disks also takes a disk whose
 	// table is what simplyblock left on it, with the waiver or without.
 	partitions := partitionsOnly(run, class)
 	rules = append(rules, AvailableRule{
-		AllowPartitioned:    partitionedDevices(run) && !partitions,
+		AllowUsed:           partitionedDevices(run) && !partitions,
 		AllowPartitions:     partitions,
 		AllowOwnPartitioned: class == ClassBlock && !partitions,
 	})

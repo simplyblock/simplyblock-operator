@@ -124,7 +124,7 @@ func TestScanReportsPartitionsOnTheDiskThatCarriesThem(t *testing.T) {
 }
 
 func TestScanNamesTheDiskAPartitionIsOn(t *testing.T) {
-	// The boot NVMe of the storage host, and beside it a SCSI disk carrying
+	// The storage host's boot NVMe, and beside it a SCSI disk carrying
 	// one partition: the two naming conventions, sdc1 on sdc and nvme1n1p1 on
 	// nvme1n1, which is why the parent is read from the tree and not from the
 	// name.
@@ -417,5 +417,44 @@ func TestScanReadsTheLevelOfAnMDArray(t *testing.T) {
 	}
 	if len(member.Holders) != 1 || member.Holders[0] != "md0" {
 		t.Errorf("read holders %v for a member of md0, want [md0]", member.Holders)
+	}
+}
+
+// A head reached through two PCIe controllers is a dual-ported drive with both
+// ports cabled to this machine. Either controller is a way to the namespace and
+// neither is the one, and handing SPDK one of them while the kernel keeps the
+// other is a namespace with two owners. It is reported with no address, which
+// the NVMe class refuses, rather than at whichever controller sysfs lists first.
+//
+// This cannot be red before the change that reads a head's address from its
+// controller: before it, every head had no address.
+func TestScanGivesADualPortedHeadNoAddress(t *testing.T) {
+	const (
+		subsys = "devices/virtual/nvme-subsystem/nvme-subsys1"
+		head   = subsys + "/nvme4n1"
+		portA  = "pci0000:00/0000:00:03.0/0000:05:00.0"
+		portB  = "pci0000:80/0000:80:03.0/0000:86:00.0"
+	)
+	t2 := tree{files: map[string]string{}, links: map[string]string{}}
+	t2.blockAttrs(head, "259:9", 3125627568, false, false, false)
+	t2.links["class/block/nvme4n1"] = "../../" + head
+	for ctrl, port := range map[string]string{"nvme4": portA, "nvme5": portB} {
+		t2.files["devices/"+port+"/nvme/"+ctrl+"/transport"] = "pcie"
+		t2.files["devices/"+port+"/numa_node"] = "0"
+		t2.links[subsys+"/"+ctrl] = "../../../" + port + "/nvme/" + ctrl
+	}
+	t2.files["self/mountinfo"] = "25 1 0:24 / / rw - overlay overlay rw"
+	t2.files["swaps"] = swapOnVirtio
+
+	disks, err := Scan(ScanConfig{SysfsRoot: t2.write(t)})
+	if err != nil {
+		t.Fatalf("scan the block devices: %v", err)
+	}
+	got := scanned(t, disks, "nvme4n1")
+	if got.Transport != TransportNVMe {
+		t.Errorf("read a head with two PCIe controllers on %q, want %q", got.Transport, TransportNVMe)
+	}
+	if got.PCIAddress != "" {
+		t.Errorf("gave a dual-ported head the address %s of one of its two controllers", got.PCIAddress)
 	}
 }
