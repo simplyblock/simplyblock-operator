@@ -212,6 +212,19 @@ func TestAnUnclaimedNodeTakesNoSlotWhileItsWorkerIsAway(t *testing.T) {
 	}
 }
 
+// A removed node keeps the UUID it had, which is what a claim is read from
+// outside the provisioning steps. It claims nothing.
+//
+// Regression: 2026-12-25, simplyblock-operator#1326.
+func TestARemovedNodeClaimsNoWorker(t *testing.T) {
+	removed := aProvisioningNode("", time.Hour)
+	removed.Status.UUID = "a-removed-node"
+	removed.Status.Phase = simplyblockv1alpha2.StorageNodePhaseRemoved
+	if claimedWorker(removed) {
+		t.Error("a removed node kept its claim, so the node replacing it never posts its add")
+	}
+}
+
 // The claim survives the wait, so the cluster's node-add cap stays closed and no
 // sibling starts an add of its own while a worker reboots.
 func TestAHeldNodeKeepsItsClaim(t *testing.T) {

@@ -196,6 +196,33 @@ func TestAGrowthDocumentThatStaysBelowTheMinimumIsReported(t *testing.T) {
 	}
 }
 
+// A removed node is not one the cluster has. A growth document naming its
+// worker adds a node there, and the minimum is counted without the removed one.
+//
+// Regression: 2026-12-25, simplyblock-operator#1326.
+func TestAGrowthDocumentDoesNotCountARemovedNode(t *testing.T) {
+	config := aDocument(func(c *simplyblockv1alpha2.ClusterDeploymentConfig) {
+		c.Spec.Approved = false
+		c.Spec.ClusterRef = theCluster
+		c.Spec.Cluster = nil
+		c.Spec.NodeSets[0].Groups[0].Workers = []string{"worker-2"}
+	})
+	cluster := aCluster(func(c *simplyblockv1alpha2.StorageCluster) {
+		c.Spec.Stripe = &simplyblockv1alpha2.StripeSpec{
+			DataChunks: ptr.To(int32(1)), ParityChunks: ptr.To(int32(1)),
+		}
+	})
+	removed := aNode("node-3", "worker-3").(*simplyblockv1alpha2.StorageNode)
+	removed.Status.Phase = simplyblockv1alpha2.StorageNodePhaseRemoved
+	objects := append(workers("worker-1", "worker-2", "worker-3"),
+		cluster, aNode("node-1", "worker-1"), removed)
+
+	found := only(t, findingsOf(t, config, objects...), StripeBelowMinimumNodes)
+	if !strings.HasSuffix(found.message, "leaves the cluster with 2") {
+		t.Errorf("the finding counts the removed node: %s", found.message)
+	}
+}
+
 // A growth document naming a worker the cluster already has a node on adds
 // nothing there, because a node is identified by its worker and slot and the
 // expansion creates only the slots that are empty. Counting it twice would

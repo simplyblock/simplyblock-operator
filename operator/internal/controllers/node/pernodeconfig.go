@@ -83,9 +83,17 @@ func (w *Workload) ReconcileConfig(
 	// hands the node no device at all. So no node's list can be unrenderable,
 	// and no node's list stops the pass that writes every other worker's entry
 	// and enrolls the workers.
+	// A worker can be named by a removed node and by the node that replaced
+	// it. The entry is the worker's, and the node that runs there writes it.
 	data := map[string]string{}
+	live := map[string]bool{}
 	for i := range nodes {
+		removed := nodes[i].Status.Phase == simplyblockv1alpha2.StorageNodePhaseRemoved
+		if removed && live[nodes[i].Spec.WorkerNode] {
+			continue
+		}
 		data[nodes[i].Spec.WorkerNode] = renderNodeConfig(cluster, &nodes[i])
+		live[nodes[i].Spec.WorkerNode] = live[nodes[i].Spec.WorkerNode] || !removed
 	}
 	return w.applyConfigMap(ctx, cluster, data)
 }

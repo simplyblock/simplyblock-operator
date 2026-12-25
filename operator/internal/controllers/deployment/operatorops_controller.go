@@ -479,6 +479,10 @@ func (r *OperatorOpsReconciler) inspect(
 // useful: a run against a deployed fleet finds the machines nobody has taken
 // yet, and what it writes is a growth document rather than a description of the
 // cluster that exists.
+//
+// A removed node is not running anywhere. Its object stays and still names the
+// worker it ran on, and counting it would keep that worker out of every later
+// run, so a cluster could never be grown back onto it.
 func (r *OperatorOpsReconciler) workersAlreadyTaken(
 	ctx context.Context,
 	namespace string,
@@ -489,9 +493,10 @@ func (r *OperatorOpsReconciler) workersAlreadyTaken(
 	}
 	taken := make(map[string]struct{}, len(nodes.Items))
 	for _, node := range nodes.Items {
-		if node.Spec.WorkerNode != "" {
-			taken[node.Spec.WorkerNode] = struct{}{}
+		if node.Spec.WorkerNode == "" || node.Status.Phase == simplyblockv1alpha2.StorageNodePhaseRemoved {
+			continue
 		}
+		taken[node.Spec.WorkerNode] = struct{}{}
 	}
 	return taken, nil
 }

@@ -373,6 +373,49 @@ func TestDiscoverSkipsWorkersAStorageNodeAlreadyRunsOn(t *testing.T) {
 	}
 }
 
+// A removed node stays as an object, and still names the worker it ran on. The
+// worker is free, and a run that left it out could never grow the cluster back
+// onto it.
+//
+// Regression: 2026-12-25, simplyblock-operator#1325.
+func TestDiscoverOffersAWorkerWhoseOnlyNodeWasRemoved(t *testing.T) {
+	removed := &simplyblockv1alpha2.StorageNode{
+		ObjectMeta: metav1.ObjectMeta{Name: "sn-1", Namespace: opsNamespace},
+		Spec:       simplyblockv1alpha2.StorageNodeSpec{WorkerNode: "worker-1"},
+		Status:     simplyblockv1alpha2.StorageNodeStatus{Phase: simplyblockv1alpha2.StorageNodePhaseRemoved},
+	}
+	r := newRunner(t, discoverRun(nil), worker("worker-1"), removed)
+
+	r.step()
+	_, ops := r.step()
+
+	if !slices.Equal(ops.Status.Workers, []string{"worker-1"}) {
+		t.Errorf("the run settled on %v, want the worker the removed node ran on", ops.Status.Workers)
+	}
+}
+
+// A worker with two slots can hold a removed node beside one still running.
+func TestDiscoverSkipsAWorkerThatHoldsALiveNodeBesideARemovedOne(t *testing.T) {
+	removed := &simplyblockv1alpha2.StorageNode{
+		ObjectMeta: metav1.ObjectMeta{Name: "sn-1", Namespace: opsNamespace},
+		Spec:       simplyblockv1alpha2.StorageNodeSpec{WorkerNode: "worker-1"},
+		Status:     simplyblockv1alpha2.StorageNodeStatus{Phase: simplyblockv1alpha2.StorageNodePhaseRemoved},
+	}
+	live := &simplyblockv1alpha2.StorageNode{
+		ObjectMeta: metav1.ObjectMeta{Name: "sn-2", Namespace: opsNamespace},
+		Spec:       simplyblockv1alpha2.StorageNodeSpec{WorkerNode: "worker-1"},
+		Status:     simplyblockv1alpha2.StorageNodeStatus{Phase: simplyblockv1alpha2.StorageNodePhaseOnline},
+	}
+	r := newRunner(t, discoverRun(nil), worker("worker-1"), worker("worker-2"), removed, live)
+
+	r.step()
+	_, ops := r.step()
+
+	if !slices.Equal(ops.Status.Workers, []string{"worker-2"}) {
+		t.Errorf("the run settled on %v, want the untaken worker alone", ops.Status.Workers)
+	}
+}
+
 func TestDiscoverHonorsTheNodeSelector(t *testing.T) {
 	r := newRunner(t,
 		discoverRun(&simplyblockv1alpha2.DiscoverSpec{
