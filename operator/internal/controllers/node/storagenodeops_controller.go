@@ -918,6 +918,7 @@ func (r *StorageNodeOpsReconciler) teardown(
 	// manager needs holding.
 	if !terminalOps(ops.Status.Phase) {
 		r.clearMaintenanceMarkers(ctx, ops)
+		r.releasePreparedTarget(ctx, ops)
 		r.leaveTheAction(ctx, ops)
 	}
 	if err := r.releaseLock(ctx, ops); err != nil {

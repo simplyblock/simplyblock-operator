@@ -37,6 +37,7 @@ func aRelocationAbortedInPreparing(name string) *simplyblockv1alpha2.StorageNode
 	ops := anAdvancingOperation(name, simplyblockv1alpha2.StorageNodeOpsActionMigrate, stepPreparing)
 	ops.Spec.Migrate = &simplyblockv1alpha2.MigrateSpec{TargetWorkerNode: opsTarget}
 	ops.Spec.Abort = true
+	ops.Annotations = map[string]string{AnnotationLabeledTarget: opsTarget}
 	return ops
 }
 
@@ -74,6 +75,7 @@ func TestAFailureInPreparingTakesTheTargetOutOfTheStoragePlane(t *testing.T) {
 	// Preparing, on every pass.
 	target.Name = opsWorker + ".example.internal"
 	ops.Spec.Migrate.TargetWorkerNode = target.Name
+	ops.Annotations[AnnotationLabeledTarget] = target.Name
 	r, apiClient := anOpsWorld(t, aControlPlane(), ops, target)
 	lockedBy(t, apiClient, "a-relocation")
 
@@ -107,6 +109,7 @@ func TestATargetANodeOfTheClusterIsOnKeepsTheStoragePlane(t *testing.T) {
 func TestATargetAnotherRunningRelocationIsAimedAtKeepsTheStoragePlane(t *testing.T) {
 	other := anAdvancingOperation("another-relocation",
 		simplyblockv1alpha2.StorageNodeOpsActionMigrate, stepPreparing)
+	other.Finalizers = nil
 	other.Spec.NodeRef = "a-peer"
 	other.Spec.Migrate = &simplyblockv1alpha2.MigrateSpec{TargetWorkerNode: opsTarget}
 	r, apiClient := anOpsWorld(t, aControlPlane(), aRelocationAbortedInPreparing("a-relocation"),
@@ -117,5 +120,90 @@ func TestATargetAnotherRunningRelocationIsAimedAtKeepsTheStoragePlane(t *testing
 
 	if !carriesTheStoragePlane(t, apiClient, opsTarget) {
 		t.Error("the label was taken off a worker another running relocation is preparing")
+	}
+}
+
+// A relocation still queued has labeled nothing, and one that never starts
+// would take nothing off. The label goes with the operation that wrote it.
+func TestAQueuedRelocationAimedAtTheTargetDoesNotKeepTheLabel(t *testing.T) {
+	queued := anOperation("a-queued-relocation", simplyblockv1alpha2.StorageNodeOpsActionMigrate)
+	queued.Spec.NodeRef = "a-peer"
+	queued.Spec.Migrate = &simplyblockv1alpha2.MigrateSpec{TargetWorkerNode: opsTarget}
+	r, apiClient := anOpsWorld(t, aControlPlane(), aRelocationAbortedInPreparing("a-relocation"),
+		aPreparedTarget(), aNodeOfTheClusterOn("a-peer", "worker-9"), queued)
+	lockedBy(t, apiClient, "a-relocation")
+
+	pass(t, r, "a-relocation")
+
+	if carriesTheStoragePlane(t, apiClient, opsTarget) {
+		t.Error("the label was left for a relocation that has not started and has labeled nothing")
+	}
+}
+
+// A worker that was in the storage plane before the operation is there for a
+// reason of its own: a node an earlier relocation left on it that its object
+// does not name yet, or a worker prepared ahead of a node add. On OpenShift
+// taking it out moves it to another machine-config pool and reboots it.
+func TestALabelTheOperationDidNotWriteIsLeftAlone(t *testing.T) {
+	ops := aRelocationAbortedInPreparing("a-relocation")
+	ops.Annotations = nil
+	r, apiClient := anOpsWorld(t, aControlPlane(), ops, aPreparedTarget())
+	lockedBy(t, apiClient, "a-relocation")
+
+	pass(t, r, "a-relocation")
+
+	if !carriesTheStoragePlane(t, apiClient, opsTarget) {
+		t.Error("the operation took off a label it had not written")
+	}
+}
+
+// The operation says the label is its own before it writes it, and says
+// nothing about a label it found.
+func TestPreparingMarksTheTargetItLabels(t *testing.T) {
+	t.Run("an unlabeled target", func(t *testing.T) {
+		ops := anAdvancingOperation("a-relocation", simplyblockv1alpha2.StorageNodeOpsActionMigrate, stepPreparing)
+		ops.Spec.Migrate = &simplyblockv1alpha2.MigrateSpec{TargetWorkerNode: opsTarget}
+		r, apiClient := anOpsWorld(t, aControlPlane(), ops, aWorker(opsTarget, true), aPerNodeConfig("MAX_SUBSYS_COUNT=10\n"))
+		lockedBy(t, apiClient, "a-relocation")
+
+		pass(t, r, "a-relocation")
+
+		if got := operationRead(t, apiClient, "a-relocation").Annotations[AnnotationLabeledTarget]; got != opsTarget {
+			t.Errorf("the operation names %q as the target it labeled, want %s", got, opsTarget)
+		}
+		if !carriesTheStoragePlane(t, apiClient, opsTarget) {
+			t.Error("the target was not labeled")
+		}
+	})
+
+	t.Run("a target already in the storage plane", func(t *testing.T) {
+		ops := anAdvancingOperation("a-relocation", simplyblockv1alpha2.StorageNodeOpsActionMigrate, stepPreparing)
+		ops.Spec.Migrate = &simplyblockv1alpha2.MigrateSpec{TargetWorkerNode: opsTarget}
+		r, apiClient := anOpsWorld(t, aControlPlane(), ops, aPreparedTarget(), aPerNodeConfig("MAX_SUBSYS_COUNT=10\n"))
+		lockedBy(t, apiClient, "a-relocation")
+
+		pass(t, r, "a-relocation")
+
+		if got, marked := operationRead(t, apiClient, "a-relocation").Annotations[AnnotationLabeledTarget]; marked {
+			t.Errorf("the operation claims the label of %q, which it found there", got)
+		}
+	})
+}
+
+// Deleting the operation is the other way out of it, and leaves the target
+// the same way an abort does.
+func TestDeletingARelocationInPreparingTakesTheTargetOutOfTheStoragePlane(t *testing.T) {
+	ops := aRelocationAbortedInPreparing("a-relocation")
+	ops.Spec.Abort = false
+	r, apiClient := anOpsWorld(t, aControlPlane(), ops, aPreparedTarget())
+	lockedBy(t, apiClient, "a-relocation")
+	if err := apiClient.Delete(context.Background(), ops); err != nil {
+		t.Fatalf("deleting the operation: %v", err)
+	}
+
+	pass(t, r, "a-relocation")
+
+	if carriesTheStoragePlane(t, apiClient, opsTarget) {
+		t.Error("the target keeps the storage-plane label of a migration that was deleted before the move")
 	}
 }

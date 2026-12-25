@@ -188,6 +188,16 @@ func (r *StorageNodeOpsReconciler) migratePrepare(
 		return false, fmt.Errorf("clone the node's configuration onto worker %s: %w", target, err)
 	}
 
+	// Said on the operation before the label is written, so that an operation
+	// that ends here knows the label is its own to take off again. A worker
+	// that carried one already is in the storage plane for a reason this
+	// operation does not know: a node an earlier relocation left on it, or an
+	// administrator's preparation of it.
+	if worker.Labels[atlaskube.LabelStorageNodeSet] == "" {
+		if err := r.markLabeledTarget(ctx, ops, target); err != nil {
+			return false, err
+		}
+	}
 	if err := r.Workload.LabelWorker(ctx, node.Namespace, node.Spec.ClusterRef, target); err != nil {
 		return false, fmt.Errorf("label worker %s into the storage plane: %w", target, err)
 	}
@@ -948,11 +958,34 @@ func RelocationClaim(
 func stopsBeforeTheMove(target string) string {
 	return "The migration stops before the node moves. If an earlier pass of this migration " +
 		"already set worker " + target + " up, the worker keeps the configuration entry that " +
-		"pass gave it, and leaves the storage plane unless a node of the cluster is on it"
+		"pass gave it, and leaves the storage plane if this migration put it there and no node of the cluster is on it"
+}
+
+// AnnotationLabeledTarget is on a Migrate that put its target into the storage
+// plane, and names that worker. It is what lets the operation take the label
+// off again if it ends before the move, and only the label it wrote.
+const AnnotationLabeledTarget = "storage.simplyblock.io/migrate-labeled-target"
+
+// markLabeledTarget records on the operation that it is about to label target.
+func (r *StorageNodeOpsReconciler) markLabeledTarget(
+	ctx context.Context, ops *simplyblockv1alpha2.StorageNodeOps, target string,
+) error {
+	if ops.Annotations[AnnotationLabeledTarget] == target {
+		return nil
+	}
+	base := ops.DeepCopy()
+	if ops.Annotations == nil {
+		ops.Annotations = map[string]string{}
+	}
+	ops.Annotations[AnnotationLabeledTarget] = target
+	if err := r.Patch(ctx, ops, client.MergeFrom(base)); err != nil {
+		return fmt.Errorf("record that worker %s is labeled by this migration: %w", target, err)
+	}
+	return nil
 }
 
 // releasePreparedTarget takes the target of a Migrate that ended in Preparing
-// out of the storage plane again.
+// out of the storage plane again, when this operation put it there.
 //
 // Preparing labels the target, and the label is what starts the agent pod
 // there. Nothing else takes it off a worker no node was ever on: ReleaseWorker
@@ -963,9 +996,15 @@ func stopsBeforeTheMove(target string) string {
 // Only Preparing. From Relocating on a restart aimed at the target may be on
 // its way, and the agent it is aimed at must stay.
 //
-// The label is the cluster's and not this operation's, so the worker keeps it
-// while any node of the cluster names it, a removed one included, and while
-// another Migrate that has not ended is aimed at it: that one labeled it too.
+// Only a label this operation wrote (AnnotationLabeledTarget). A worker that
+// was in the storage plane before is there for a reason of its own, and on
+// OpenShift taking it out reboots it.
+//
+// The worker keeps the label while any node of the cluster names it, a removed
+// one included, and while another Migrate that has started and not ended is
+// aimed at it, which waits on the same agent. One still queued is not waited
+// for: it labels the worker itself when it starts, and if it never starts
+// nothing would take this label off.
 //
 // It is best effort. The operation is ending for a reason of its own, and a
 // label that could not be removed is said in an event and not allowed to hold
@@ -978,7 +1017,7 @@ func (r *StorageNodeOpsReconciler) releasePreparedTarget(
 		return
 	}
 	target := ops.Spec.MigrateParams().TargetWorkerNode
-	if target == "" {
+	if target == "" || ops.Annotations[AnnotationLabeledTarget] != target {
 		return
 	}
 	if err := r.releaseTarget(ctx, ops, target); err != nil {
@@ -1004,7 +1043,7 @@ func (r *StorageNodeOpsReconciler) releaseTarget(
 	}
 	for i := range operations.Items {
 		other := &operations.Items[i]
-		if other.Name == ops.Name || terminalOps(other.Status.Phase) ||
+		if other.Name == ops.Name || other.Status.Step.State == "" || terminalOps(other.Status.Phase) ||
 			other.Spec.Action != simplyblockv1alpha2.StorageNodeOpsActionMigrate ||
 			other.Spec.MigrateParams().TargetWorkerNode != target {
 			continue
