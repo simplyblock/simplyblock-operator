@@ -117,7 +117,9 @@ func (r *ControlPlaneReconciler) holdersOutsidePlacement(
 				return false
 			}
 			for key, value := range selector {
-				if node.Labels[key] != value {
+				// The label has to be there: a selector may ask for an empty
+				// value, which a node without the label would read as too.
+				if held, ok := node.Labels[key]; !ok || held != value {
 					return false
 				}
 			}

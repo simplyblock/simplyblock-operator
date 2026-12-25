@@ -410,6 +410,27 @@ func TestAHolderThePlacementSelectsAddsNoTerm(t *testing.T) {
 	}
 }
 
+// A selector may ask for a label with an empty value, and a node without the
+// label reads as empty too. The term rendered from the selector needs the
+// label to be there, so a holder without it is not selected and keeps a term
+// of its own.
+func TestAHolderWithoutAnEmptyValuedLabelKeepsItsTerm(t *testing.T) {
+	cp := localClassControlPlane()
+	cp.Spec.Source.Local.NodeSelector = map[string]string{"example.com/control-plane": ""}
+	unlabeled := &corev1.Node{ObjectMeta: metav1.ObjectMeta{Name: "old-worker"}}
+	r, _ := storageReconciler(t, cp, unlabeled)
+	if got := r.holdersOutsidePlacement(context.Background(), cp, []string{"old-worker"}); len(got) != 1 {
+		t.Fatalf("outside = %v, want old-worker, which does not carry the label", got)
+	}
+	labeled := &corev1.Node{ObjectMeta: metav1.ObjectMeta{
+		Name: "cp-1", Labels: map[string]string{"example.com/control-plane": ""},
+	}}
+	r, _ = storageReconciler(t, cp, labeled)
+	if got := r.holdersOutsidePlacement(context.Background(), cp, []string{"cp-1"}); len(got) != 0 {
+		t.Fatalf("outside = %v, want none: the node carries the label", got)
+	}
+}
+
 // An install waiting for the plugin re-applies it on every pass, so a plugin
 // an earlier operator built wrong is repaired by the next one instead of
 // holding the install past its deadline (U-130).
