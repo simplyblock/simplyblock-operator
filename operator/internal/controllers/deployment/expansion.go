@@ -731,29 +731,108 @@ func (r *ClusterDeploymentConfigReconciler) createNodesFor(
 						created = append(created, name)
 						continue
 					}
+					// A node this document already built for the slot stays on
+					// its record, wherever it is now. A node removed or migrated
+					// while the document is still creating the rest is what
+					// somebody asked for, and the document does not undo it by
+					// building the slot a second node. It is also what holds
+					// the slot while the cache has not shown that node yet.
+					if name := builtFor(config, cluster.Name, worker, slot); name != "" {
+						created = append(created, name)
+						continue
+					}
 					if !create {
 						skipped = true
 						continue
 					}
 					node := r.buildNode(config, &cluster, set, group, worker, slot)
-					if err := r.Create(ctx, node); err != nil {
-						if apierrors.IsAlreadyExists(err) {
-							created = append(created, node.Name)
-							continue
-						}
+					wrote, err := r.createUnderAFreeName(ctx, node)
+					if err != nil {
 						return nil, false, fmt.Errorf("creating StorageNode for worker %s slot %d: %w",
 							worker, slot, err)
 					}
-					// Counted here rather than from the length of the record,
-					// which is rebuilt every pass and holds the nodes that were
-					// already there as well.
-					countNodesCreated(config.Namespace, 1)
+					if wrote {
+						// Counted here rather than from the length of the record,
+						// which is rebuilt every pass and holds the nodes that were
+						// already there as well.
+						countNodesCreated(config.Namespace, 1)
+					}
 					created = append(created, node.Name)
 				}
 			}
 		}
 	}
 	return created, skipped, nil
+}
+
+// nodeNameAttempts is how many names createUnderAFreeName tries for one slot.
+// A slot's first name is taken by at most the node that was built there and
+// moved or was removed, and each later name by a node that then went the same
+// way, so the bound is how often one worker's slot can have been vacated before
+// somebody deletes an object.
+const nodeNameAttempts = 16
+
+// createUnderAFreeName creates the node under the first name of its slot that
+// no other node holds, leaves that name on it, and reports whether it wrote.
+//
+// The name a slot derives is not the slot's alone. A node keeps its name when
+// it is migrated to another worker, and a removed node keeps its object, so the
+// name of a worker's slot can be held by a node that no longer fills it. Taking
+// AlreadyExists as "this slot's node is there" recorded that other node as the
+// one the document built, and the worker got nothing.
+//
+// A name that is held is read, and the node holding it either fills this slot,
+// in which case there is nothing to create, or does not, in which case the next
+// name is tried. A holder the cache does not have yet is one an earlier pass
+// created a moment ago, for this slot: every other holder is older than that.
+func (r *ClusterDeploymentConfigReconciler) createUnderAFreeName(
+	ctx context.Context, node *simplyblockv1alpha2.StorageNode,
+) (bool, error) {
+	slot := ptr.FromOrZero(node.Spec.Slot)
+	for attempt := 0; attempt < nodeNameAttempts; attempt++ {
+		node.Name = nodeNameAt(node.Spec.ClusterRef, node.Spec.WorkerNode, slot, attempt)
+		err := r.Create(ctx, node)
+		if err == nil {
+			return true, nil
+		}
+		if !apierrors.IsAlreadyExists(err) {
+			return false, err
+		}
+		var holder simplyblockv1alpha2.StorageNode
+		if err := r.Get(ctx, client.ObjectKeyFromObject(node), &holder); err != nil {
+			if apierrors.IsNotFound(err) {
+				return false, nil
+			}
+			return false, fmt.Errorf("reading StorageNode %s: %w", node.Name, err)
+		}
+		if fillsSlot(&holder, node.Spec.ClusterRef, node.Spec.WorkerNode, slot) {
+			return false, nil
+		}
+	}
+	return false, fmt.Errorf("the first %d names of the slot are held by nodes that do not fill it",
+		nodeNameAttempts)
+}
+
+// builtFor names the node the document recorded for this slot, under any of the
+// slot's names, or is empty when it recorded none.
+func builtFor(
+	config *simplyblockv1alpha2.ClusterDeploymentConfig, cluster, worker string, slot int32,
+) string {
+	for attempt := 0; attempt < nodeNameAttempts; attempt++ {
+		if name := nodeNameAt(cluster, worker, slot, attempt); slices.Contains(config.Status.NodeRefs, name) {
+			return name
+		}
+	}
+	return ""
+}
+
+// fillsSlot reports whether node is the cluster's node in this slot of worker.
+// A removed node fills nothing: its object stays, and the worker is free.
+func fillsSlot(node *simplyblockv1alpha2.StorageNode, cluster, worker string, slot int32) bool {
+	return node.Spec.ClusterRef == cluster &&
+		node.Spec.WorkerNode == worker &&
+		ptr.FromOrZero(node.Spec.Slot) == slot &&
+		node.Status.Phase != simplyblockv1alpha2.StorageNodePhaseRemoved
 }
 
 // slotKey is the identity a StorageNode has within its cluster, which is what
@@ -774,12 +853,9 @@ func (r *ClusterDeploymentConfigReconciler) nodesOfCluster(
 	filled := map[slotKey]string{}
 	for i := range nodes.Items {
 		node := &nodes.Items[i]
-		if node.Spec.ClusterRef != cluster {
+		slot := ptr.FromOrZero(node.Spec.Slot)
+		if !fillsSlot(node, cluster, node.Spec.WorkerNode, slot) {
 			continue
-		}
-		slot := int32(0)
-		if node.Spec.Slot != nil {
-			slot = *node.Spec.Slot
 		}
 		filled[slotKey{worker: node.Spec.WorkerNode, slot: slot}] = node.Name
 	}
@@ -1072,6 +1148,17 @@ var nodeNameFormula = kube.Formula{Limit: kube.MaxLabelValueLength}
 
 func nodeName(cluster, worker string, slot int32) string {
 	return nodeNameFormula.Derive(cluster, worker, fmt.Sprintf("%d", slot)).Value
+}
+
+// nodeNameAt is the name a slot's node takes on the given attempt. The first is
+// nodeName. The later ones are for a slot whose earlier names are held by nodes
+// that moved to another worker or were removed, and say which refill of the
+// slot the node is.
+func nodeNameAt(cluster, worker string, slot int32, attempt int) string {
+	if attempt == 0 {
+		return nodeName(cluster, worker, slot)
+	}
+	return nodeNameFormula.Derive(cluster, worker, fmt.Sprintf("%d", slot), fmt.Sprintf("r%d", attempt)).Value
 }
 
 // recordCluster writes which cluster the expansion produced or joined.

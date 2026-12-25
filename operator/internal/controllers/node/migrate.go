@@ -442,7 +442,8 @@ func (r *StorageNodeOpsReconciler) clusterWorkers(
 	workers := map[string][]string{}
 	for i := range nodes.Items {
 		peer := &nodes.Items[i]
-		if peer.Spec.ClusterRef != node.Spec.ClusterRef || peer.Spec.WorkerNode == "" {
+		if peer.Spec.ClusterRef != node.Spec.ClusterRef || peer.Spec.WorkerNode == "" ||
+			peer.Status.Phase == simplyblockv1alpha2.StorageNodePhaseRemoved {
 			continue
 		}
 		workers[peer.Spec.WorkerNode] = append(workers[peer.Spec.WorkerNode], peer.Name)

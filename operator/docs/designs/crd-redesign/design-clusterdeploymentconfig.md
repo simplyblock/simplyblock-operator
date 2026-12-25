@@ -640,6 +640,15 @@ A `StorageNode` is identified by `(clusterRef, workerNode, slot)`
 exists for the cluster and creates only the slots that do not. A crash part-way
 through creates the rest on the next pass and duplicates nothing.
 
+**A slot is filled by a node that runs there, and by nothing else.** A node in
+phase `Removed` keeps its object and fills no slot, so a growth document naming
+its worker creates a new node there. The name a slot derives can be held by a node
+that does not fill it: a node migrated to another worker keeps the name it was
+built with, and so does a removed one. The step reads the holder of a name the
+create finds taken, and creates the slot's node under the next name of the slot
+when the holder is not the slot's node. The next pass finds that node by its
+worker and slot, as it finds every other.
+
 **`Activating` waits for this document's own nodes and then asks for the
 cluster.** A document knows how many nodes it made, so it knows when the
 deployment it describes is whole, and stopping at "the objects exist" would leave
@@ -956,7 +965,9 @@ there is.
 **A discovery run reports only what is unclaimed, which is what makes re-running
 it useful.** A worker that already carries a `StorageNode`, and a device that node
 already names in its `spec.config`, are not candidates, so a run against a deployed
-fleet finds the machines and disks nobody has taken yet. What it writes is
+fleet finds the machines and disks nobody has taken yet. A `StorageNode` in phase
+`Removed` is not carried by its worker any more: its object stays and still names
+the worker, and the worker is a candidate again. What it writes is
 therefore a growth document (§6): the same `spec.clusterRef` and only the node
 sets that would be new. Re-running discovery after every expansion is how a fleet
 is grown without anybody writing a worker list by hand.

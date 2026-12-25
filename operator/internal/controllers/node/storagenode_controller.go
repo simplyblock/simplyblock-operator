@@ -793,6 +793,11 @@ func (r *StorageNodeReconciler) awaitSlot(
 // claimedWorker reports// claimedWorker reports whether an object has claimed its worker, which is the
 // transition into Posting or anything past it.
 func claimedWorker(node *simplyblockv1alpha2.StorageNode) bool {
+	// A removed node keeps its UUID and claims nothing: its worker is free for
+	// the node that replaces it, which has its own add to post.
+	if node.Status.Phase == simplyblockv1alpha2.StorageNodePhaseRemoved {
+		return false
+	}
 	switch nodeStep(node.Status.Step.State) {
 	case stepPosting, stepResolving, stepAdopting, stepAwaitingWorker:
 		// AwaitingWorker is only reachable from Posting and Resolving, so a node
@@ -978,7 +983,10 @@ func (r *StorageNodeReconciler) matchBackendNode(
 
 	var onWorker []NodeReading
 	for _, reading := range readings {
-		if reading.UUID != "" && worker.owns(reading) {
+		// A removed node stays in the control plane's list, on the worker it
+		// ran on. It fills no slot: an object matched to it would be Removed
+		// from its first pass and never ask for the node its worker is owed.
+		if reading.UUID != "" && reading.Status != nodeStatusRemoved && worker.owns(reading) {
 			onWorker = append(onWorker, reading)
 		}
 	}
@@ -1055,6 +1063,13 @@ func (r *StorageNodeReconciler) syncStatus(
 	reading, found, err := r.nodeReading(ctx, cluster.Status.UUID, node.Status.UUID)
 	if err != nil {
 		return ctrl.Result{RequeueAfter: nodeRetry}, nil
+	}
+	if !found && node.Status.Phase == simplyblockv1alpha2.StorageNodePhaseRemoved {
+		// A removed node whose record is then deleted is still a removed node.
+		// Sent back to provisioning it would match whatever runs in its slot
+		// now, which is the node that replaced it, and two objects would manage
+		// one node.
+		return ctrl.Result{}, nil
 	}
 	if !found {
 		// The stored UUID no longer exists. The cluster may have been reset and
