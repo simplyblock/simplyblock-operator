@@ -116,7 +116,6 @@ The envtest assets land in `.bin` (`LOCALBIN := $(BIN_DIR)`).
 | `run`                                 | same prerequisites, then `go run ./cmd/main.go`                                                                  | against the current kubeconfig                                                   |
 | `docker-build` / `docker-push`        | `$(CONTAINER_TOOL) build -f Dockerfile ..` / push `$(IMG)`                                                       | build context is the **repo root**, both modules are needed                      |
 | `docker-buildx` / `docker-buildx-ecr` | multi-arch build and push of `$(IMG)` / `$(ECR_IMG)`                                                             | rewrites the first `FROM` into `Dockerfile.cross`, creates and removes a builder |
-| `docker-*-simplyblock-rebalancer`     | the same four shapes for `Dockerfile.simplyblock-rebalancer`                                                     |                                                                                  |
 | `build-installer`                     | `manifests generate kustomize`, `kustomize edit set image`, `kustomize build config/default > dist/install.yaml` | **mutates `config/manager/kustomization.yaml`**                                  |
 
 ### Deployment
@@ -132,20 +131,19 @@ The envtest assets land in `.bin` (`LOCALBIN := $(BIN_DIR)`).
 
 ### Variables
 
-| Variable                                                     | Default                                                      | Effect                                                    |
-|--------------------------------------------------------------|--------------------------------------------------------------|-----------------------------------------------------------|
-| `VERSION`                                                    | `0.1.0`                                                      | the bundle version, and the default `IMG_TAG`             |
-| `IMG_BASE` / `IMG_TAG` / `IMG`                               | `quay.io/simplyblock-io/simplyblock-operator` / `$(VERSION)` | the operator image                                        |
-| `ECR_IMG_BASE` / `ECR_IMG`                                   | `public.ecr.aws/simply-block/simplyblock-operator`           | the ECR mirror                                            |
-| `REBALANCER_IMG_BASE` / `REBALANCER_IMG`, `ECR_REBALANCER_*` | quay / ECR `simplyblock-rebalancer`                          | the rebalancer image                                      |
-| `BUNDLE_IMG`                                                 | `…/simplyblock-operator-bundle:$(VERSION)`                   | the OLM bundle image                                      |
-| `OPENSHIFT_VERSION`                                          | `v4.19`                                                      | `com.redhat.openshift.versions` in the bundle annotations |
-| `CLUSTER_IMAGE_BASE` / `CLUSTER_IMAGE_TAG`                   | `quay.io/simplyblock-io/simplyblock` / `26.2.6-PRE`          | pinned by digest into `relatedImages`                     |
-| `SPDK_IMAGE_BASE` / `SPDK_IMAGE_TAG`                         | `quay.io/simplyblock-io/ultra` / `R26.2-PRE-latest`          | same                                                      |
-| `CONTAINER_TOOL`                                             | `docker`                                                     | set to `podman` to switch                                 |
-| `PLATFORMS`                                                  | `linux/arm64,linux/amd64`                                    | buildx targets                                            |
-| `KUBECTL`, `KIND`                                            | `kubectl`, `kind`                                            | expected on `PATH`, never downloaded                      |
-| `KIND_CLUSTER`                                               | `simplyblock-operator-test-e2e`                              | the e2e Kind cluster                                      |
+| Variable                                   | Default                                                      | Effect                                                    |
+|--------------------------------------------|--------------------------------------------------------------|-----------------------------------------------------------|
+| `VERSION`                                  | `0.1.0`                                                      | the bundle version, and the default `IMG_TAG`             |
+| `IMG_BASE` / `IMG_TAG` / `IMG`             | `quay.io/simplyblock-io/simplyblock-operator` / `$(VERSION)` | the operator image                                        |
+| `ECR_IMG_BASE` / `ECR_IMG`                 | `public.ecr.aws/simply-block/simplyblock-operator`           | the ECR mirror                                            |
+| `BUNDLE_IMG`                               | `…/simplyblock-operator-bundle:$(VERSION)`                   | the OLM bundle image                                      |
+| `OPENSHIFT_VERSION`                        | `v4.19`                                                      | `com.redhat.openshift.versions` in the bundle annotations |
+| `CLUSTER_IMAGE_BASE` / `CLUSTER_IMAGE_TAG` | `quay.io/simplyblock-io/simplyblock` / `26.2.6-PRE`          | pinned by digest into `relatedImages`                     |
+| `SPDK_IMAGE_BASE` / `SPDK_IMAGE_TAG`       | `quay.io/simplyblock-io/ultra` / `R26.2-PRE-latest`          | same                                                      |
+| `CONTAINER_TOOL`                           | `docker`                                                     | set to `podman` to switch                                 |
+| `PLATFORMS`                                | `linux/arm64,linux/amd64`                                    | buildx targets                                            |
+| `KUBECTL`, `KIND`                          | `kubectl`, `kind`                                            | expected on `PATH`, never downloaded                      |
+| `KIND_CLUSTER`                             | `simplyblock-operator-test-e2e`                              | the e2e Kind cluster                                      |
 
 ## csi-driver/Makefile
 

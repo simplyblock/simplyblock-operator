@@ -332,8 +332,7 @@ func TestStorageClusterRoundTripsThroughTheHub(t *testing.T) {
 				CredentialsSecretRef: BackupCredentialsSecretRef{Name: "backup-credentials"},
 			},
 			VolumeMigrationSettings: &VolumeMigrationSettings{
-				Enabled:         ptr.To(true),
-				RebalancerImage: ptr.To("quay.io/simplyblock-io/rebalancer:26.2.2"),
+				Enabled: ptr.To(true),
 				DataRealignment: &DataRealignmentSettings{
 					Enabled:  ptr.To(true),
 					Interval: &metav1.Duration{Duration: 10 * 60 * 1e9},
@@ -404,7 +403,7 @@ func TestStorageClusterRoundTripsThroughTheHub(t *testing.T) {
 func TestStorageClusterRealignmentStaysOnForAClusterNobodyEdited(t *testing.T) {
 	for name, settings := range map[string]*VolumeMigrationSettings{
 		"no settings block at all":       nil,
-		"a block with no realignment":    {RebalancerImage: ptr.To("rebalancer:v1")},
+		"a block with no realignment":    {Enabled: ptr.To(true)},
 		"a realignment block with no on": {DataRealignment: &DataRealignmentSettings{MinMoves: ptr.To(int32(4))}},
 	} {
 		t.Run(name, func(t *testing.T) {

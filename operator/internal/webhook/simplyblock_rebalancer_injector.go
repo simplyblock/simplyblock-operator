@@ -123,10 +123,9 @@ func (h *SimplyblockRebalancerInjector) resolveConfig(
 			log.Info("Skipping: latency benchmark not enabled", "cluster", cr.Name)
 			return "", "", false
 		}
-		vms := volumemigration.GetConfig(cr.Spec.VolumeMigrationSettings)
-		rebalancerImage := ptr.From(vms.RebalancerImage, "")
-		if rebalancerImage == "" {
-			log.Info("Skipping: rebalancerImage not configured", "cluster", cr.Name)
+		rebalancerImage, err := volumemigration.RebalancerImage()
+		if err != nil {
+			log.Info("Skipping: the rebalancer image is unknown", "cluster", cr.Name, "reason", err.Error())
 			return "", "", false
 		}
 		return rebalancerImage, utils.SimplyblockRebalancerConfigMapName(cr.Name), true

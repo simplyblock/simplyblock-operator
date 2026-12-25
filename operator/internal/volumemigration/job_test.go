@@ -13,8 +13,6 @@ import (
 	"k8s.io/apimachinery/pkg/runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
-	"github.com/simplyblock/atlas/ptr"
-
 	simplyblockv1alpha2 "github.com/simplyblock/simplyblock-operator/api/v1alpha2"
 )
 
@@ -24,17 +22,19 @@ const (
 
 	// operatorImageEnv is the variable the chart sets to the operator's own
 	// image, and releaseOperatorImage what a release install sets it to.
-	operatorImageEnv       = "SB_OPERATOR_IMAGE"
-	releaseOperatorImage   = "quay.io/simplyblock-io/simplyblock-operator:v26.4.0-beta2"
-	releaseRebalancerImage = "quay.io/simplyblock-io/simplyblock-rebalancer:v26.4.0-beta2"
+	operatorImageEnv     = "SB_OPERATOR_IMAGE"
+	releaseOperatorImage = "quay.io/simplyblock-io/simplyblock-operator:v26.4.0-beta2"
+
+	// retiredRebalancerImageEnv is the variable that used to pin a separate
+	// rebalancer image on the operator's deployment. The rebalancer ships in
+	// the operator's image now, and the variable is no longer read.
+	retiredRebalancerImageEnv = "SIMPLYBLOCK_REBALANCER_IMAGE"
 )
 
-// clusterReporting builds a StorageCluster reporting testClusterUUID with the
-// given migration settings.
-func clusterReporting(settings *simplyblockv1alpha2.VolumeMigrationSettings) *simplyblockv1alpha2.StorageCluster {
+// clusterReporting builds a StorageCluster reporting testClusterUUID.
+func clusterReporting() *simplyblockv1alpha2.StorageCluster {
 	return &simplyblockv1alpha2.StorageCluster{
 		ObjectMeta: metav1.ObjectMeta{Name: "cluster", Namespace: testNamespace},
-		Spec:       simplyblockv1alpha2.StorageClusterSpec{VolumeMigrationSettings: settings},
 		Status:     simplyblockv1alpha2.StorageClusterStatus{UUID: testClusterUUID},
 	}
 }
@@ -51,64 +51,70 @@ func TestJobImage(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	t.Run("the cluster's pinned image is used", func(t *testing.T) {
+	t.Run("a cluster runs the operator's release", func(t *testing.T) {
 		t.Setenv(operatorImageEnv, releaseOperatorImage)
-		t.Setenv(RebalancerImageEnvVar, "registry.example.com/ignored:v9")
-		const pinned = "pinned:v1"
-		c := fake.NewClientBuilder().WithScheme(scheme).WithObjects(
-			clusterReporting(&simplyblockv1alpha2.VolumeMigrationSettings{
-				RebalancerImage: ptr.To(pinned),
-			})).Build()
+		t.Setenv(retiredRebalancerImageEnv, "")
+		c := fake.NewClientBuilder().WithScheme(scheme).WithObjects(clusterReporting()).Build()
 
 		got, err := JobImage(context.Background(), c, testNamespace, testClusterUUID)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if got != pinned {
-			t.Errorf("image = %q, want the pinned one", got)
+		if got != releaseOperatorImage {
+			t.Errorf("image = %q, want %q", got, releaseOperatorImage)
 		}
 	})
 
-	t.Run("a cluster pinning none runs the operator's release", func(t *testing.T) {
+	// The rebalancer ships in the operator's image, so a separate rebalancer
+	// image left pinned on the deployment would run a binary from a different
+	// build than the operator that schedules it.
+	t.Run("a deployment's retired rebalancer image is ignored", func(t *testing.T) {
 		t.Setenv(operatorImageEnv, releaseOperatorImage)
-		t.Setenv(RebalancerImageEnvVar, "")
-		c := fake.NewClientBuilder().WithScheme(scheme).WithObjects(
-			clusterReporting(&simplyblockv1alpha2.VolumeMigrationSettings{})).Build()
+		t.Setenv(retiredRebalancerImageEnv, "registry.example.com/rebalancer:v9")
+		c := fake.NewClientBuilder().WithScheme(scheme).WithObjects(clusterReporting()).Build()
 
 		got, err := JobImage(context.Background(), c, testNamespace, testClusterUUID)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if got != releaseRebalancerImage {
-			t.Errorf("image = %q, want %q", got, releaseRebalancerImage)
+		if got != releaseOperatorImage {
+			t.Errorf("image = %q, want the operator's own %q", got, releaseOperatorImage)
 		}
 	})
 
-	t.Run("a cluster pinning none takes the deployment's rebalancer image", func(t *testing.T) {
-		t.Setenv(operatorImageEnv, releaseOperatorImage)
-		t.Setenv(RebalancerImageEnvVar, "registry.example.com/rebalancer:v9")
-		c := fake.NewClientBuilder().WithScheme(scheme).WithObjects(clusterReporting(nil)).Build()
+	// The OLM bundle names the operator by tag and digest, and a disconnected
+	// cluster mirrors by digest. The Jobs run the operator's reference as it
+	// is, digest included, rather than a tag rebuilt from it.
+	t.Run("a digest-pinned operator runs its Jobs at that digest", func(t *testing.T) {
+		for _, operator := range []string{
+			"quay.io/simplyblock-io/simplyblock-operator:v26.4.0@sha256:" + strings.Repeat("a", 64),
+			"quay.io/simplyblock-io/simplyblock-operator@sha256:" + strings.Repeat("b", 64),
+		} {
+			t.Setenv(operatorImageEnv, operator)
+			t.Setenv(retiredRebalancerImageEnv, "")
+			c := fake.NewClientBuilder().WithScheme(scheme).WithObjects(clusterReporting()).Build()
 
-		got, err := JobImage(context.Background(), c, testNamespace, testClusterUUID)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if got != "registry.example.com/rebalancer:v9" {
-			t.Errorf("image = %q, want the deployment's", got)
+			got, err := JobImage(context.Background(), c, testNamespace, testClusterUUID)
+			if err != nil {
+				t.Fatalf("%s: %v", operator, err)
+			}
+			if got != operator {
+				t.Errorf("image = %q, want the operator's own %q", got, operator)
+			}
 		}
 	})
 
 	t.Run("a cluster that is not there runs the operator's release", func(t *testing.T) {
 		t.Setenv(operatorImageEnv, releaseOperatorImage)
-		t.Setenv(RebalancerImageEnvVar, "")
+		t.Setenv(retiredRebalancerImageEnv, "")
 		c := fake.NewClientBuilder().WithScheme(scheme).Build()
 
 		got, err := JobImage(context.Background(), c, testNamespace, testClusterUUID)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if got != releaseRebalancerImage {
-			t.Errorf("image = %q, want %q", got, releaseRebalancerImage)
+		if got != releaseOperatorImage {
+			t.Errorf("image = %q, want %q", got, releaseOperatorImage)
 		}
 	})
 
@@ -116,17 +122,18 @@ func TestJobImage(t *testing.T) {
 	// literal default is some release other than the operator's.
 	t.Run("nothing naming an image is an error", func(t *testing.T) {
 		t.Setenv(operatorImageEnv, "")
-		t.Setenv(RebalancerImageEnvVar, "")
-		c := fake.NewClientBuilder().WithScheme(scheme).WithObjects(clusterReporting(nil)).Build()
+		t.Setenv(retiredRebalancerImageEnv, "")
+		c := fake.NewClientBuilder().WithScheme(scheme).WithObjects(clusterReporting()).Build()
 
 		got, err := JobImage(context.Background(), c, testNamespace, testClusterUUID)
 		if err == nil {
 			t.Fatalf("image = %q, want an error naming what to set", got)
 		}
-		for _, name := range []string{operatorImageEnv, RebalancerImageEnvVar} {
-			if !strings.Contains(err.Error(), name) {
-				t.Errorf("error %q does not name %s", err, name)
-			}
+		if !strings.Contains(err.Error(), operatorImageEnv) {
+			t.Errorf("error %q does not name %s", err, operatorImageEnv)
+		}
+		if strings.Contains(err.Error(), retiredRebalancerImageEnv) {
+			t.Errorf("error %q names the retired %s", err, retiredRebalancerImageEnv)
 		}
 	})
 }
@@ -191,14 +198,14 @@ func TestBuildJobWithoutAnOwnerCarriesNoReference(t *testing.T) {
 // clusterTolerating builds a StorageCluster whose storage nodes tolerate one
 // taint, which is what a fleet with a dedicated storage plane looks like.
 func clusterTolerating(tolerations []corev1.Toleration) *simplyblockv1alpha2.StorageCluster {
-	cluster := clusterReporting(nil)
+	cluster := clusterReporting()
 	cluster.Spec.StorageNodes = &simplyblockv1alpha2.StorageNodesSpec{Tolerations: tolerations}
 	return cluster
 }
 
 func TestJobPlacementCarriesTheClustersTolerations(t *testing.T) {
 	t.Setenv(operatorImageEnv, releaseOperatorImage)
-	t.Setenv(RebalancerImageEnvVar, "")
+	t.Setenv(retiredRebalancerImageEnv, "")
 	// A validation Job is pinned to the node whose paths it checks. On a
 	// hyper-converged fleet that node is a tainted storage worker, and a Job
 	// tolerating nothing stays Pending until its deadline kills it, which
@@ -223,8 +230,8 @@ func TestJobPlacementCarriesTheClustersTolerations(t *testing.T) {
 	if len(placement.Tolerations) != 1 || placement.Tolerations[0].Key != "io.simplyblock.node-type" {
 		t.Errorf("the placement tolerates %+v, want the cluster's taint", placement.Tolerations)
 	}
-	if placement.Image != releaseRebalancerImage {
-		t.Errorf("the placement runs %q, want %q", placement.Image, releaseRebalancerImage)
+	if placement.Image != releaseOperatorImage {
+		t.Errorf("the placement runs %q, want %q", placement.Image, releaseOperatorImage)
 	}
 
 	job := BuildJob(JobParams{
@@ -244,7 +251,7 @@ func TestJobPlacementOfAClusterThatTakesNoTaint(t *testing.T) {
 	if err := simplyblockv1alpha2.AddToScheme(scheme); err != nil {
 		t.Fatal(err)
 	}
-	c := fake.NewClientBuilder().WithScheme(scheme).WithObjects(clusterReporting(nil)).Build()
+	c := fake.NewClientBuilder().WithScheme(scheme).WithObjects(clusterReporting()).Build()
 
 	placement, err := JobPlacementOf(context.Background(), c, testNamespace, testClusterUUID)
 	if err != nil {

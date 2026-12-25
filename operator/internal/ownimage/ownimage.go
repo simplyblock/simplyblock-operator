@@ -4,8 +4,8 @@
 // Package ownimage derives the images the operator deploys from the operator's
 // own image reference.
 //
-// Every image the operator ships beside itself (the CSI driver, the pNFS
-// metadata server, and the rebalancer the migration Jobs run) is built from the
+// Every image the operator ships beside itself (the CSI driver and the pNFS
+// metadata server) is built from the
 // same commit and pushed to the same registries under the same tag. So the
 // operator's own registry and tag, with another repository, is the image of the
 // same release. Deriving them here keeps the controllers from each carrying a
@@ -26,20 +26,15 @@ import (
 // set it to exactly what they deploy the manager from.
 const Env = "SB_OPERATOR_IMAGE"
 
-// SiblingOfOperator is repository at the operator's own registry and tag.
-//
-// It fails when Env is unset or names no tag, and the error says which, so a
-// caller can wrap it with what the image was for.
-func SiblingOfOperator(repository string) (string, error) {
+// Operator is the operator's own image reference, exactly as Env names it,
+// digest included. It is what a binary that ships in the operator's image runs
+// from, and it fails when Env is unset.
+func Operator() (string, error) {
 	operator := os.Getenv(Env)
 	if operator == "" {
 		return "", fmt.Errorf("%s is unset", Env)
 	}
-	sibling, err := Sibling(operator, repository)
-	if err != nil {
-		return "", fmt.Errorf("%s=%q cannot be turned into a %s image: %w", Env, operator, repository, err)
-	}
-	return sibling, nil
+	return operator, nil
 }
 
 // Sibling rewrites a reference to name a different repository in the same

@@ -402,14 +402,6 @@ type DataRealignmentSettings struct {
 // There is no switch here. Migration cannot be turned off: a drain, a
 // rebalance, and a device replacement are all performed by moving volumes.
 type VolumeMigrationSettings struct {
-	// RebalancerImage is the container image the migration path-validation Job
-	// and the rebalancer's latency and baseline Jobs run. It must carry
-	// nvme-cli, and for rebalancing also fio and jq.
-	// +optional
-	// +k8s:immutable
-	// +simplyblock:advanced
-	RebalancerImage *string `json:"rebalancerImage,omitempty"`
-
 	// DataRealignment tunes the post-migration realignment.
 	// +optional
 	DataRealignment *DataRealignmentSettings `json:"dataRealignment,omitempty"`
@@ -475,8 +467,7 @@ type VolumeAutoPlacementSettings struct {
 
 	// EnableLatencyBenchmark turns on fio-based NVMe-oF latency measurement
 	// through Kubernetes Jobs. It is off unless set to true. The Jobs run the
-	// rebalancer image that volume migration runs: rebalancerImage under
-	// volumeMigrationSettings, or the operator's own release.
+	// rebalancer that ships in the operator's own image.
 	// +optional
 	// +simplyblock:advanced
 	EnableLatencyBenchmark *bool `json:"enableLatencyBenchmark,omitempty"`

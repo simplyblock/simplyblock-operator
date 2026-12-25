@@ -52,13 +52,10 @@ func newScheme(t *testing.T) *runtime.Scheme {
 
 const testClusterUUID = "c03e1571-75e8-46d6-b76f-d08a4e2abe2f"
 
-func makeCluster(benchmarkEnabled bool, image string) *simplyblockv1alpha2.StorageCluster {
+func makeCluster(benchmarkEnabled bool) *simplyblockv1alpha2.StorageCluster {
 	return &simplyblockv1alpha2.StorageCluster{
 		ObjectMeta: metav1.ObjectMeta{Name: "simplyblock-cluster", Namespace: "default"},
 		Spec: simplyblockv1alpha2.StorageClusterSpec{
-			VolumeMigrationSettings: &simplyblockv1alpha2.VolumeMigrationSettings{
-				RebalancerImage: ptr.To(image),
-			},
 			VolumeAutoPlacement: &simplyblockv1alpha2.VolumeAutoPlacementSettings{
 				EnableLatencyBenchmark: ptr.To(benchmarkEnabled),
 			},
@@ -122,7 +119,8 @@ func TestClusterUUIDFromPodName(t *testing.T) {
 
 func TestSimplyblockRebalancerInjector_Handle(t *testing.T) {
 	const (
-		benchImage = "docker.io/simplyblock/simplyblock-rebalancer:test"
+		// The rebalancer runs from the operator's own image.
+		benchImage = "docker.io/simplyblock/simplyblock-operator:test"
 		podName    = "snode-spdk-pod-4420-c03e15"
 	)
 
@@ -132,20 +130,21 @@ func TestSimplyblockRebalancerInjector_Handle(t *testing.T) {
 		name        string
 		pod         *corev1.Pod
 		cluster     *simplyblockv1alpha2.StorageCluster
+		noImage     bool // SB_OPERATOR_IMAGE unset
 		wantAllowed bool
 		wantPatch   bool
 	}{
 		{
 			name:        "non-spdk app label — skipped",
 			pod:         makePod(podName, map[string]string{"app": "other-app"}, nil),
-			cluster:     makeCluster(true, benchImage),
+			cluster:     makeCluster(true),
 			wantAllowed: true,
 			wantPatch:   false,
 		},
 		{
 			name:        "no app label — skipped",
 			pod:         makePod(podName, nil, nil),
-			cluster:     makeCluster(true, benchImage),
+			cluster:     makeCluster(true),
 			wantAllowed: true,
 			wantPatch:   false,
 		},
@@ -154,42 +153,43 @@ func TestSimplyblockRebalancerInjector_Handle(t *testing.T) {
 			pod: makePod(podName, spdkLabels, map[string]string{
 				injectedAnnotation: annotationTrue,
 			}),
-			cluster:     makeCluster(true, benchImage),
+			cluster:     makeCluster(true),
 			wantAllowed: true,
 			wantPatch:   false,
 		},
 		{
 			name:        "simplyblock-rebalancer container already present — skipped",
 			pod:         makePod(podName, spdkLabels, nil, testContainerName),
-			cluster:     makeCluster(true, benchImage),
+			cluster:     makeCluster(true),
 			wantAllowed: true,
 			wantPatch:   false,
 		},
 		{
 			name:        "no matching cluster UUID — skipped",
 			pod:         makePod("snode-spdk-pod-4420-000000", spdkLabels, nil),
-			cluster:     makeCluster(true, benchImage),
+			cluster:     makeCluster(true),
 			wantAllowed: true,
 			wantPatch:   false,
 		},
 		{
 			name:        "benchmark disabled — skipped",
 			pod:         makePod(podName, spdkLabels, nil),
-			cluster:     makeCluster(false, benchImage),
+			cluster:     makeCluster(false),
 			wantAllowed: true,
 			wantPatch:   false,
 		},
 		{
-			name:        "no fio image configured — skipped",
+			name:        "operator image unknown — skipped",
 			pod:         makePod(podName, spdkLabels, nil),
-			cluster:     makeCluster(true, ""),
+			cluster:     makeCluster(true),
+			noImage:     true,
 			wantAllowed: true,
 			wantPatch:   false,
 		},
 		{
 			name:        "sidecar injected",
 			pod:         makePod(podName, spdkLabels, nil),
-			cluster:     makeCluster(true, benchImage),
+			cluster:     makeCluster(true),
 			wantAllowed: true,
 			wantPatch:   true,
 		},
@@ -197,6 +197,11 @@ func TestSimplyblockRebalancerInjector_Handle(t *testing.T) {
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
+			if tc.noImage {
+				t.Setenv("SB_OPERATOR_IMAGE", "")
+			} else {
+				t.Setenv("SB_OPERATOR_IMAGE", benchImage)
+			}
 			scheme := newScheme(t)
 			c := fake.NewClientBuilder().
 				WithScheme(scheme).
@@ -326,7 +331,7 @@ func TestTheLatencyBenchmarkStaysOptIn(t *testing.T) {
 		{
 			name:      "enableLatencyBenchmark true",
 			placement: &simplyblockv1alpha2.VolumeAutoPlacementSettings{EnableLatencyBenchmark: ptr.To(true)},
-			wantImage: "quay.io/simplyblock-io/simplyblock-rebalancer:v26.4.0-beta2",
+			wantImage: "quay.io/simplyblock-io/simplyblock-operator:v26.4.0-beta2",
 		},
 	}
 	for _, tc := range cases {

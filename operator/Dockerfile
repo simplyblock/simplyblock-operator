@@ -74,6 +74,16 @@ RUN --mount=type=cache,target=/root/.cache/go-build \
     GOOS=${TARGETOS:-linux} GOARCH=${TARGETARCH} \
     go build -o conversion-webhook ./cmd/conversion-webhook
 
+# The rebalancer ships in this image too, for the same reason as the probe: the
+# migration Jobs, the latency baseline Job, and the injected sidecar run the
+# image the operator names, which is its own, so the binary on a worker is
+# always the operator's release. CGO is off: it shells out to nvme-cli and fio
+# and does no crypto of its own.
+RUN --mount=type=cache,target=/root/.cache/go-build \
+    --mount=type=cache,target=/go/pkg/mod \
+    CGO_ENABLED=0 GOOS=${TARGETOS:-linux} GOARCH=${TARGETARCH} \
+    go build -o simplyblock-rebalancer ./cmd/simplyblock-rebalancer
+
 # Use Red Hat UBI10 minimal as runtime base (required for Red Hat certification).
 # ubi10-minimal includes glibc, which is required for CGO-linked binaries (BoringCrypto).
 FROM registry.access.redhat.com/ubi10/ubi-minimal:10.2@sha256:f0c7b9ae9914fcf183e7c36fc46864903c2d2caf3af327421913ae54b3d29e94
@@ -84,9 +94,40 @@ ARG RELEASE=1
 # Apply all available security patches from the UBI10 repositories. iputils is
 # what the storage network probe runs: arping for the duplicate-address check,
 # and ping for the peers. The probe pods run this image.
-# Changes daily in CI, so the package update below is not served from cache forever.
+# Changes daily in CI, so the package updates below are not served from cache forever.
 ARG CACHE_KEY
 RUN echo "cache key: ${CACHE_KEY}" && microdnf update -y && microdnf install -y iputils && microdnf clean all
+
+# fio and nvme-cli are what the rebalancer runs: nvme-cli connects and lists
+# the NVMe-oF paths, and fio measures them through its libaio engine, which
+# EL10 packages separately and only as a weak dependency of fio. UBI carries
+# neither tool, so they come from Oracle Linux 10, a rebuild of the same RHEL 10
+# sources. Each Oracle repository offers only those packages (includepkgs), so
+# every dependency still resolves from UBI, and the definitions are removed
+# afterward. The packages are checked against Oracle's release key, and the key
+# against the checksum pinned here, so a substituted key fails the build.
+ARG OL10_KEY_SHA256=9badfdf6c90098658e3154fed1b8d4d0eefd19c193982b27c68f6a73a1b21695
+RUN curl -fsSL -o /etc/pki/rpm-gpg/RPM-GPG-KEY-oracle-ol10 https://yum.oracle.com/RPM-GPG-KEY-oracle-ol10 \
+    && echo "${OL10_KEY_SHA256}  /etc/pki/rpm-gpg/RPM-GPG-KEY-oracle-ol10" | sha256sum -c - \
+    && rpm --import /etc/pki/rpm-gpg/RPM-GPG-KEY-oracle-ol10 \
+    && printf '%s\n' \
+         '[ol10_baseos]' \
+         'name=Oracle Linux 10 BaseOS' \
+         'baseurl=https://yum.oracle.com/repo/OracleLinux/OL10/baseos/latest/$basearch/' \
+         'gpgkey=file:///etc/pki/rpm-gpg/RPM-GPG-KEY-oracle-ol10' \
+         'gpgcheck=1' \
+         'includepkgs=nvme-cli' \
+         '' \
+         '[ol10_appstream]' \
+         'name=Oracle Linux 10 AppStream' \
+         'baseurl=https://yum.oracle.com/repo/OracleLinux/OL10/appstream/$basearch/' \
+         'gpgkey=file:///etc/pki/rpm-gpg/RPM-GPG-KEY-oracle-ol10' \
+         'gpgcheck=1' \
+         'includepkgs=fio fio-engine-libaio' \
+         > /etc/yum.repos.d/ol10.repo \
+    && microdnf install -y --nodocs --setopt=install_weak_deps=0 fio fio-engine-libaio nvme-cli \
+    && rm -f /etc/yum.repos.d/ol10.repo \
+    && microdnf clean all
 
 # Required labels for Red Hat certification (preflight check operator).
 LABEL name="simplyblock-operator" \
@@ -102,13 +143,17 @@ COPY --from=builder /workspace/manager .
 # On PATH, because the probe Job names it by name rather than by path.
 COPY --from=builder /workspace/simplyblock-nodeprobe /usr/local/bin/simplyblock-nodeprobe
 COPY --from=builder /workspace/conversion-webhook /usr/local/bin/conversion-webhook
+# On PATH, because every pod that runs it names it by name rather than by path.
+COPY --from=builder /workspace/simplyblock-rebalancer /usr/local/bin/simplyblock-rebalancer
 COPY LICENSE /licenses/LICENSE
 
-# The manager runs unprivileged as this user. The probe pod overrides it: it
-# runs as root because a container's device cgroup denies opening block devices
-# otherwise, and because the host's mount table is PID 1's and readable by the
-# user PID 1 runs as. See internal/nodeprobe/job.go for what that buys and what
-# bounds it.
+# The manager runs unprivileged as this user. The probe pod and every
+# rebalancer pod override it. The rebalancer runs privileged as root because it
+# connects NVMe-oF paths and opens raw block devices
+# (volumemigration.PrivilegedAsRoot). The probe runs as root because a
+# container's device cgroup denies opening block devices otherwise, and because
+# the host's mount table is PID 1's and readable by the user PID 1 runs as. See
+# internal/nodeprobe/job.go for what that buys and what bounds it.
 USER 65532:65532
 
 ENTRYPOINT ["/manager"]

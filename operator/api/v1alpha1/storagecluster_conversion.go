@@ -735,14 +735,14 @@ func migrationSettingsToHub(s *VolumeMigrationSettings) *v1alpha2.VolumeMigratio
 	if s == nil {
 		return nil
 	}
-	out := v1alpha2.VolumeMigrationSettings{RebalancerImage: s.RebalancerImage}
+	var out v1alpha2.VolumeMigrationSettings
 	if r := s.DataRealignment; r != nil && (r.Interval != nil || r.MinMoves != nil) {
 		out.DataRealignment = &v1alpha2.DataRealignmentSettings{
 			Interval: r.Interval,
 			MinMoves: r.MinMoves,
 		}
 	}
-	if out.RebalancerImage == nil && out.DataRealignment == nil {
+	if out.DataRealignment == nil {
 		return nil
 	}
 	return &out
@@ -752,7 +752,7 @@ func migrationSettingsFromHub(s *v1alpha2.VolumeMigrationSettings) *VolumeMigrat
 	if s == nil {
 		return nil
 	}
-	out := VolumeMigrationSettings{RebalancerImage: s.RebalancerImage}
+	var out VolumeMigrationSettings
 	if r := s.DataRealignment; r != nil {
 		out.DataRealignment = &DataRealignmentSettings{Interval: r.Interval, MinMoves: r.MinMoves}
 	}

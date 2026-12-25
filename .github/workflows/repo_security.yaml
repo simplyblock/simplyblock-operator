@@ -53,6 +53,11 @@ jobs:
           - component: csi
             image: docker.io/simplyblock/spdkcsi
             internal_image: registry.simplyblock.ai/simplyblock/spdkcsi
+        # main ships the rebalancer in the operator image, which the operator
+        # scan covers. The release lines still publish it as its own image.
+        exclude:
+          - line: main
+            component: rebalancer
 
     steps:
       # The first checkout only supplies git remote access for the tag lookup.
