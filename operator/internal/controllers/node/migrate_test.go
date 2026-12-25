@@ -24,6 +24,7 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"time"
 
 	corev1 "k8s.io/api/core/v1"
 	discoveryv1 "k8s.io/api/discovery/v1"
@@ -917,5 +918,87 @@ func TestANodeAlreadyOnlineOnTheTargetIsNotRestarted(t *testing.T) {
 	}
 	if len(api.restarts) != 0 {
 		t.Errorf("%d restarts were issued against a node that is where it is wanted", len(api.restarts))
+	}
+}
+
+// Regression: 2026-12-25, simplyblock-operator#1320. A relocation onto a worker
+// whose one slot another node of the cluster filled went through Preparing and
+// was refused only by the control plane's restart call, for want of a free
+// group of cores. Whether the node being moved survives that depends on the
+// order the control plane checks in, so the operation asks before it asks
+// anything of the control plane.
+func TestATargetWhoseSlotIsFilledIsRefused(t *testing.T) {
+	r, _ := anOpsWorld(t, aControlPlane(), aWorker(opsTarget, true), aNodeOfTheClusterOn("a-peer", opsTarget))
+
+	_, err := performing(t, r, aRelocation(), stepPreparing)
+
+	var fatal *terminalStepError
+	if !errors.As(err, &fatal) || !strings.Contains(err.Error(), "a-peer") {
+		t.Errorf("err = %v, want the terminal kind naming the node that fills the target", err)
+	}
+}
+
+// A removed node keeps its object, and its worker with it. It runs nothing
+// there, so the worker it was removed from is free to take a relocation.
+func TestARemovedNodeDoesNotFillTheTarget(t *testing.T) {
+	removed := aNodeOfTheClusterOn("a-removed-peer", opsTarget)
+	removed.Status.Phase = simplyblockv1alpha2.StorageNodePhaseRemoved
+	r, _ := anOpsWorld(t, aControlPlane(), aWorker(opsTarget, true), removed)
+
+	_, err := performing(t, r, aRelocation(), stepPreparing)
+
+	var fatal *terminalStepError
+	if errors.As(err, &fatal) {
+		t.Errorf("err = %v, want the target taken although a removed node names it", err)
+	}
+}
+
+// A migrated node keeps its slot, so it is that slot the target has to have
+// free. A node in another slot of the target is no obstacle.
+func TestATargetHostingANodeInAnotherSlotIsNotRefused(t *testing.T) {
+	peer := aNodeOfTheClusterOn("a-peer", opsTarget)
+	peer.Spec.Slot = ptr.To(int32(1))
+	r, _ := anOpsWorld(t, aControlPlane(), aWorker(opsTarget, true), peer)
+
+	_, err := performing(t, r, aRelocation(), stepPreparing)
+
+	var fatal *terminalStepError
+	if errors.As(err, &fatal) {
+		t.Errorf("err = %v, want the target taken while the node's own slot is free on it", err)
+	}
+}
+
+// A node that is being deleted runs under its finalizer until its removal has
+// succeeded, and holds its cores until then.
+func TestANodeBeingDeletedStillFillsItsSlot(t *testing.T) {
+	leaving := aNodeOfTheClusterOn("a-leaving-peer", opsTarget)
+	leaving.DeletionTimestamp = &metav1.Time{Time: time.Now()}
+	leaving.Finalizers = []string{NodeFinalizer}
+	r, _ := anOpsWorld(t, aControlPlane(), aWorker(opsTarget, true), leaving)
+
+	_, err := performing(t, r, aRelocation(), stepPreparing)
+
+	var fatal *terminalStepError
+	if !errors.As(err, &fatal) || !strings.Contains(err.Error(), "a-leaving-peer") {
+		t.Errorf("err = %v, want the terminal kind naming the node still on the target", err)
+	}
+}
+
+// A node is re-pointed only once it has arrived, so of two relocations aimed
+// at one free slot each would find it free.
+func TestASlotAnotherRunningRelocationIsFillingIsRefused(t *testing.T) {
+	other := anOperation("another-relocation", simplyblockv1alpha2.StorageNodeOpsActionMigrate)
+	other.Spec.NodeRef = "a-peer"
+	other.Spec.Migrate = &simplyblockv1alpha2.MigrateSpec{TargetWorkerNode: opsTarget}
+	other.Status.Phase = simplyblockv1alpha2.StorageNodeOpsPhaseRunning
+	other.Status.Step.State = string(stepRelocating)
+	r, _ := anOpsWorld(t, aControlPlane(), aWorker(opsTarget, true),
+		aNodeOfTheClusterOn("a-peer", "worker-9"), other)
+
+	_, err := performing(t, r, aRelocation(), stepPreparing)
+
+	var fatal *terminalStepError
+	if !errors.As(err, &fatal) || !strings.Contains(err.Error(), "another-relocation") {
+		t.Errorf("err = %v, want the terminal kind naming the relocation that is filling the slot", err)
 	}
 }
