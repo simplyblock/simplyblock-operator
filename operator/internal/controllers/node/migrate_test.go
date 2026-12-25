@@ -24,6 +24,7 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"time"
 
 	corev1 "k8s.io/api/core/v1"
 	discoveryv1 "k8s.io/api/discovery/v1"
@@ -926,7 +927,7 @@ func TestANodeAlreadyOnlineOnTheTargetIsNotRestarted(t *testing.T) {
 // group of cores. Whether the node being moved survives that depends on the
 // order the control plane checks in, so the operation asks before it asks
 // anything of the control plane.
-func TestATargetWhoseSlotsAreAllFilledIsRefused(t *testing.T) {
+func TestATargetWhoseSlotIsFilledIsRefused(t *testing.T) {
 	r, _ := anOpsWorld(t, aControlPlane(), aWorker(opsTarget, true), aNodeOfTheClusterOn("a-peer", opsTarget))
 
 	_, err := performing(t, r, aRelocation(), stepPreparing)
@@ -952,24 +953,52 @@ func TestARemovedNodeDoesNotFillTheTarget(t *testing.T) {
 	}
 }
 
-// A worker runs one node for each socket the cluster uses and each node of a
-// socket, so a second slot on the target is room for the relocation.
-func TestATargetWithAFreeSlotIsNotRefusedForTheNodeItHosts(t *testing.T) {
-	r, apiClient := anOpsWorld(t, aControlPlane(), aWorker(opsTarget, true), aNodeOfTheClusterOn("a-peer", opsTarget))
-	var cluster simplyblockv1alpha2.StorageCluster
-	key := client.ObjectKey{Namespace: opsNamespace, Name: opsCluster}
-	if err := apiClient.Get(context.Background(), key, &cluster); err != nil {
-		t.Fatalf("reading the cluster: %v", err)
-	}
-	cluster.Spec.StorageNodes = &simplyblockv1alpha2.StorageNodesSpec{SocketsToUse: []string{"0", "1"}}
-	if err := apiClient.Update(context.Background(), &cluster); err != nil {
-		t.Fatalf("giving the cluster a second socket: %v", err)
-	}
+// A migrated node keeps its slot, so it is that slot the target has to have
+// free. A node in another slot of the target is no obstacle.
+func TestATargetHostingANodeInAnotherSlotIsNotRefused(t *testing.T) {
+	peer := aNodeOfTheClusterOn("a-peer", opsTarget)
+	peer.Spec.Slot = ptr.To(int32(1))
+	r, _ := anOpsWorld(t, aControlPlane(), aWorker(opsTarget, true), peer)
 
 	_, err := performing(t, r, aRelocation(), stepPreparing)
 
 	var fatal *terminalStepError
 	if errors.As(err, &fatal) {
-		t.Errorf("err = %v, want the target taken while one of its two slots is free", err)
+		t.Errorf("err = %v, want the target taken while the node's own slot is free on it", err)
+	}
+}
+
+// A node that is being deleted runs under its finalizer until its removal has
+// succeeded, and holds its cores until then.
+func TestANodeBeingDeletedStillFillsItsSlot(t *testing.T) {
+	leaving := aNodeOfTheClusterOn("a-leaving-peer", opsTarget)
+	leaving.DeletionTimestamp = &metav1.Time{Time: time.Now()}
+	leaving.Finalizers = []string{NodeFinalizer}
+	r, _ := anOpsWorld(t, aControlPlane(), aWorker(opsTarget, true), leaving)
+
+	_, err := performing(t, r, aRelocation(), stepPreparing)
+
+	var fatal *terminalStepError
+	if !errors.As(err, &fatal) || !strings.Contains(err.Error(), "a-leaving-peer") {
+		t.Errorf("err = %v, want the terminal kind naming the node still on the target", err)
+	}
+}
+
+// A node is re-pointed only once it has arrived, so of two relocations aimed
+// at one free slot each would find it free.
+func TestASlotAnotherRunningRelocationIsFillingIsRefused(t *testing.T) {
+	other := anOperation("another-relocation", simplyblockv1alpha2.StorageNodeOpsActionMigrate)
+	other.Spec.NodeRef = "a-peer"
+	other.Spec.Migrate = &simplyblockv1alpha2.MigrateSpec{TargetWorkerNode: opsTarget}
+	other.Status.Phase = simplyblockv1alpha2.StorageNodeOpsPhaseRunning
+	other.Status.Step.State = string(stepRelocating)
+	r, _ := anOpsWorld(t, aControlPlane(), aWorker(opsTarget, true),
+		aNodeOfTheClusterOn("a-peer", "worker-9"), other)
+
+	_, err := performing(t, r, aRelocation(), stepPreparing)
+
+	var fatal *terminalStepError
+	if !errors.As(err, &fatal) || !strings.Contains(err.Error(), "another-relocation") {
+		t.Errorf("err = %v, want the terminal kind naming the relocation that is filling the slot", err)
 	}
 }

@@ -151,14 +151,14 @@ func (r *StorageNodeOpsReconciler) migratePrepare(
 	// restart call refuses a target with no free group of cores too, and what
 	// becomes of the node then is the control plane's to decide
 	// (simplyblock-operator#1320).
-	filling, err := r.nodesFilling(ctx, node, target)
+	filling, err := r.nodesFillingTheSlot(ctx, ops, node, target)
 	if err != nil {
 		return false, err
 	}
-	if slots := slotsPerWorker(cluster); len(filling) >= slots {
-		return false, fatalf("target worker %s runs %d storage node(s) of cluster %s, and node(s) %s "+
-			"already fill them: migrate to a worker with a free slot", target, slots,
-			node.Spec.ClusterRef, strings.Join(filling, ", "))
+	if len(filling) > 0 {
+		return false, fatalf("slot %d of target worker %s is taken by %s of cluster %s, and a "+
+			"migrated node keeps its slot: migrate to a worker on which that slot is free",
+			slotOf(node), target, strings.Join(filling, ", "), node.Spec.ClusterRef)
 	}
 
 	if !workerReady(&worker) {
@@ -464,42 +464,72 @@ func (r *StorageNodeOpsReconciler) clusterWorkers(
 	return workers, nil
 }
 
-// slotsPerWorker is how many storage nodes of the cluster one worker runs: one
-// for each socket the cluster uses and each node of a socket (slotSocket).
-func slotsPerWorker(cluster *simplyblockv1alpha2.StorageCluster) int {
-	sockets, perSocket := 1, 1
-	if workload := cluster.Spec.StorageNodes; workload != nil {
-		if len(workload.SocketsToUse) > 0 {
-			sockets = len(workload.SocketsToUse)
-		}
-		if workload.NodesPerSocket != nil && *workload.NodesPerSocket > 0 {
-			perSocket = int(*workload.NodesPerSocket)
-		}
+// slotOf is the slot a node fills on its worker, the first when it names none.
+func slotOf(node *simplyblockv1alpha2.StorageNode) int32 {
+	if node.Spec.Slot == nil {
+		return 0
 	}
-	return sockets * perSocket
+	return *node.Spec.Slot
 }
 
-// nodesFilling names the nodes of the moved node's cluster that run on a
-// worker, the moved node aside.
+// nodesFillingTheSlot names what holds the moved node's slot on a worker: the
+// nodes of its cluster that are there in that slot, and the nodes another
+// Migrate that has started is bringing there.
+//
+// It is the slot and not a count of the worker's nodes, because a relocation
+// re-points the worker and leaves the slot as it was (repointTopology): a
+// worker with a free slot of another number has no room for this node.
 //
 // A removed node keeps its object and the worker it names, and runs nothing
-// there, so it fills no slot. Neither does one that is being deleted.
-func (r *StorageNodeOpsReconciler) nodesFilling(
-	ctx context.Context, moved *simplyblockv1alpha2.StorageNode, worker string,
+// there, so it fills no slot. A node that is being deleted still does: it runs
+// under its finalizer until its removal has succeeded.
+//
+// A node on its way is counted because it is re-pointed only when it has
+// arrived, so two relocations aimed at one free slot would each find it free.
+//
+// What is read is what the objects say. A node the control plane runs on a
+// worker its object does not name, after a Migrate that timed out with its
+// restart landed, is not seen here, and neither is a node of another cluster
+// on the same worker. The control plane's own refusal still stands behind both.
+func (r *StorageNodeOpsReconciler) nodesFillingTheSlot(
+	ctx context.Context,
+	ops *simplyblockv1alpha2.StorageNodeOps,
+	moved *simplyblockv1alpha2.StorageNode,
+	worker string,
 ) ([]string, error) {
 	var nodes simplyblockv1alpha2.StorageNodeList
 	if err := r.List(ctx, &nodes, client.InNamespace(moved.Namespace)); err != nil {
 		return nil, fmt.Errorf("list the cluster's nodes: %w", err)
 	}
+	var operations simplyblockv1alpha2.StorageNodeOpsList
+	if err := r.List(ctx, &operations, client.InNamespace(moved.Namespace)); err != nil {
+		return nil, fmt.Errorf("list the operations: %w", err)
+	}
+	arriving := map[string]string{}
+	for i := range operations.Items {
+		other := &operations.Items[i]
+		if other.Name == ops.Name || other.Status.Step.State == "" || terminalOps(other.Status.Phase) ||
+			other.Spec.Action != simplyblockv1alpha2.StorageNodeOpsActionMigrate ||
+			other.Spec.MigrateParams().TargetWorkerNode != worker {
+			continue
+		}
+		arriving[other.Spec.NodeRef] = other.Name
+	}
+
 	var filling []string
 	for i := range nodes.Items {
 		peer := &nodes.Items[i]
-		if peer.Spec.ClusterRef != moved.Spec.ClusterRef || peer.Spec.WorkerNode != worker ||
-			peer.Name == moved.Name || !peer.DeletionTimestamp.IsZero() ||
-			peer.Status.Phase == simplyblockv1alpha2.StorageNodePhaseRemoved {
+		if peer.Spec.ClusterRef != moved.Spec.ClusterRef || peer.Name == moved.Name ||
+			peer.Status.Phase == simplyblockv1alpha2.StorageNodePhaseRemoved ||
+			slotOf(peer) != slotOf(moved) {
 			continue
 		}
-		filling = append(filling, peer.Name)
+		switch migration, onItsWay := arriving[peer.Name]; {
+		case peer.Spec.WorkerNode == worker:
+			filling = append(filling, "node "+peer.Name)
+		case onItsWay:
+			filling = append(filling, "node "+peer.Name+", which operation "+migration+" is moving there")
+		}
 	}
 	slices.Sort(filling)
 	return filling, nil

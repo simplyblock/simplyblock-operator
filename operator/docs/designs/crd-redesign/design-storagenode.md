@@ -2294,14 +2294,20 @@ not on OpenShift and is not waited on. A target that is not `Ready` is refused
 before it has been labeled and waited on after, because the reboot is the
 preparation.
 
-**`Preparing` refuses a target with no free slot.** A worker runs one node of the
-cluster for each socket in `socketsToUse` and each of `nodesPerSocket`. A target
-on which that many other nodes of the cluster already run is refused before it
-is written or labeled, and the message names those nodes. A node in phase
-`Removed`, or one that is being deleted, runs nothing on its worker and fills no
-slot. The control plane refuses such a restart as well, for want of a free group
-of cores, and the operation does not rely on that: by then the restart call has
-been made, and what becomes of the node is the control plane's to decide.
+**`Preparing` refuses a target on which the node's slot is taken.** A relocation
+re-points the worker and leaves `spec.slot` as it was, so the target has to have
+that slot free, and a free slot of another number is no room for the node. The
+slot is taken by a node of the cluster that names the target in the same slot,
+and by one that another Migrate, already started, is moving there, because a
+node is re-pointed only once it has arrived. A node in phase `Removed` runs
+nothing on its worker and fills no slot. A node that is being deleted still
+does, until its removal has succeeded. The target is refused before it is
+written or labeled, and the message names what holds the slot. The control plane
+refuses such a restart as well, for want of a free group of cores, and the
+operation does not rely on that: by then the restart call has been made, and
+what becomes of the node is the control plane's to decide. The check reads the
+objects. A node the control plane runs on a worker its object does not name, and
+a node of another cluster on the target, are left to the control plane's refusal.
 
 **`AwaitingNode` completes on where the node is, and not only on its status.** A
 relocation restart that fails leaves the node `offline`, and the control plane's
