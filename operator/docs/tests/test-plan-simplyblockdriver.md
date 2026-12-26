@@ -289,6 +289,28 @@ report both versions and emit no event. `U-24` is the row that holds design §5'
 replaces every node plugin in the cluster, and doing that as a side effect of a
 control-plane upgrade is the surprise the design declines to build.
 
+
+### Remote Storage Clusters
+
+File: `operator/internal/controllers/driver/remote_clusters_test.go`
+
+`spec.remoteClusters` lists storage clusters whose control plane runs outside
+this Kubernetes cluster. `site` says which site each belongs to: a cluster that
+runs the CSI driver only, on a cluster that runs its storage, lists its own
+site's cluster as `Local` and the other site's as `Peer`, so a group promote of
+the peer's group fails over from this site's copies.
+
+| #     | Scenario                                                                                                      | Type     | Test                                                      |
+|-------|---------------------------------------------------------------------------------------------------------------|----------|-----------------------------------------------------------|
+| U-118 | Two remote clusters get an entry each, with their own endpoint and secret, both Connected                     | Positive | `TestRemoteClustersAreWrittenIntoTheCSISecret`            |
+| U-119 | A refused secret is Unauthorized and keeps its entry                                                          | Negative | `TestARefusedClusterSecretIsUnauthorizedAndKeepsItsEntry` |
+| U-120 | A missing credentials Secret writes no entry                                                                  | Negative | `TestAMissingCredentialsSecretWritesNoEntry`              |
+| U-121 | A removed item removes only its own entry                                                                     | Positive | `TestARemovedItemRemovesOnlyItsOwnEntry`                  |
+| U-122 | Removing a cluster that still has volumes warns                                                               | Boundary | `TestRemovingAClusterWithVolumesWarns`                    |
+| U-123 | A remote cluster a StorageCluster here already manages is a conflict                                          | Negative | `TestARemoteClusterThatIsLocalIsAConflict`                |
+| U-124 | Deleting the driver removes its remote entries                                                                | Positive | `TestDeletingTheDriverRemovesItsRemoteEntries`            |
+| U-125 | `site: Local` and `site: Peer` mark the entries local and peer, which stay the driver's to replace and remove | Positive | `TestARemoteClustersSiteMarksItsEntryLocalOrPeer`         |
+
 ---
 
 ## 2. Integration Tests
@@ -439,11 +461,11 @@ row for.
 
 | Class       | Scenarios | Covered | Not covered |
 |-------------|-----------|---------|-------------|
-| Unit        | 103       | 66      | 37          |
+| Unit        | 111       | 74      | 37          |
 | Integration | 23        | 0       | 23          |
 | E2E         | 13        | 0       | 13          |
 | Manual      | 3         | 0       | 3           |
-| **Total**   | **142**   | **66**  | **76**      |
+| **Total**   | **150**   | **74**  | **76**      |
 
 `I-12`, `U-74`, and `U-69` to `U-71` are superseded or retired and are not in the
 counts.

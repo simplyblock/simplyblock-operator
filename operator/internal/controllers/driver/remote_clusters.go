@@ -158,6 +158,9 @@ func (r *SimplyblockDriverReconciler) checkRemoteCluster(
 		ClusterEndpoint: item.Endpoint,
 		ClusterSecret:   secret,
 		ClusterCA:       bundle,
+		Local:           item.Site == simplyblockv1alpha2.RemoteStorageClusterSiteLocal,
+		Peer:            item.Site == simplyblockv1alpha2.RemoteStorageClusterSitePeer,
+		Remote:          true,
 	}, nil
 }
 
@@ -246,8 +249,8 @@ func remoteStateOf(err error) (simplyblockv1alpha2.RemoteStorageClusterState, st
 	return simplyblockv1alpha2.RemoteStorageClusterUnreachable, err.Error()
 }
 
-// writeRemoteEntries upserts entries and drops the removed cluster IDs. A local
-// entry is never replaced or dropped, because a StorageCluster owns it.
+// writeRemoteEntries upserts entries and drops the removed cluster IDs. An entry
+// a StorageCluster owns is never replaced or dropped.
 func writeRemoteEntries(creds *clustercontroller.CSICredentials, entries []clustercontroller.CSIClusterEntry, removed []string) {
 	for _, entry := range entries {
 		i := slices.IndexFunc(creds.Clusters, func(e clustercontroller.CSIClusterEntry) bool {
@@ -256,13 +259,19 @@ func writeRemoteEntries(creds *clustercontroller.CSICredentials, entries []clust
 		switch {
 		case i < 0:
 			creds.Clusters = append(creds.Clusters, entry)
-		case !creds.Clusters[i].Local:
+		case !storageClusterOwned(creds.Clusters[i]):
 			creds.Clusters[i] = entry
 		}
 	}
 	creds.Clusters = slices.DeleteFunc(creds.Clusters, func(e clustercontroller.CSIClusterEntry) bool {
-		return !e.Local && slices.Contains(removed, e.ClusterID)
+		return !storageClusterOwned(e) && slices.Contains(removed, e.ClusterID)
 	})
+}
+
+// storageClusterOwned is whether a StorageCluster in this Kubernetes cluster
+// wrote the entry: Local, and not written for spec.remoteClusters.
+func storageClusterOwned(e clustercontroller.CSIClusterEntry) bool {
+	return e.Local && !e.Remote
 }
 
 // removeRemoteEntries drops the entries this driver wrote, when it is deleted.
@@ -284,7 +293,7 @@ func (r *SimplyblockDriverReconciler) removeRemoteEntries(
 	})
 }
 
-// localClusterIDs is the cluster IDs a StorageCluster wrote a local entry for.
+// localClusterIDs is the cluster IDs a StorageCluster wrote an entry for.
 func (r *SimplyblockDriverReconciler) localClusterIDs(ctx context.Context, namespace string) (map[string]bool, error) {
 	ids := map[string]bool{}
 	creds, err := r.readCSICredentials(ctx, namespace)
@@ -292,7 +301,7 @@ func (r *SimplyblockDriverReconciler) localClusterIDs(ctx context.Context, names
 		return nil, err
 	}
 	for _, e := range creds.Clusters {
-		if e.Local {
+		if storageClusterOwned(e) {
 			ids[e.ClusterID] = true
 		}
 	}

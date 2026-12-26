@@ -311,8 +311,10 @@ func (r *ReplicationPairReconciler) reconcileDelete(
 	return ctrl.Result{}, client.IgnoreNotFound(r.Update(ctx, pair))
 }
 
-// ensureBackendTarget checks for an existing backend ReplicationTarget for this pair's
-// target cluster; creates one if absent. Returns the target's backend UUID.
+// ensureBackendTarget returns the backend UUID of the ReplicationTarget for this
+// pair's target cluster and pool, and creates the target when there is none. A
+// target into another pool is not this pair's, because its copies would land
+// elsewhere.
 func (r *ReplicationPairReconciler) ensureBackendTarget(
 	ctx context.Context,
 	pair *simplyblockv1alpha1.ReplicationPair,
@@ -334,16 +336,20 @@ func (r *ReplicationPairReconciler) ensureBackendTarget(
 		return "", fmt.Errorf("unmarshal replication/targets response: %w", err)
 	}
 	for _, t := range targets {
-		if t.TargetClusterID == targetUUID {
+		if t.TargetClusterID == targetUUID && t.TargetPoolUUID == pair.Spec.TargetPoolUUID {
 			return t.ID, nil
 		}
 	}
 
-	// Not found — create.
-	reqBody := map[string]interface{}{
-		"target_name":       fmt.Sprintf("simplyblock-repl-%s", pair.Spec.TargetCluster),
-		"target_cluster_id": targetUUID,
+	// Not found, so create it. The name is unique per source cluster, so a
+	// target into a pool carries the pool in it.
+	name := fmt.Sprintf("simplyblock-repl-%s", pair.Spec.TargetCluster)
+	reqBody := map[string]interface{}{"target_cluster_id": targetUUID}
+	if pool := pair.Spec.TargetPoolUUID; pool != "" {
+		name += "-" + pool
+		reqBody["target_pool_id"] = pool
 	}
+	reqBody["target_name"] = name
 	if peer != nil {
 		// The control plane checks the target through the peer's /info
 		// instead of its own database (sbcli: add_target(peer=...)).

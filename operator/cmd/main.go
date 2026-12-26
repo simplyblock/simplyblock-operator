@@ -1344,6 +1344,12 @@ func main() {
 	fenceBackend := &sitecp.Resolver{
 		Endpoint:   controlplanecontroller.NewEndpointResolver(mgr.GetClient(), operatorNamespace),
 		Credential: controlplanecontroller.NewCredentialResolver(mgr.GetClient(), operatorNamespace),
+		// A cluster that runs the CSI driver only fences on its storage
+		// host's control plane. Read uncached: a fence is rare.
+		StorageHost: func(ctx context.Context) (sitecp.Host, bool) {
+			e, ok := clustercontroller.StorageHostEntry(ctx, mgr.GetAPIReader(), operatorNamespace)
+			return sitecp.Host{Endpoint: e.ClusterEndpoint, Secret: e.ClusterSecret, CABundle: e.ClusterCA}, ok
+		},
 	}
 	if cfg, err := webapi.ControlPlaneConfig(); err == nil {
 		fenceBackend.Transport = cfg.Transport

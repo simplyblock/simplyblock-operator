@@ -235,6 +235,11 @@ type CSIClusterEntry struct {
 	// ClusterCA is the PEM CA bundle a remote cluster's endpoint is verified
 	// against, in place of the driver's TLS settings. Empty is those settings.
 	ClusterCA string `json:"cluster_ca,omitempty"`
+	// Remote marks an entry a SimplyblockDriver wrote for spec.remoteClusters.
+	// Such an entry may be Local (its site's storage, run by another
+	// Kubernetes cluster) and still be the driver's to replace and remove; a
+	// Local entry without it is a StorageCluster's.
+	Remote bool `json:"remote,omitempty"`
 }
 
 // +kubebuilder:rbac:groups=storage.simplyblock.io,resources=storageclusters,verbs=get;list;watch;create;update;patch;delete

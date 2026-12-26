@@ -35,6 +35,9 @@ type replicationTargetEntry struct {
 	ID              string `json:"id"`
 	TargetClusterID string `json:"target_cluster_id"`
 	TargetName      string `json:"target_name"`
+	// TargetPoolUUID is the pool the target's copies land in. It is empty when
+	// the target cluster chooses.
+	TargetPoolUUID string `json:"target_pool_uuid"`
 }
 
 // replicationPolicyEntry is a single item from GET /api/v2/replication/policies.

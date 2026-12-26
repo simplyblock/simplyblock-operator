@@ -631,6 +631,19 @@ spec:
                           - message: endpoint must be an http or https URL
                             rule: isURL(self) && url(self).getScheme() in ['https',
                               'http']
+                        site:
+                          description: |-
+                            Site is which site the cluster belongs to, for disaster recovery between
+                            two sites that each run their own control plane. A cluster that runs the
+                            CSI driver only lists its own site's storage cluster as Local and the
+                            other site's as Peer: promoting a volume group of the Peer cluster then
+                            fails it over from the copies on this site's control plane, which is
+                            what a failover needs while the other site is unreachable. Unset: the
+                            cluster is used as named, on its own control plane.
+                          enum:
+                          - Local
+                          - Peer
+                          type: string
                       required:
                       - clusterID
                       - credentialsSecretRef
