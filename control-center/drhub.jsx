@@ -325,14 +325,15 @@ const SITE_COLS = [
   {k: "name", label: "Site", flex: 1},
   {k: "cluster", label: "Managed cluster", note: "empty uses the site name.", flex: 1.2},
   {k: "zone", label: "Zone", note: "sync plans only.", flex: 0.8},
-  {k: "region", label: "Region", flex: 0.8}
+  {k: "region", label: "Region", flex: 0.8},
+  {k: "storageHost", label: "Storage host", note: "empty: the storage runs in the cluster.", flex: 1}
 ];
 const SITE_RE = /^[a-z0-9]([-a-z0-9]*[a-z0-9])?$/;
-const emptySite = () => ({name: "", cluster: "", zone: "", region: ""});
+const emptySite = () => ({name: "", cluster: "", zone: "", region: "", storageHost: ""});
 const nb = s => String(s || "").replace(/\s+/g, "");
 const sitesSpec = rows => typeof rows === "string" ? parseSites(rows)
   : (rows || []).filter(r => nb(r.name) || nb(r.cluster)).map(r => Object.assign({name: nb(r.name) || nb(r.cluster), cluster: nb(r.cluster) || nb(r.name)},
-    nb(r.zone) ? {zone: nb(r.zone)} : {}, nb(r.region) ? {region: nb(r.region)} : {}));
+    nb(r.zone) ? {zone: nb(r.zone)} : {}, nb(r.region) ? {region: nb(r.region)} : {}, nb(r.storageHost) ? {storageHost: nb(r.storageHost)} : {}));
 // Why the declared sites cannot be saved, or null.
 const sitesError = rows => {
   const sites = sitesSpec(rows);
@@ -557,6 +558,42 @@ const withSiteVelero = (sites, v, disc) => {
   return !pr.disagree ? sites : sites.map(s => pr.perCluster[s.cluster] && pr.perCluster[s.cluster] !== v.velero ? Object.assign({}, s, {veleroNamespace: pr.perCluster[s.cluster]}) : s);
 };
 
+// A plan's sites with their storage hosts. Discovered sites take the host
+// found for a guest cluster; sites typed by hand keep the host typed.
+const planSites = (disc, rows, override) => sitesSpec(rows).map(s => {
+  if (override || !disc) return s;
+  const h = storageHostOf(disc, s.cluster);
+  const out = Object.assign({}, s);
+  delete out.storageHost;
+  return h.host && !h.own ? Object.assign(out, {storageHost: h.host}) : out;
+});
+// Where each site's storage lives. A discovered site whose host cannot be
+// found blocks the plan; a host typed by hand is only checked.
+const planStorage = (disc, sites, override) => {
+  const rows = (sites || []).filter(s => s.cluster).map(s => Object.assign({site: s.name, cluster: s.cluster}, siteStorageCheck(disc, s)));
+  const bad = override ? null : rows.find(r => r.state === "unknown");
+  return {rows, guests: rows.some(r => r.host !== r.cluster), blocking: bad ? bad.message : ""};
+};
+// ProtectionPlan spec.autoRestart from the dialog's values: null when off.
+const autoRestartSpec = v => !v.autoRestart ? null
+  : Object.assign({enabled: true}, nb(v.stableFor) ? {stableFor: nb(v.stableFor)} : {});
+const stableForError = x => !nb(x) || DURATION_RE.test(nb(x)) ? null : "A duration such as 90s, 2m or 1h30m.";
+const autoRestartFields = (v, def) => [
+  {k: "autoRestart", label: "Restart applications in place after a storage recovery", desc: "When a site's storage cluster comes back from a suspension, its applications restart on the same site. No failover.", type: "checkbox", def: !!(def && def.enabled)},
+  v.autoRestart && {k: "stableFor", label: "Stable for", desc: "How long the storage cluster must stay online before the restart. Empty: 2m.", type: "text", def: (def && def.stableFor) || "", validate: stableForError}
+];
+const editAutoRestartDialog = p => ({
+  title: `Automatic restart of ${p.name}`, confirm: "Save", done: "ProtectionPlan updated",
+  desc: "Applications that opted out keep their opt-out.",
+  fields: v => autoRestartFields(Object.assign({autoRestart: !!(p.autoRestart && p.autoRestart.enabled)}, v), p.autoRestart).filter(Boolean),
+  run: v => {
+    const e = stableForError(v.stableFor);
+    if (e) throw new Error(e);
+    const stable = nb(v.stableFor) || (p.autoRestart && p.autoRestart.stableFor) || "";
+    return drhub.patchPlan(p, {autoRestart: Object.assign({enabled: !!v.autoRestart}, stable ? {stableFor: stable} : {})});
+  }
+});
+
 const newPlanDialog = () => ({
   title: "New protection plan", confirm: "Create plan", done: "ProtectionPlan created",
   desc: "A plan names the sites that take part in DR, the storage it protects and how it replicates. Ramen's DRCluster and DRPolicy objects and the replication classes are derived from it; directions are declared afterwards as DR paths.",
@@ -567,6 +604,7 @@ const newPlanDialog = () => ({
     const siteNames = sites.map(s => s.name).filter(Boolean);
     const sel = scSelectorOf(v);
     const missing = scMissing(disc, sites, sel);
+    const storage = disc ? planStorage(disc, planSites(disc, v.sites, v.sitesOverride), v.sitesOverride) : null;
     return [
       {k: "name", label: "Name", type: "text", required: true,
         validate: x => x && !DNS_LABEL_RE.test(x) ? "A plan's name is a DNS label: lower-case letters, digits and \"-\"." : x && ((prep || {}).plans || []).some(p => p.name === x) ? `A plan named ${x} exists already.` : null},
@@ -575,6 +613,9 @@ const newPlanDialog = () => ({
         def: [emptySite(), emptySite()], add: () => emptySite(), validate: sitesError, rowsBlock: !v.sitesOverride,
         rowError: (r, i, rows) => v.sitesOverride ? null : siteRowError(disc, r) || (r.cluster && rows.filter(x => x.cluster === r.cluster && !x.zone).length > 1 && !r.zone ? `${r.cluster} is named twice without zones: a stretch (sync) plan names one zone per site.` : null),
         hint: "A cross-cluster plan names one cluster per site; a sync plan (stretch cluster) names the same cluster on every site, each with its own zone."},
+      storage && storage.blocking && {k: "nStorage", type: "note", icon: "alert", label: storage.blocking},
+      storage && !storage.blocking && (storage.guests || storage.rows.some(r => r.state !== "ok")) && {k: "nStorage", type: "note", icon: storage.rows.some(r => r.state !== "ok") ? "alert" : "check",
+        label: `Storage: ${storage.rows.map(r => r.state === "ok" ? (r.host === r.cluster ? `${r.site} runs its own` : `${r.site} on ${r.host}`) : r.message).join(" · ")}`},
       {k: "type", label: "Replication method", type: "select", required: true, options: METHOD_TYPES},
       // named after what it does unless changed: "primary" said nothing (UI walkthrough #10)
       {k: "method", label: "Method name", type: "text", required: true,
@@ -607,7 +648,7 @@ const newPlanDialog = () => ({
       v.s3Mode === "profile" && {k: "s3Profile", label: "Ramen S3 profile", type: "text", required: true,
         validate: x => x && !/^[A-Za-z0-9][-A-Za-z0-9_.]*$/.test(x) ? "A profile name." : null},
       ...veleroFields(v, disc, sites.map(s => s.cluster).filter(Boolean), "velero"),
-      {k: "autoRestart", label: "Restart applications in place after a storage recovery", type: "checkbox", def: false},
+      ...autoRestartFields(v, null),
       {k: "n2", type: "note", label: "Snapshot class selectors and replication parameters are taken from the storage class and the method; the spec stays editable afterwards except for the fields Ramen keys on (sites, methods)."}
     ].filter(Boolean);
   },
@@ -618,7 +659,10 @@ const newPlanDialog = () => ({
     const err = sitesError(v.sites);
     if (err) throw new Error(err);
     const disc = window.__lastDisc || null; // the prepare's discovery
-    const sites = withSiteVelero(sitesSpec(v.sites), v, disc);
+    const sites = withSiteVelero(planSites(disc, v.sites, v.sitesOverride), v, disc);
+    const storage = disc ? planStorage(disc, sites, v.sitesOverride) : null;
+    if (storage && storage.blocking) throw new Error(storage.blocking);
+    const restart = autoRestartSpec(v);
     const stores = storesOf(v, sites);
     if (v.s3Mode !== "profile") {
       if (!stores.length) throw new Error("Name the S3 store(s): every site needs one.");
@@ -629,7 +673,7 @@ const newPlanDialog = () => ({
       storageProfile: Object.assign({storageClassSelector: {matchLabels: sc}}, {consistencyGroups: v.cg ? "Enabled" : "Disabled"},
         v.scName && v.scName.trim() ? {provision: Object.assign({name: v.scName.trim()}, v.scPool && v.scPool.trim() ? {pool: v.scPool.trim()} : {}, v.scFs ? {fsType: v.scFs} : {})} : {})},
       stores.length ? {s3Profiles: stores} : {}, v.velero ? {veleroNamespace: String(v.velero).trim()} : {},
-      v.s3Mode === "profile" && v.s3Profile ? {s3Profile: {name: v.s3Profile.trim()}} : {}, v.autoRestart ? {autoRestart: {enabled: true}} : {});
+      v.s3Mode === "profile" && v.s3Profile ? {s3Profile: {name: v.s3Profile.trim()}} : {}, restart ? {autoRestart: restart} : {});
     return drhub.createPlan({name: v.name.trim(), spec});
   }
 });
@@ -1826,6 +1870,7 @@ const approveSiteDialog = d => ({
 Object.assign(ACTIONS, {
   pplan: p => [
     {label: "Edit S3 stores", icon: "cloud", op: "update", dialog: editPlanS3Dialog(p)},
+    {label: "Edit automatic restart", icon: "power", op: "update", dialog: editAutoRestartDialog(p)},
     {label: "Delete plan", icon: "trash", danger: true, op: "delete", removes: true, dialog: deleteDialog(p, "Deleting a plan removes the derived DRClusters, DRPolicies and classes. Applications bound to it lose their protection.", true)}
   ],
   drpath: p => [
@@ -2821,7 +2866,7 @@ function DrHubHome({nav}) {
 
 // shared with discover.jsx (AI-assisted discovery)
 Object.assign(window, {DrTable: Table, DrMono: Mono, DrCheckTable: CheckTable, DrConditions: Conditions, VerdictBadge});
-Object.assign(window, {QuickProtectPage, ConnectClusterPage, connectClusterDialog, RejoinPage, rejoinDialog, qpPlan, qpStorage, qpRunsVMs, qpPathActions, DrHubHome, DRConfigView, PPlanTile, DRPathTile, PAppTile, RPlanTile, RActionTile, TBubbleTile, TSchedTile, RestoreTile, SiteProfileTile, DHCPServerTile, SiteDeployTile, SiteDeployDetail, deploySiteDialog,
+Object.assign(window, {QuickProtectPage, ConnectClusterPage, connectClusterDialog, RejoinPage, rejoinDialog, qpPlan, qpStorage, qpRunsVMs, qpPathActions, planSites, planStorage, autoRestartSpec, stableForError, editAutoRestartDialog, DrHubHome, DRConfigView, PPlanTile, DRPathTile, PAppTile, RPlanTile, RActionTile, TBubbleTile, TSchedTile, RestoreTile, SiteProfileTile, DHCPServerTile, SiteDeployTile, SiteDeployDetail, deploySiteDialog,
   PPlanDetail, DRPathDetail, PAppDetail, RPlanDetail, RActionDetail, TBubbleDetail, TSchedDetail, RestoreDetail, SiteProfileDetail, DHCPServerDetail, MappingPanel,
   runActionDialog, runTestDialog, restoreDialog, newPPlanDialog: newPlanDialog, newPathDialog, proposePathsDialog, protectAppDialogDR, quickSetupDialog, quickAppDialog, ProtectProgress, newRPlanDialog, editRPlanDialog, editTiersDialog, editPlanS3Dialog, newScheduleDialog, newDHCPServerDialog, ACTION_KIND_META, KIND_LABEL_DR,
   editPlanS3Dialog, editTiersDialog, editBindingsDialog, sitesSpec, sitesError, overrideError, missingServers});
