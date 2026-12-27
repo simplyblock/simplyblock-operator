@@ -126,8 +126,8 @@ func TestOtherMountsOfASolelyHeldOrUnmountedPathIsNone(t *testing.T) {
 	}
 }
 
-// atMost makes ops believe the kernel mounts XFS blocks of up to n bytes.
-func atMost(ops *FilesystemOperations, n int64) *FilesystemOperations {
+// mountingUpTo makes ops believe the kernel mounts XFS blocks of up to n bytes.
+func mountingUpTo(ops *FilesystemOperations, n int64) *FilesystemOperations {
 	ops.m.maxXFSBlock = func() (int64, error) { return n, nil }
 	return ops
 }
@@ -138,7 +138,7 @@ func TestFormatRefusesABlockTheKernelCannotMount(t *testing.T) {
 	options := []string{"-b", "size=16384", "-d", "su=16384,sw=1"}
 
 	fe, calls := scriptedExec(nil)
-	err := atMost(NewWith(nil, fe).FilesystemOps(), 4096).Format(context.Background(), "/dev/fake", "xfs", options)
+	err := mountingUpTo(NewWith(nil, fe).FilesystemOps(), 4096).Format(context.Background(), "/dev/fake", "xfs", options)
 	if err == nil {
 		t.Fatal("formatted with 16 KiB blocks on a node that mounts 4 KiB")
 	}
@@ -152,7 +152,7 @@ func TestFormatRefusesABlockTheKernelCannotMount(t *testing.T) {
 	}
 
 	fe, calls = scriptedExec([]scriptedResult{{out: ""}})
-	err = atMost(NewWith(nil, fe).FilesystemOps(), 65536).Format(context.Background(), "/dev/fake", "xfs", options)
+	err = mountingUpTo(NewWith(nil, fe).FilesystemOps(), 65536).Format(context.Background(), "/dev/fake", "xfs", options)
 	if err != nil || len(*calls) != 1 {
 		t.Errorf("Format = %v after %v, want one mkfs", err, *calls)
 	}
@@ -171,7 +171,7 @@ func TestMountRefusesABlockTheKernelCannotMount(t *testing.T) {
 		}
 
 		fm := k8smount.NewFakeMounter(nil)
-		ops := atMost(NewWith(fm, nil).FilesystemOps(), 4096)
+		ops := mountingUpTo(NewWith(fm, nil).FilesystemOps(), 4096)
 		err := ops.Mount(context.Background(), device, filepath.Join(t.TempDir(), "stage"), "xfs", nil)
 		if (err != nil) != wantErr {
 			t.Errorf("mounting %d-byte blocks: %v, want an error: %t", block, err, wantErr)
