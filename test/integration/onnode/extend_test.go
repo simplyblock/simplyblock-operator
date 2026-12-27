@@ -44,7 +44,7 @@ func requireExtendPhase(t *testing.T) {
 // about, which is the whole point: the second phase is told about more.
 func (h *harness) extendPlan() volstack.Plan {
 	volume := h.volume
-	volume.FsType = envOr("SB_EXTEND_FS", "ext4")
+	volume.FsType = envOr("SB_EXTEND_FS", "xfs")
 	definition := lvm.LogicalVolumeDefinition{
 		// The stripe count stays what the volume was built with. LVM places new
 		// extents across as many members as the last segment used, so a volume

@@ -705,13 +705,13 @@ const NS_NAMES = ["default", "prod", "staging", "data", "monitoring", "team-a", 
 // to the StorageClass under the CSI driver's parameter names.
 const SCP_DEFS = [
   {encryption: true, compression: true, qosRwIops: 100000, qosRwMbytes: 0,
-    filesystem: "ext4", fabric: "tcp", maxNamespacePerSubsys: 1, tune2fsReservedBlocks: 0},
+    filesystem: "xfs", fabric: "tcp", maxNamespacePerSubsys: 1, tune2fsReservedBlocks: 0},
   {encryption: false, compression: true, qosRwIops: 50000, qosRwMbytes: 1000,
     filesystem: "xfs", fabric: "tcp", maxNamespacePerSubsys: 8, tune2fsReservedBlocks: 0},
   {encryption: false, compression: false, qosRwIops: 0, qosRwMbytes: 0,
     filesystem: null, fabric: "tcp", maxNamespacePerSubsys: 1, tune2fsReservedBlocks: 0},
   {encryption: true, compression: false, qosRwIops: 0, qosRwMbytes: 2000, qosRMbytes: 1500,
-    filesystem: "ext4", fabric: "rdma", maxNamespacePerSubsys: 1, tune2fsReservedBlocks: 5}
+    filesystem: "xfs", fabric: "rdma", maxNamespacePerSubsys: 1, tune2fsReservedBlocks: 0}
 ];
 // CRD camelCase field -> CSI StorageClass parameter name
 const SCP_MAP = {qosRwIops: "qos_rw_iops", qosRwMbytes: "qos_rw_mbytes", qosRMbytes: "qos_r_mbytes",
@@ -835,7 +835,7 @@ DB.k8s_clusters.forEach(kc => {
       pvc.filesystem = "xfs";
       pvc.annotations["simplyblock.io/access"] = "pnfs";
     } else {
-      pvc.filesystem = pvc.volume_mode === "Block" ? null : pick(["ext4", "xfs"]);
+      pvc.filesystem = pvc.volume_mode === "Block" ? null : "xfs";
     }
     DB.pvcs.push(pvc);
     if (pvc.lvol_id) v.pvc = {uuid: pvc.uuid, name: pvc.pvc_name, namespace: ns,

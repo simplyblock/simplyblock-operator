@@ -1002,7 +1002,7 @@ const SCP_DEFS = [{
   compression: true,
   qosRwIops: 100000,
   qosRwMbytes: 0,
-  filesystem: "ext4",
+  filesystem: "xfs",
   fabric: "tcp",
   maxNamespacePerSubsys: 1,
   tune2fsReservedBlocks: 0
@@ -1030,10 +1030,10 @@ const SCP_DEFS = [{
   qosRwIops: 0,
   qosRwMbytes: 2000,
   qosRMbytes: 1500,
-  filesystem: "ext4",
+  filesystem: "xfs",
   fabric: "rdma",
   maxNamespacePerSubsys: 1,
-  tune2fsReservedBlocks: 5
+  tune2fsReservedBlocks: 0
 }];
 // CRD camelCase field -> CSI StorageClass parameter name
 const SCP_MAP = {
@@ -1189,7 +1189,7 @@ DB.k8s_clusters.forEach(kc => {
       pvc.filesystem = "xfs";
       pvc.annotations["simplyblock.io/access"] = "pnfs";
     } else {
-      pvc.filesystem = pvc.volume_mode === "Block" ? null : pick(["ext4", "xfs"]);
+      pvc.filesystem = pvc.volume_mode === "Block" ? null : "xfs";
     }
     DB.pvcs.push(pvc);
     if (pvc.lvol_id) v.pvc = {
@@ -7246,7 +7246,7 @@ const pvToK8s = v => ({
     csi: {
       driver: "csi.simplyblock.io",
       volumeHandle: v.uuid,
-      fsType: v.pvc && v.pvc.filesystem || "ext4",
+      fsType: v.pvc && v.pvc.filesystem || "xfs",
       volumeAttributes: {
         // everything simplyblock-specific about a volume travels here
         pool_name: v.pool_name,

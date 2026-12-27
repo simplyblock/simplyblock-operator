@@ -144,16 +144,15 @@ func (n *Node) fabric(connection lvol.Connection) volstack.Layer {
 // filesystem is the top layer of every plan that has one.
 func (n *Node) filesystem(volume Volume) volstack.Layer {
 	return layers.NewFilesystem(layers.FilesystemConfig{
-		FsType:                volume.FsType,
-		DefaultFsType:         volume.DefaultFsType,
-		StagingPath:           volume.StagingPath,
-		MountFlags:            volume.MountFlags,
-		FormatOptions:         volume.FormatOptions,
-		ReservedBlocksPercent: volume.ReservedBlocksPercent,
-		Encrypted:             volume.Encrypted,
-		PriorFormat:           n.priorFormat(volume),
-		Ops:                   n.cfg.Filesystem,
-		Content:               n.cfg.Content,
+		FsType:        volume.FsType,
+		DefaultFsType: volume.DefaultFsType,
+		StagingPath:   volume.StagingPath,
+		MountFlags:    volume.MountFlags,
+		FormatOptions: volume.FormatOptions,
+		Encrypted:     volume.Encrypted,
+		PriorFormat:   n.priorFormat(volume),
+		Ops:           n.cfg.Filesystem,
+		Content:       n.cfg.Content,
 	})
 }
 

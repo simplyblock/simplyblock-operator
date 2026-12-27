@@ -271,7 +271,7 @@ WHY = [
      "Not run for any external driver: the suite's TestDriver manifest harness runs dynamically provisioned and ephemeral patterns only (test/e2e/storage/external)"),
     (r'volume type "CSIInlineVolume"',
      "CSI ephemeral inline volumes are not offered: their parameters come from the pod spec, outside StorageClass policy and claim quotas; generic ephemeral volumes are supported and tested"),
-    (r"doesn't support ntfs|doesn't support extN", "Filesystems the driver does not serve; ext4 and xfs are declared and tested"),
+    (r"doesn't support ntfs|doesn't support extN", "Filesystems the driver does not serve; xfs is declared and tested"),
     (r"VolumeAttributesClass|volume modify stress", "No ControllerModifyVolume: a volume's QoS is set at creation"),
     (r"does not support topology", "Topology was not declared in this run's manifest; the driver reports the zone and places volumes by it, and later manifests declare it"),
     (r"doesn't support RWX", "ReadWriteMany is declared in the block-multinode profile (raw block); filesystem ReadWriteMany is served only by a pNFS class, not under test"),

@@ -26,10 +26,17 @@ import (
 )
 
 // checkCapabilities answers whether the requested capabilities ask for a pNFS
-// export, and refuses the ones the class cannot serve: a multi-node filesystem
+// export, and refuses the ones the class cannot serve: a filesystem the driver
+// does not create (refuseFilesystem), a multi-node filesystem
 // without an export (isPNFSRequest), a multi-node host-bound volume, and the
 // ReadOnlyMany claims refuseReadOnlyMany names.
 func checkCapabilities(req *csi.CreateVolumeRequest) (pnfs bool, err error) {
+	if err := refuseFilesystem(req); err != nil {
+		return false, err
+	}
+	if _, err := largeBlocksAllowed(req.GetParameters()); err != nil {
+		return false, err
+	}
 	pnfs, err = isPNFSRequest(req.GetVolumeCapabilities())
 	if err != nil {
 		return false, err

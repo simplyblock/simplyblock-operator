@@ -315,7 +315,7 @@ func TestStageBringsTheStackUp(t *testing.T) {
 	if stashed["devicePath"] != fakeDevice {
 		t.Errorf("the staged device was recorded as %q, want the one the stack exposed", stashed["devicePath"])
 	}
-	if stashed[stagedFsTypeKey] != extFS {
+	if stashed[stagedFsTypeKey] != xfsFS {
 		t.Errorf("the staged filesystem was recorded as %q, and a restage has nothing else to go on",
 			stashed[stagedFsTypeKey])
 	}
@@ -667,7 +667,7 @@ func TestStageRecoversAMountLeftBehindByAnInterruptedStage(t *testing.T) {
 	ns := &Server{
 		// Mounted already, with no stash — what an interrupted stage leaves.
 		mounter: mount.NewWith(k8smount.NewFakeMounter([]k8smount.MountPoint{
-			{Device: fakeDevice, Path: stagingTargetPath, Type: extFS},
+			{Device: fakeDevice, Path: stagingTargetPath, Type: xfsFS},
 		}), nil),
 		stack:       s,
 		volumeLocks: csicommon.NewVolumeLocks(),
@@ -694,7 +694,7 @@ func writeRecord(t *testing.T, s *stack, handle string, names []string) {
 		entry := volstack.Entry{Layer: layer, Attempted: true}
 		switch layer {
 		case layerFilesystem:
-			params, err := json.Marshal(map[string]string{"fsType": extFS})
+			params, err := json.Marshal(map[string]string{"fsType": xfsFS})
 			if err != nil {
 				t.Fatalf("encode the filesystem parameters: %v", err)
 			}
@@ -734,12 +734,12 @@ func corruptRecord(t *testing.T, dir string) {
 }
 
 // mountCapability and blockCapability are the two access types a volume is
-// staged under. Every case here asks for ext4, and the cases that are about a
+// staged under. Every case here asks for XFS, and the cases that are about a
 // disagreement put the other filesystem on the device rather than in the class.
 func mountCapability() *csi.VolumeCapability {
 	return &csi.VolumeCapability{
 		AccessType: &csi.VolumeCapability_Mount{
-			Mount: &csi.VolumeCapability_MountVolume{FsType: extFS},
+			Mount: &csi.VolumeCapability_MountVolume{FsType: xfsFS},
 		},
 		AccessMode: &csi.VolumeCapability_AccessMode{
 			Mode: csi.VolumeCapability_AccessMode_SINGLE_NODE_WRITER,

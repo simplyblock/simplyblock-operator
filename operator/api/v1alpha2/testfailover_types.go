@@ -179,7 +179,7 @@ type TestFailoverClone struct {
 	// SourceFSType is the source PV's CSI fsType, carried onto the bubble PV so the
 	// node plugin stages the clone with the filesystem it actually carries. The
 	// clone is a block copy of the source, so its filesystem is the source's; an
-	// empty fsType makes the node plugin default to ext4 and refuse to mount an XFS
+	// empty fsType makes the node plugin default to XFS and refuse to mount an ext4
 	// volume.
 	// +optional
 	SourceFSType string `json:"sourceFSType,omitempty"`

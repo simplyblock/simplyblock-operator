@@ -85,9 +85,9 @@ func ensureDefaultPool(
 			// difference is the filesystem. The API server only applies the
 			// defaults declared inside an object that is present, so a nil block
 			// leaves spec.volumeDefaults.filesystem unset, the generated class
-			// carries no csi.storage.k8s.io/fstype, and the node plugin falls
-			// back to ext4 — which is neither what the CRD declares nor what
-			// every release before this one formatted with. Writing the block
+			// carries no csi.storage.k8s.io/fstype, and what its volumes are
+			// formatted with is left to the node plugin's own fallback rather
+			// than to what the CRD declares. Writing the block
 			// empty asks for exactly the declared defaults: XFS, and no ceiling
 			// of any kind, since filesystem is the only field that has one.
 			VolumeDefaults: &simplyblockv1alpha2.VolumeDefaults{},

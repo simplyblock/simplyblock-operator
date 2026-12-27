@@ -28979,10 +28979,10 @@ Object.assign(window, {
 })();
 // ---- deploy.jsx ----
 (function(){
+function _extends() { return _extends = Object.assign ? Object.assign.bind() : function (n) { for (var e = 1; e < arguments.length; e++) { var t = arguments[e]; for (var r in t) ({}).hasOwnProperty.call(t, r) && (n[r] = t[r]); } return n; }, _extends.apply(null, arguments); }
 // SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
 // SPDX-License-Identifier: Apache-2.0
 
-function _extends() { return _extends = Object.assign ? Object.assign.bind() : function (n) { for (var e = 1; e < arguments.length; e++) { var t = arguments[e]; for (var r in t) ({}).hasOwnProperty.call(t, r) && (n[r] = t[r]); } return n; }, _extends.apply(null, arguments); }
 // ---------------------------------------------------------------------------
 // DISCOVERY AND CLUSTER DEPLOYMENT — discovery panel and the wizard.
 // Control plane (Helm) and operator install happen outside this console.
@@ -33563,10 +33563,10 @@ Object.assign(window, {
 })();
 // ---- drhub.jsx ----
 (function(){
+function _extends() { return _extends = Object.assign ? Object.assign.bind() : function (n) { for (var e = 1; e < arguments.length; e++) { var t = arguments[e]; for (var r in t) ({}).hasOwnProperty.call(t, r) && (n[r] = t[r]); } return n; }, _extends.apply(null, arguments); }
 // SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
 // SPDX-License-Identifier: Apache-2.0
 
-function _extends() { return _extends = Object.assign ? Object.assign.bind() : function (n) { for (var e = 1; e < arguments.length; e++) { var t = arguments[e]; for (var r in t) ({}).hasOwnProperty.call(t, r) && (n[r] = t[r]); } return n; }, _extends.apply(null, arguments); }
 // ---------------------------------------------------------------------------
 // DR HUB VIEWS — the console side of dr-simplyblock.
 //
@@ -35230,9 +35230,6 @@ const newPlanDialog = () => ({
       options: [{
         v: "xfs",
         l: "xfs"
-      }, {
-        v: "ext4",
-        l: "ext4"
       }]
     }, {
       k: "s3Mode",

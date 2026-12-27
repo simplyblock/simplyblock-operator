@@ -11,11 +11,14 @@ package mount
 import (
 	"context"
 	"errors"
+	"maps"
 	"strings"
 	"testing"
 
 	utilexec "k8s.io/utils/exec"
 	testingexec "k8s.io/utils/exec/testing"
+
+	csicommon "github.com/simplyblock/csi-driver/internal/csi/common"
 )
 
 // scriptedResult is one external command's scripted outcome: its combined
@@ -47,8 +50,10 @@ func scriptedExec(script []scriptedResult) (*testingexec.FakeExec, *[][]string) 
 }
 
 func TestFormatOptions(t *testing.T) {
-	if got := FormatOptions("ext4", nil, false); got != nil {
-		t.Errorf("FormatOptions(ext4, vdo=false) = %v, want none", got)
+	for _, vdo := range []bool{false, true} {
+		if got := FormatOptions("ext4", nil, vdo); got != nil {
+			t.Errorf("FormatOptions(ext4, vdo=%t) = %v, want none", vdo, got)
+		}
 	}
 
 	got := FormatOptions("xfs", map[string]string{"xfs_su": "32k", "xfs_sw": "4"}, false)
@@ -69,23 +74,6 @@ func TestFormatOptionsDefaultsTheStripeGeometry(t *testing.T) {
 		if !strings.Contains(joined, want) {
 			t.Errorf("FormatOptions(xfs, nil) = %q, missing %s", joined, want)
 		}
-	}
-}
-
-// TestFormatOptionsSkipsStripeAlignmentWhenAsked. Once a layer such as VDO
-// virtualizes and relocates blocks, the filesystem no longer sits directly on
-// the erasure-coded device those hints describe, so skipStripeAlignment omits
-// them regardless of what the volume context says — the feature options still
-// apply, because on-disk feature compatibility has nothing to do with the
-// backend's layout.
-// mke2fs discards the whole device by default too, confirmed live to cost the
-// same order of magnitude as mkfs.xfs's: 12.08s vs. 0.09s formatting a 20G
-// VDO volume, "Discarding device blocks" being the whole difference.
-func TestFormatOptionsForVDOSkipsDiscardOnExt4Too(t *testing.T) {
-	got := FormatOptions("ext4", nil, true)
-	joined := strings.Join(got, " ")
-	if !strings.Contains(joined, "nodiscard") {
-		t.Errorf("FormatOptions(ext4, vdo=true) = %q, want -E nodiscard to skip mke2fs's discard", joined)
 	}
 }
 
@@ -168,5 +156,57 @@ func TestUnmountContextReportsUmountsOutput(t *testing.T) {
 	err := NewWith(nil, fe).UnmountContext(context.Background(), "/staging/a")
 	if err == nil || !strings.Contains(err.Error(), "device is busy") {
 		t.Errorf("err = %v, want umount's output in it", err)
+	}
+}
+
+// TestFormatOptionsFollowTheControllersLayout goes from the context the
+// controller writes to the mkfs.xfs command line.
+func TestFormatOptionsFollowTheControllersLayout(t *testing.T) {
+	const fallback = "-d su=16k,sw=1 -l su=16k"
+	for name, tt := range map[string]struct {
+		stripe, block string
+		class         map[string]string
+		want          string
+	}{
+		"ndcs 1":                 {"4096", "4096", nil, "-b size=4096 -d su=4096,sw=1 -l su=4096"},
+		"ndcs 2, large":          {"8192", "8192", nil, "-b size=8192 -d su=8192,sw=1 -l su=8192"},
+		"ndcs 2, aligned":        {"8192", "4096", nil, "-b size=4096 -d su=8192,sw=1 -l su=8192"},
+		"ndcs 4, large":          {"16384", "16384", nil, "-b size=16384 -d su=16384,sw=1 -l su=16384"},
+		"ndcs 4, aligned":        {"16384", "4096", nil, "-b size=4096 -d su=16384,sw=1 -l su=16384"},
+		"none written":           {"", "", nil, fallback},
+		"no block":               {"8192", "", nil, fallback},
+		"block above the stripe": {"4096", "8192", nil, fallback},
+		"not a power of two":     {"12288", "4096", nil, fallback},
+		"not a number":           {"8k", "4k", nil, fallback},
+		"negative":               {"-8192", "-4096", nil, fallback},
+		"the class states a layout": {
+			"8192", "4096", map[string]string{"xfs_su": "32k", "xfs_sw": "4"}, "-d su=32k,sw=4 -l su=32k",
+		},
+		"the class states only half": {"8192", "4096", map[string]string{"xfs_su": "32k"}, fallback},
+	} {
+		vc := map[string]string{csicommon.CtxECStripeBytes: tt.stripe, csicommon.CtxXFSBlockBytes: tt.block}
+		maps.Copy(vc, tt.class)
+		want := strings.TrimSpace(strings.Join(xfsFeatureOptions(), " ") + " " + tt.want)
+		if got := strings.Join(FormatOptions("xfs", vc, false), " "); got != want {
+			t.Errorf("%s:\n got %s\nwant %s", name, got, want)
+		}
+	}
+}
+
+// A striped volume takes only the block size from the context: the stripe unit
+// is the logical volume's, and mkfs.xfs refuses one stated twice. VDO takes
+// neither.
+func TestFormatOptionsOfALayeredVolume(t *testing.T) {
+	vc := map[string]string{csicommon.CtxECStripeBytes: "16384", csicommon.CtxXFSBlockBytes: "16384"}
+	if got := strings.Join(StripedFormatOptions("xfs", vc), " "); !strings.HasSuffix(got, "-b size=16384") ||
+		strings.Contains(got, "su=") {
+		t.Errorf("StripedFormatOptions = %q, want the block size alone", got)
+	}
+	if got := strings.Join(StripedFormatOptions("xfs", nil), " "); strings.Contains(got, "-b") {
+		t.Errorf("StripedFormatOptions = %q without a layout", got)
+	}
+	got := strings.Join(FormatOptions("xfs", vc, true), " ")
+	if strings.Contains(got, "size=") || strings.Contains(got, "su=") {
+		t.Errorf("FormatOptions(vdo) = %q, want no layout", got)
 	}
 }

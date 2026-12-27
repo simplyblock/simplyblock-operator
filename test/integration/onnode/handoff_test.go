@@ -53,7 +53,7 @@ const uuidRecord = "filesystem-uuid"
 func (h *harness) handoffPlan(t *testing.T) volstack.Plan {
 	t.Helper()
 	volume := h.volume
-	volume.FsType = envOr("SB_HANDOFF_FS", "ext4")
+	volume.FsType = envOr("SB_HANDOFF_FS", "xfs")
 
 	switch shape := envOr("SB_HANDOFF_PLAN", "lvm"); shape {
 	case "plain":

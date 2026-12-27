@@ -148,7 +148,11 @@ type VolumeDefaults struct {
 	// allowedNodes. A pool for buckets also states
 	// storageClass.volumeBindingMode: Immediate, since no pod mounts a bucket's
 	// claim.
+	//
+	// ext4 is no longer created. The value stays in the enum so that a pool that
+	// already has it can still be read and updated, and a new pool cannot state it.
 	// +kubebuilder:validation:Enum=ext4;xfs;pnfs
+	// +kubebuilder:validation:XValidation:rule="self != 'ext4' || (oldSelf.hasValue() && oldSelf.value() == 'ext4')",message="ext4 is no longer supported for new pools: use xfs",optionalOldSelf=true
 	// +kubebuilder:default=xfs
 	// +optional
 	Filesystem string `json:"filesystem,omitempty"`
@@ -202,10 +206,9 @@ type VolumeDefaults struct {
 	// +optional
 	MaxNamespacesPerSubsystem *int32 `json:"maxNamespacesPerSubsystem,omitempty"`
 
-	// Tune2fsReservedBlocks is the reserved-block percentage passed to tune2fs
-	// on an ext4 volume. Empty means the filesystem's own default, which is not
-	// the same as `0`: the node plugin skips the call entirely when this is
-	// empty, and runs `tune2fs -m 0` when it is `0`.
+	// Tune2fsReservedBlocks was the ext4 reserved-block percentage.
+	//
+	// Deprecated: the driver no longer creates ext4 filesystems and ignores it.
 	// +optional
 	Tune2fsReservedBlocks string `json:"tune2fsReservedBlocks,omitempty"`
 

@@ -33,13 +33,13 @@ func TestEnsureReadsTheDeviceOnce(t *testing.T) {
 	}{
 		{"a blank device, which is formatted", blockdev.Reading{Content: blockdev.ContentBlank}},
 		{"an existing filesystem, which is mounted",
-			blockdev.Reading{Content: blockdev.ContentFilesystem, Type: "ext4"}},
+			blockdev.Reading{Content: blockdev.ContentFilesystem, Type: "xfs"}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			reader := &countingReader{reading: tc.reading}
 			l := NewFilesystem(FilesystemConfig{
-				FsType: "ext4", StagingPath: stagingPath, Ops: newFakeFS(), Content: reader,
+				FsType: "xfs", StagingPath: stagingPath, Ops: newFakeFS(), Content: reader,
 			})
 
 			if _, err := l.Ensure(context.Background(), belowArtifact()); err != nil {

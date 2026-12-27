@@ -68,16 +68,12 @@ func TestVolumeStackGrows(t *testing.T) {
 		members int
 	}{
 		{
-			name: "ext4 on one namespace", uuid: growVolumeUUID + "01",
-			shape: "lvm", fsType: "ext4", members: 1,
-		},
-		{
 			name: "xfs on one namespace", uuid: growVolumeUUID + "02",
 			shape: "lvm", fsType: "xfs", members: 1,
 		},
 		{
-			name: "ext4 striped across two", uuid: growVolumeUUID + "03",
-			shape: "striped", fsType: "ext4", members: 2,
+			name: "xfs striped across two", uuid: growVolumeUUID + "03",
+			shape: "striped", fsType: "xfs", members: 2,
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -104,7 +100,7 @@ func TestVolumeStackGrows(t *testing.T) {
 	// alternative would be a volume half spread and half not, with nothing said.
 	t.Run("a stripe with only one member grown", func(t *testing.T) {
 		targets := growTargets(ctx, t, sh, ip, "partial", 2)
-		env := growEnv(targets, ip, "partial", growVolumeUUID+"04", "striped", "ext4")
+		env := growEnv(targets, ip, "partial", growVolumeUUID+"04", "striped", "xfs")
 
 		runOnNode(ctx, t, sh, env, "TestGrowStage")
 

@@ -81,12 +81,6 @@ type Volume struct {
 	PVCNamespace string
 	PVCName      string
 
-	// ReservedBlocksPercent is how much of the filesystem is held back for
-	// privileged processes, for a filesystem that has such a notion. Empty leaves
-	// it at that filesystem's own default, which is not what asking for zero
-	// means. How it is spelled is the filesystem's business, not the caller's.
-	ReservedBlocksPercent string
-
 	// Encrypted says the control plane encrypts this volume beneath the
 	// namespace it exports, which makes the bytes the host reads meaningless:
 	// an empty encrypted volume decrypts from zeros into pseudo-random

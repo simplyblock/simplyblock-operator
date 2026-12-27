@@ -104,13 +104,12 @@ var _ = ginkgo.Describe("SPDKCSI-FILESYSTEM", func() {
 	// An unadorned class: subdirectory writes survive pod restart
 	// -------------------------------------------------------------------------
 
-	// The name says ext4 and the spec is kept under it, but the filesystem is
-	// whichever one a class that asks for nothing in particular formats, which
-	// is the declared default: XFS. What the spec asserts holds either way, so
+	// The filesystem is whichever one a class that asks for nothing in particular
+	// formats, which is the declared default: XFS. What the spec asserts holds either way, so
 	// nothing below may name a filesystem — the annotation is compared against
 	// what is actually mounted.
 
-	ginkgo.It("ext4 volume supports nested directory writes that persist across pod restarts", func() {
+	ginkgo.It("filesystem volume supports nested directory writes that persist across pod restarts", func() {
 		ns := f.Namespace.Name
 		testPodLabel := metav1.ListOptions{LabelSelector: "app=spdkcsi-pvc"}
 

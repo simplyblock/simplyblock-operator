@@ -242,9 +242,10 @@ const (
 	// external provisioner formats with, which is why it is not spelled the way
 	// this group's keys are.
 	paramFSType = "csi.storage.k8s.io/fstype"
-	// paramTune2fsReservedBlocks is the ext4 reserved-block percentage the node
-	// plugin passes to tune2fs. An absent key and "0" are different: the plugin
-	// skips the call entirely only when the value is empty.
+	// paramTune2fsReservedBlocks was the ext4 reserved-block percentage. The
+	// node plugin ignores it now. It is still written, because a class's
+	// parameters are immutable and dropping it would make every existing class
+	// disagree with its pool.
 	paramTune2fsReservedBlocks = "tune2fs_reserved_blocks"
 	// paramDHCHAPNodeSelector is the exact allowed-node label key, read by
 	// paramDHCHAPNodeSelector in csi-driver/internal/csi/controller/params.go.

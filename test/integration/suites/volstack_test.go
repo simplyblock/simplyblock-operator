@@ -56,7 +56,7 @@ const stackShellImage = "quay.io/simplyblock-io/spdkcsi:v26.3.0"
 // stackCoreTools are what no plan can run without: the fabric layer shells out
 // to nvme-cli, and the filesystem layer to mkfs and mount. An image missing one
 // of these can exercise nothing, so the suite skips entirely.
-var stackCoreTools = []string{"nvme", "blkid", "blockdev", "mkfs.ext4", "mount", "umount", "mountpoint"}
+var stackCoreTools = []string{"nvme", "blkid", "blockdev", "mkfs.ext4", "mkfs.xfs", "mount", "umount", "mountpoint"}
 
 // stackLVMTools are what only the two LVM layers need. They are separate because
 // no published driver image carries them, and folding them into the list above

@@ -949,10 +949,15 @@ func stagedFsType(volumeContext map[string]string, volCap *csi.VolumeCapability)
 	return volCap.GetMount().GetFsType()
 }
 
-// fsTypeOrDefault returns the requested filesystem type, defaulting to ext4.
+// defaultFsType is what a blank volume is formatted as when nothing names a
+// filesystem.
+const defaultFsType = "xfs"
+
+// fsTypeOrDefault returns the requested filesystem type, defaulting to
+// XFS, the only one the driver creates.
 func fsTypeOrDefault(volCap *csi.VolumeCapability) string {
 	if fsType := volCap.GetMount().GetFsType(); fsType != "" {
 		return fsType
 	}
-	return "ext4"
+	return defaultFsType
 }

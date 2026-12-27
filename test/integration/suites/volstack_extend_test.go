@@ -110,7 +110,7 @@ func extendEnv(targets []*fabric.Target, ip string) map[string]string {
 		"SB_VOLUME_UUID":    extendUUID,
 		"SB_EXTEND_MEMBERS": strconv.Itoa(len(targets)),
 		"SB_EXTEND_STRIPES": strconv.Itoa(extendStripes),
-		"SB_EXTEND_FS":      "ext4",
+		"SB_EXTEND_FS":      "xfs",
 		"SB_STAGING_PATH":   "/var/tmp/volstack-extend/staging",
 		"SB_RECORDS":        "/var/tmp/volstack-extend/records",
 	}

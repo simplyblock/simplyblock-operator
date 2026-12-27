@@ -17,7 +17,6 @@ package layers
 import (
 	"fmt"
 	"slices"
-	"strings"
 
 	"github.com/simplyblock/atlas/volstack"
 )
@@ -25,19 +24,13 @@ import (
 // FormatParameters is what a format is decided from besides the options the
 // volume passed through verbatim.
 //
-// It is a struct rather than an argument list because what a filesystem can be
-// asked for grows: a reservation is spelled one way by the ext family and not at
-// all by XFS, and the next such property should reach the strategies without
-// every one of them changing shape.
+// It is a struct rather than an argument list so that the next property a
+// filesystem can be asked for reaches the strategies without every one of them
+// changing shape.
 type FormatParameters struct {
 	// Geometry is the stripe layout underneath, and the zero value when there is
 	// none, which is what a virtualized device reports.
 	Geometry volstack.Geometry
-
-	// ReservedBlocksPercent is how much of the filesystem is held back for
-	// privileged processes, as the volume asked for it. Empty leaves the
-	// filesystem at its own default, which is not what asking for zero means.
-	ReservedBlocksPercent string
 
 	// KeepDeviceContents skips mkfs's discard of the whole device, so a format
 	// overwrites only the filesystem's own metadata and leaves every other block
@@ -55,6 +48,11 @@ type FilesystemLayerStrategy interface {
 	// Name is the filesystem this strategy is for, spelled as mkfs and mount
 	// spell it.
 	Name() string
+
+	// Creatable reports whether the layer may format a blank device with this
+	// filesystem. One that is not creatable is still mounted, healed, and grown
+	// where a volume already carries it.
+	Creatable() bool
 
 	// FormatOptions are the volume's own options plus whatever this filesystem
 	// needs, or was asked, to be created with on the device below.
@@ -80,86 +78,34 @@ type FilesystemLayerStrategy interface {
 // FilesystemStrategyFor is the strategy for a filesystem, and a strategy that
 // adds nothing for one this package knows no specifics about.
 //
-// An unknown filesystem is not refused here. Whether a volume may ask for one is
-// the plan's question, and mkfs and mount answer it soon enough; what this
-// decides is only whether anything has to be added on its behalf.
+// An unknown filesystem is not refused here. It is never created (Creatable),
+// and mount answers soon enough whether a device carrying one can be mounted.
 func FilesystemStrategyFor(fsType string) FilesystemLayerStrategy {
 	switch fsType {
 	case "ext4", "ext3", "ext2":
 		return extStrategy{fsType: fsType}
-	case "xfs":
+	case fsTypeXFS:
 		return xfsStrategy{}
 	default:
 		return plainStrategy{fsType: fsType}
 	}
 }
 
-// extStrategy is the ext family.
+// fsTypeXFS is the filesystem the layer creates volumes with.
+const fsTypeXFS = "xfs"
+
+// extStrategy is the ext family. No new volume is created with it. It stays for
+// the volumes formatted as ext4 before that, which are mounted and grown.
 type extStrategy struct{ fsType string }
 
 func (e extStrategy) Name() string { return e.fsType }
 
-// extBlockBytes is the block size mkfs picks for a volume of any size worth
-// striping, and the unit stride and stripe_width are counted in. A filesystem
-// made with a different one would want different numbers, and nothing here can
-// ask what the size will be before the filesystem exists.
-const extBlockBytes = 4096
+// Creatable is false: ext4 has no block size above the page size, so it cannot
+// be made to write whole stripes, and XFS is the one filesystem volumes get.
+func (e extStrategy) Creatable() bool { return false }
 
-// FormatOptions align the filesystem to the stripes underneath it. stride is one
-// member's chunk counted in filesystem blocks, and stripe_width is one full trip
-// across the members, which is what lets the allocator spread writes instead of
-// landing them all on the same one.
-//
-// Only when the chunk is a whole number of blocks. It is in practice, and
-// rounding it would describe a layout the device does not have, which is worse
-// than describing none.
-func (e extStrategy) FormatOptions(options []string, params FormatParameters) []string {
-	options = reserveBlocks(options, params.ReservedBlocksPercent)
-	if params.KeepDeviceContents {
-		options = withExtendedOption(options, "nodiscard")
-	}
-
-	geometry := params.Geometry
-	if !geometry.Known() || geometry.ChunkBytes%extBlockBytes != 0 {
-		return options
-	}
-	stride := geometry.ChunkBytes / extBlockBytes
-	return withExtendedOption(options, fmt.Sprintf("stride=%d,stripe_width=%d",
-		stride, stride*int64(geometry.Stripes)))
-}
-
-// withExtendedOption adds opt to mke2fs's extended options. mke2fs keeps only
-// the last -E it is given, so when options already carry one, opt joins its
-// value instead of arriving as a second -E that would replace it.
-func withExtendedOption(options []string, opt string) []string {
-	for i := 0; i+1 < len(options); i++ {
-		if options[i] != "-E" {
-			continue
-		}
-		if slices.Contains(strings.Split(options[i+1], ","), opt) {
-			return options
-		}
-		out := slices.Clone(options)
-		out[i+1] += "," + opt
-		return out
-	}
-	return append(options, "-E", opt)
-}
-
-// reserveBlocks holds part of the filesystem back for privileged processes,
-// which the ext family spells as mke2fs's -m and no other filesystem spells at
-// all. It is set when the filesystem is created rather than tuned afterward,
-// because the two produce the same filesystem and only one of them is a second
-// command that can fail on its own after the volume is already formatted.
-//
-// A volume that asked for nothing is left at mke2fs's default, since asking for
-// no reservation is a different thing from not asking.
-func reserveBlocks(options []string, percent string) []string {
-	if percent == "" {
-		return options
-	}
-	return append(options, "-m", percent)
-}
+// FormatOptions adds nothing, since the layer never formats with this strategy.
+func (e extStrategy) FormatOptions(options []string, _ FormatParameters) []string { return options }
 
 // GrowCommand resizes the device, which resize2fs does whether the filesystem is
 // mounted or not.
@@ -175,7 +121,10 @@ func (e extStrategy) MountFlags(flags []string) []string { return flags }
 // xfsStrategy is XFS.
 type xfsStrategy struct{}
 
-func (xfsStrategy) Name() string { return "xfs" }
+func (xfsStrategy) Name() string { return fsTypeXFS }
+
+// Creatable is true for XFS alone.
+func (xfsStrategy) Creatable() bool { return true }
 
 // FormatOptions align the filesystem to the stripes underneath it, so a write
 // that fills one chunk lands on one member rather than across two.
@@ -216,6 +165,10 @@ func (xfsStrategy) GrowCommand(_, mountpoint string) []string {
 type plainStrategy struct{ fsType string }
 
 func (p plainStrategy) Name() string { return p.fsType }
+
+// Creatable is false: nothing is formatted with a filesystem nothing is known
+// about.
+func (p plainStrategy) Creatable() bool { return false }
 
 func (p plainStrategy) FormatOptions(options []string, _ FormatParameters) []string { return options }
 

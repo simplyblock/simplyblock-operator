@@ -55,7 +55,7 @@ func newGuardedFS(fsType string, reading blockdev.Reading, prior *priorFormat) (
 // device reads blank and no record contradicts it, so the volume is formatted.
 func TestFilesystemFormatsWhenNothingIsRecorded(t *testing.T) {
 	prior := &priorFormat{}
-	l, ops := newGuardedFS("ext4", blockdev.Reading{Content: blockdev.ContentBlank}, prior)
+	l, ops := newGuardedFS("xfs", blockdev.Reading{Content: blockdev.ContentBlank}, prior)
 
 	if _, err := l.Ensure(context.Background(), belowArtifact()); err != nil {
 		t.Fatalf("ensure: %v", err)
@@ -150,7 +150,7 @@ func TestFilesystemLeavesTheRecordAloneWhenTheDeviceAnswers(t *testing.T) {
 func TestFilesystemWithoutARecordFormatsAsBefore(t *testing.T) {
 	ops := newFakeFS()
 	l := NewFilesystem(FilesystemConfig{
-		FsType:      "ext4",
+		FsType:      "xfs",
 		StagingPath: stagingPath,
 		Ops:         ops,
 		Content:     fakeReader{reading: blockdev.Reading{Content: blockdev.ContentBlank}},

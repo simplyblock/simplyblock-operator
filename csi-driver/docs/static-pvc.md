@@ -32,7 +32,7 @@ spec:
     storage: 256Mi
   csi:
     driver: csi.simplyblock.io
-    fsType: ext4
+    fsType: xfs
     volumeAttributes:
       # MODEL_NUMBER, set by the `nvmf_create_subsystem` method
       model: aa481c21-26f8-4056-87fa-cd306f69a71e
@@ -75,7 +75,7 @@ spec:
     storage: 256Mi
   csi:
     driver: csi.simplyblock.io
-    fsType: ext4
+    fsType: xfs
     volumeAttributes:
       # number Initiator group tag, the default value is `iqn.2016-06.io.spdk:`+ `volumeHandle`
       iqn: iqn.2016-06.io.spdk:c0cd9559-cd6e-43b6-98af-45196e41655f

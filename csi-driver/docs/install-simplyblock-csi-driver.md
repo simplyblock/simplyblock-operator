@@ -69,7 +69,7 @@ Follow [deploy/spdk/README](deploy/spdk/README.md) to deploy SPDK storage servic
 
     # Check the attached SPDK volume in the test pod
     $ kubectl exec spdkcsi-test mount | grep spdkcsi
-    /dev/disk/by-id/nvme-..._spdkcsi-sn on /spdkvol type ext4 (rw,relatime)
+    /dev/disk/by-id/nvme-..._spdkcsi-sn on /spdkvol type xfs (rw,relatime)
   ```
 
 5. Deploy PVC snapshot

@@ -149,6 +149,15 @@ func (cs *Server) CreateVolume(
 		topologySegments[key] = val
 	}
 
+	// A filesystem with blocks above 4 KiB mounts only on nodes whose kernel
+	// supports them, so its PV is pinned to those the same way (xfsblocks.go).
+	if cs.setXFSLayout(ctx, req, sbClient, csiVolume) {
+		if topologySegments == nil {
+			topologySegments = map[string]string{}
+		}
+		topologySegments[kube.LabelXFSLargeBlockCapable] = xfsLargeBlockCapable
+	}
+
 	if len(topologySegments) > 0 {
 		csiVolume.AccessibleTopology = []*csi.Topology{{Segments: topologySegments}}
 	}

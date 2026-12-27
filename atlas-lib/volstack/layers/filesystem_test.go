@@ -271,7 +271,7 @@ func TestAPlaintextVolumeCarryingForeignContentIsStillRefused(t *testing.T) {
 // A device positively read as blank is the one case a format is permitted.
 func TestFilesystemFormatsOnlyABlankDevice(t *testing.T) {
 	fs := newFakeFS()
-	l := newFS(t, fs, blockdev.Reading{Content: blockdev.ContentBlank}, nil)
+	l := newFSAsking(t, fs, "xfs", blockdev.Reading{Content: blockdev.ContentBlank}, nil)
 
 	state, _, err := l.Observe(context.Background(), belowArtifact())
 	if err != nil {
@@ -284,8 +284,8 @@ func TestFilesystemFormatsOnlyABlankDevice(t *testing.T) {
 	if _, err := l.Ensure(context.Background(), belowArtifact()); err != nil {
 		t.Fatalf("Ensure: %v", err)
 	}
-	if len(fs.formatted) != 1 || fs.formatted[0].fsType != "ext4" {
-		t.Fatalf("formatted %+v, want one ext4 format", fs.formatted)
+	if len(fs.formatted) != 1 || fs.formatted[0].fsType != "xfs" {
+		t.Fatalf("formatted %+v, want one xfs format", fs.formatted)
 	}
 	if len(fs.mounted) != 1 || fs.mounted[0].target != stagingPath {
 		t.Fatalf("mounted %+v, want the staging path", fs.mounted)
@@ -514,7 +514,7 @@ func TestFilesystemAlignsOnlyToKnownGeometry(t *testing.T) {
 // NodeStageVolume acts on.
 func TestFilesystemExposesItsPath(t *testing.T) {
 	fs := newFakeFS()
-	l := newFS(t, fs, blockdev.Reading{Content: blockdev.ContentBlank}, nil)
+	l := newFSAsking(t, fs, "xfs", blockdev.Reading{Content: blockdev.ContentBlank}, nil)
 
 	art, err := l.Ensure(context.Background(), belowArtifact())
 	if err != nil {
@@ -627,17 +627,17 @@ func TestAPlanNamingNoFilesystemMountsWhatTheDeviceCarries(t *testing.T) {
 func TestAPlanNamingNoFilesystemFormatsABlankDeviceAsTheDefault(t *testing.T) {
 	fs := newFakeFS()
 	l := NewFilesystem(FilesystemConfig{
-		FsType: "", DefaultFsType: "ext4", StagingPath: stagingPath, Ops: fs,
+		FsType: "", StagingPath: stagingPath, Ops: fs,
 		Content: fakeReader{reading: blockdev.Reading{Content: blockdev.ContentBlank}},
 	})
 	if _, err := l.Ensure(context.Background(), belowArtifact()); err != nil {
 		t.Fatal(err)
 	}
-	if len(fs.formatted) != 1 || fs.formatted[0].fsType != "ext4" {
-		t.Fatalf("formatted %+v, want once as ext4", fs.formatted)
+	if len(fs.formatted) != 1 || fs.formatted[0].fsType != "xfs" {
+		t.Fatalf("formatted %+v, want once as xfs", fs.formatted)
 	}
-	if len(fs.mounted) != 1 || fs.mounted[0].fsType != "ext4" {
-		t.Fatalf("mounted %+v, want once as ext4", fs.mounted)
+	if len(fs.mounted) != 1 || fs.mounted[0].fsType != "xfs" {
+		t.Fatalf("mounted %+v, want once as xfs", fs.mounted)
 	}
 }
 
@@ -663,5 +663,44 @@ func TestAnEncryptedVolumeCarryingAStackLayerIsStillRefused(t *testing.T) {
 	}
 	if len(fs.formatted) > 0 {
 		t.Errorf("the device was formatted over a stack layer: %+v", fs.formatted)
+	}
+}
+
+// ext4 is no longer created. A claim provisioned as ext4 and never staged before
+// the upgrade reaches the layer blank, and it is refused rather than formatted
+// as something its PersistentVolume does not say.
+func TestFilesystemRefusesToCreateExt4(t *testing.T) {
+	fs := newFakeFS()
+	l := newFSAsking(t, fs, "ext4", blockdev.Reading{Content: blockdev.ContentBlank}, nil)
+	_, err := l.Ensure(context.Background(), belowArtifact())
+	if err == nil {
+		t.Fatal("a blank device was staged for a plan asking for ext4")
+	}
+	if !strings.Contains(err.Error(), "ext4") || !strings.Contains(err.Error(), "xfs") {
+		t.Errorf("the refusal names neither what was asked nor what to use: %v", err)
+	}
+	if len(fs.formatted) != 0 || len(fs.mounted) != 0 {
+		t.Errorf("acted on the device anyway: formatted %+v, mounted %+v", fs.formatted, fs.mounted)
+	}
+}
+
+// A volume that already carries ext4 keeps working: it is mounted as it is, and
+// grown onto its device with its own tool.
+func TestFilesystemKeepsServingAnExistingExt4Volume(t *testing.T) {
+	for _, asked := range []string{"ext4", ""} {
+		fs := newFakeFS()
+		l := newFSAsking(t, fs, asked, blockdev.Reading{Content: blockdev.ContentFilesystem, Type: "ext4"}, nil)
+		if _, err := l.Ensure(context.Background(), belowArtifact()); err != nil {
+			t.Fatalf("asking for %q: ensure: %v", asked, err)
+		}
+		if len(fs.formatted) != 0 {
+			t.Fatalf("asking for %q: formatted an ext4 volume: %+v", asked, fs.formatted)
+		}
+		if len(fs.mounted) != 1 || fs.mounted[0].fsType != "ext4" {
+			t.Errorf("asking for %q: mounted %+v, want once as ext4", asked, fs.mounted)
+		}
+		if len(fs.grown) != 1 || fs.grown[0][0] != "resize2fs" {
+			t.Errorf("asking for %q: grown with %v, want resize2fs", asked, fs.grown)
+		}
 	}
 }

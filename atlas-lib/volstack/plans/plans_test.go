@@ -485,31 +485,6 @@ func TestTheNodesSeamsReachTheLayers(t *testing.T) {
 	}
 }
 
-// TestTheVolumesReservationReachesMkfs proves a volume asking for reserved
-// blocks gets them. The plan carries the property and the filesystem spells it,
-// so a consumer never writes the flag itself.
-func TestTheVolumesReservationReachesMkfs(t *testing.T) {
-	ops := &recordingFS{}
-	node := NewNode(NodeConfig{Filesystem: ops, Content: blankDevice{}})
-
-	volume := testVolume()
-	volume.FsType = "ext4"
-	volume.ReservedBlocksPercent = "3"
-
-	plan := node.Plain(conn("nqn:vol"), volume)
-	if _, err := plan[1].Ensure(context.Background(), aDevice()); err != nil {
-		t.Fatalf("ensure the filesystem: %v", err)
-	}
-
-	if len(ops.formatted) != 1 {
-		t.Fatalf("formatted %d times, want once", len(ops.formatted))
-	}
-	options := strings.Join(ops.formatted[0].options, " ")
-	if !strings.Contains(options, "-m 3") {
-		t.Errorf("mkfs options are %q, want the reservation the volume asked for", options)
-	}
-}
-
 // TestThePriorFormatRecordReachesTheFilesystem proves the guard is wired. The
 // device reads blank and the node's record says this volume was formatted, so
 // the plan must mount it and never format it: the record is what stands between
@@ -552,7 +527,7 @@ func TestAPlanWithoutARecordAsksNothing(t *testing.T) {
 	node := NewNode(NodeConfig{Filesystem: ops, Content: blankDevice{}})
 
 	volume := testVolume()
-	volume.FsType = "ext4"
+	volume.FsType = "xfs"
 
 	plan := node.Plain(conn("nqn:vol"), volume)
 	if _, err := plan[1].Ensure(context.Background(), aDevice()); err != nil {

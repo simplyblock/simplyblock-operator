@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: Apache-2.0
 
 # The upstream TestDriver manifest for the main Level 1 run: every test pattern
-# (default filesystem, ext4, XFS, and raw block) against one simplyblock
+# (default filesystem, XFS, and raw block) against one simplyblock
 # StorageClass, with the capabilities the driver serves in every volume mode.
 #
 # ReadWriteMany and ReadOnlyMany are off here and covered by
@@ -30,7 +30,6 @@ DriverInfo:
     Max: 100Gi
   SupportedFsType:
     "": {}
-    ext4: {}
     xfs: {}
   # Every worker's CSINode carries this key (the node plugin reports the
   # Node's zone), and the controller places volumes by it. A single-zone

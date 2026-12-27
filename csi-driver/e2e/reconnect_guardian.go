@@ -37,7 +37,7 @@ var _ = ginkgo.Describe("SPDKCSI-RECONNECT-GUARDIAN", func() {
 		// This is intentionally slow: it waits for the guardian poll cycle
 		// (default 5m) plus the restart and restage.
 		ginkgo.It("restarts an opted-in pod and restages its volume after total path loss", func() {
-			m := fullLossMode{name: "ext4 filesystem", fsType: "ext4"}
+			m := fullLossMode{name: "xfs filesystem", fsType: "xfs"}
 			w := setupManagedWorkload(f, m, "guardian")
 			origUID := string(w.pod.UID)
 			w.induceTotalPathLoss(f)
@@ -73,7 +73,7 @@ var _ = ginkgo.Describe("SPDKCSI-RECONNECT-GUARDIAN", func() {
 		ginkgo.It("restarts a two-PVC pod exactly once after total path loss on both volumes", func() {
 			ns := f.Namespace.Name
 			appLabel := "guardian-2pvc"
-			m := fullLossMode{name: "ext4 filesystem", fsType: "ext4"}
+			m := fullLossMode{name: "xfs filesystem", fsType: "xfs"}
 
 			ginkgo.By("check the node DaemonSet is ready")
 			framework.ExpectNoError(waitForNodeServerReady(f.ClientSet, 3*time.Minute), "node DaemonSet ready")

@@ -103,7 +103,7 @@ type FilesystemConfig struct {
 	FsType string
 
 	// DefaultFsType is what a blank device is formatted as when FsType names
-	// nothing. Empty means ext4.
+	// nothing. Empty means XFS, the only filesystem the layer creates.
 	DefaultFsType string
 
 	// StagingPath is where the filesystem is mounted.
@@ -116,11 +116,6 @@ type FilesystemConfig struct {
 	// FormatOptions are passed to Format ahead of anything derived from the
 	// geometry below.
 	FormatOptions []string
-
-	// ReservedBlocksPercent is how much of the filesystem is held back for
-	// privileged processes, for a filesystem that has such a notion. Empty leaves
-	// it at its own default.
-	ReservedBlocksPercent string
 
 	// PriorFormat answers what this volume is recorded as carrying, from a record
 	// kept away from the device, and which volume the record was written for. It
@@ -189,7 +184,7 @@ func (f *Filesystem) defaultFsType() string {
 	if f.cfg.DefaultFsType != "" {
 		return f.cfg.DefaultFsType
 	}
-	return "ext4"
+	return fsTypeXFS
 }
 
 // NewFilesystem returns the filesystem layer for one volume.
@@ -307,6 +302,13 @@ func (f *Filesystem) Ensure(ctx context.Context, below volstack.Artifact) (volst
 	// which hides the misconfiguration until something else acts on it.
 	fsType := f.effective(reading)
 	if state == volstack.StateAbsent {
+		if !f.strategy().Creatable() {
+			return volstack.Artifact{}, fmt.Errorf(
+				"filesystem: %s carries no filesystem and the volume asks for %s, which is no longer created: "+
+					"only %s is; a volume that was never formatted holds no data, so delete its claim and "+
+					"create it again from a class with fstype %s",
+				dev.Path, fsType, fsTypeXFS, fsTypeXFS)
+		}
 		if err := f.cfg.Ops.Format(ctx, dev.Path, fsType, f.formatOptions(below)); err != nil {
 			return volstack.Artifact{}, fmt.Errorf("filesystem: format %s as %s: %w", dev.Path, fsType, err)
 		}
@@ -622,8 +624,9 @@ func (f *Filesystem) blank(
 			// Nothing was ever written here, so the record describes some other
 			// volume, the one its claim was copied from. The plan decides what
 			// this one is formatted as, and the record only where the plan
-			// names nothing, as the filesystem the volume was meant to have.
-			if f.cfg.FsType == "" {
+			// names nothing, as the filesystem the volume was meant to have. A
+			// record of a filesystem no longer created leaves it to the default.
+			if f.cfg.FsType == "" && FilesystemStrategyFor(prior).Creatable() {
 				f.detected = prior
 			}
 			f.formattedOver = &record
@@ -698,8 +701,7 @@ func (f *Filesystem) read(ctx context.Context, below volstack.Artifact) (blockde
 // asks for on the geometry below it.
 func (f *Filesystem) formatOptions(below volstack.Artifact) []string {
 	return f.strategy().FormatOptions(append([]string{}, f.cfg.FormatOptions...), FormatParameters{
-		Geometry:              below.Geometry,
-		ReservedBlocksPercent: f.cfg.ReservedBlocksPercent,
+		Geometry: below.Geometry,
 		// A format over a record rests on a zero head, and a volume that lost
 		// its first lvol cluster (2 MiB times the data chunk count) has one too:
 		// a record naming no volume can be that volume's own. mkfs's discard

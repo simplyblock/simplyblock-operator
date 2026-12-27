@@ -203,7 +203,7 @@ func TestAFailedGrowAtStageLeavesNothingMounted(t *testing.T) {
 // no grow.
 func TestStagingABlankDeviceFormatsWithoutGrowing(t *testing.T) {
 	fs := newFakeFS()
-	l := newFS(t, fs, blockdev.Reading{Content: blockdev.ContentBlank}, nil)
+	l := newFSAsking(t, fs, "xfs", blockdev.Reading{Content: blockdev.ContentBlank}, nil)
 
 	if _, err := l.Ensure(context.Background(), belowArtifact()); err != nil {
 		t.Fatalf("Ensure: %v", err)

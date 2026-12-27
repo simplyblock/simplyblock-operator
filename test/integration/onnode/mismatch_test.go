@@ -65,9 +65,19 @@ func (h *harness) carries(ctx context.Context, target Target) blockdev.Reading {
 }
 
 // formatAs puts a filesystem on the volume by bringing a plan up for it, so the
-// volume is left exactly as a plan for that filesystem leaves one.
+// volume is left exactly as a plan for that filesystem leaves one. No plan
+// creates ext4 anymore, so that one is written by mkfs, as on a volume from an
+// earlier release.
 func (h *harness) formatAs(ctx context.Context, target Target, fsType string) {
 	h.t.Helper()
+	if fsType == "ext4" {
+		h.onDevice(ctx, target, func(dev blockdev.Device) {
+			if err := (shellFilesystem{}).Format(ctx, dev.Path, fsType, []string{"-F"}); err != nil {
+				h.t.Fatalf("format %s as %s: %v", target.NQN, fsType, err)
+			}
+		})
+		return
+	}
 	volume := h.volume
 	volume.FsType = fsType
 

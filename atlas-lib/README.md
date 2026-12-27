@@ -119,6 +119,8 @@ atlas/
 │   ├── groupsnapshot.go    GroupSnapshotHandle: a consistency-group generation's CSI id
 │   ├── resolver.go         Resolver: control-plane lookup (info + Connection)
 │   └── mapping.go          Mapper: attached lvol → local nvme.Device
+├── xfs/                    How XFS is laid out on an erasure-coded volume
+│   └── xfs.go              StripeBytes, Kernel.MaxBlockBytes, HostKernel, Layout.FormatOptions, ReadBlockBytes
 ├── kube/                   lvol ↔ PV / PVC / VolumeAttachment mapping
 │   ├── names.go            driver name, param/context/label/annotation/finalizer keys, pool label key
 │   ├── derived.go          Formula: bounded, deterministic derived names and labels
