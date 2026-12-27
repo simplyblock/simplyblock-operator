@@ -17,8 +17,14 @@ import (
 	"slices"
 	"testing"
 
+	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/client-go/tools/events"
 	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/client/fake"
+	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
+
+	"github.com/simplyblock/simplyblock-operator/internal/controllers/testsupport"
 
 	"github.com/simplyblock/atlas/ptr"
 
@@ -118,5 +124,64 @@ func TestTheNameOfAFreeSlotIsTheDerivedOne(t *testing.T) {
 	}
 	if got := nodesByWorker(t, r)["worker-1"]; len(got) != 1 || got[0] != nodeName(theCluster, "worker-1", 0) {
 		t.Errorf("worker-1's node is %v, want the derived name %s", got, nodeName(theCluster, "worker-1", 0))
+	}
+}
+
+// reconcilerBehindItsCache lists no StorageNode, as a cache does that has not
+// seen the nodes yet, and reads and creates them as they are.
+func reconcilerBehindItsCache(t *testing.T, objects ...client.Object) *ClusterDeploymentConfigReconciler {
+	t.Helper()
+	scheme := testsupport.NewScheme(t, corev1.AddToScheme)
+	builder := fake.NewClientBuilder().WithScheme(scheme).
+		WithStatusSubresource(&simplyblockv1alpha2.ClusterDeploymentConfig{},
+			&simplyblockv1alpha2.StorageCluster{}).
+		WithObjects(objects...).
+		WithInterceptorFuncs(interceptor.Funcs{
+			List: func(ctx context.Context, c client.WithWatch, list client.ObjectList, opts ...client.ListOption) error {
+				if _, nodes := list.(*simplyblockv1alpha2.StorageNodeList); nodes {
+					return nil
+				}
+				return c.List(ctx, list, opts...)
+			},
+		})
+	return &ClusterDeploymentConfigReconciler{
+		Client:    builder.Build(),
+		Scheme:    scheme,
+		Recorder:  events.NewFakeRecorder(64),
+		Namespace: theNamespace,
+	}
+}
+
+// A pass that created a node and failed before it recorded it runs again
+// before the cache holds the node. The node is this slot's, and the pass
+// counts it.
+func TestANodeTheLastPassCreatedIsCountedBeforeTheCacheHoldsIt(t *testing.T) {
+	config := aDocument(nil)
+	config.Status.ClusterRef = theCluster
+	objects := append(workers("worker-1", "worker-2"), config, aCluster(nil), aMovedNode("worker-1"))
+	r := reconcilerBehindItsCache(t, objects...)
+
+	if _, err := r.createNodes(context.Background(), config); err != nil {
+		t.Fatalf("createNodes: %v", err)
+	}
+	var written simplyblockv1alpha2.ClusterDeploymentConfig
+	if err := r.Get(context.Background(), client.ObjectKeyFromObject(config), &written); err != nil {
+		t.Fatalf("reading the document: %v", err)
+	}
+	if !slices.Contains(written.Status.NodeRefs, nodeName(theCluster, "worker-1", 0)) {
+		t.Errorf("status.nodeRefs is %v, want the node of worker-1 that was already there", written.Status.NodeRefs)
+	}
+}
+
+// The same answer for a name a moved node holds is not this slot's node, and
+// the pass fails rather than record it.
+func TestAMovedNodeTheCacheDoesNotHoldIsNotCounted(t *testing.T) {
+	config := aDocument(nil)
+	config.Status.ClusterRef = theCluster
+	objects := append(workers("worker-1", "worker-2", "worker-9"), config, aCluster(nil), aMovedNode("worker-9"))
+	r := reconcilerBehindItsCache(t, objects...)
+
+	if _, err := r.createNodes(context.Background(), config); err == nil {
+		t.Fatalf("createNodes counted a node on worker-9 as worker-1's")
 	}
 }

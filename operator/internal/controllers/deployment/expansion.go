@@ -739,14 +739,23 @@ func (r *ClusterDeploymentConfigReconciler) createNodesFor(
 					node.Name = freeNodeName(taken, cluster.Name, worker, slot)
 					if err := r.Create(ctx, node); err != nil {
 						if apierrors.IsAlreadyExists(err) {
-							// The list above did not hold it. Whether it is
-							// this slot's node is decided on the next pass,
-							// from its spec: counted here by its name, a node
-							// that moved to another worker and kept the name
-							// was recorded as the one this document built.
-							return nil, false, fmt.Errorf(
-								"StorageNode %s for worker %s slot %d was created by another pass: %w",
-								node.Name, worker, slot, err)
+							// The list above did not hold it: a node an
+							// earlier pass created, read before the cache
+							// had it. It is counted when its spec says it
+							// fills this slot, never by its name, which a
+							// node that moved to another worker keeps.
+							fills, err := r.fillsSlot(ctx, node)
+							if err != nil {
+								return nil, false, err
+							}
+							if !fills {
+								return nil, false, fmt.Errorf(
+									"StorageNode %s exists and does not fill worker %s slot %d; "+
+										"the next pass names the slot's node again", node.Name, worker, slot)
+							}
+							created = append(created, node.Name)
+							taken[node.Name] = struct{}{}
+							continue
 						}
 						return nil, false, fmt.Errorf("creating StorageNode for worker %s slot %d: %w",
 							worker, slot, err)
@@ -762,6 +771,30 @@ func (r *ClusterDeploymentConfigReconciler) createNodesFor(
 		}
 	}
 	return created, skipped, nil
+}
+
+// fillsSlot reports whether the StorageNode that holds wanted's name fills the
+// slot wanted was built for: the same cluster, worker, and slot. A node not
+// readable yet does not.
+func (r *ClusterDeploymentConfigReconciler) fillsSlot(
+	ctx context.Context, wanted *simplyblockv1alpha2.StorageNode,
+) (bool, error) {
+	var held simplyblockv1alpha2.StorageNode
+	if err := r.Get(ctx, client.ObjectKeyFromObject(wanted), &held); err != nil {
+		if apierrors.IsNotFound(err) {
+			return false, nil
+		}
+		return false, fmt.Errorf("reading StorageNode %s: %w", wanted.Name, err)
+	}
+	slotOf := func(node *simplyblockv1alpha2.StorageNode) int32 {
+		if node.Spec.Slot == nil {
+			return 0
+		}
+		return *node.Spec.Slot
+	}
+	return held.Spec.ClusterRef == wanted.Spec.ClusterRef &&
+		held.Spec.WorkerNode == wanted.Spec.WorkerNode &&
+		slotOf(&held) == slotOf(wanted), nil
 }
 
 // slotKey is the identity a StorageNode has within its cluster, which is what
