@@ -716,7 +716,7 @@ func (r *ClusterDeploymentConfigReconciler) createNodesFor(
 		return nil, false, err
 	}
 
-	existing, err := r.nodesOfCluster(ctx, config.Namespace, cluster.Name)
+	existing, taken, err := r.nodesOfCluster(ctx, config.Namespace, cluster.Name)
 	if err != nil {
 		return nil, false, err
 	}
@@ -736,14 +736,22 @@ func (r *ClusterDeploymentConfigReconciler) createNodesFor(
 						continue
 					}
 					node := r.buildNode(config, &cluster, set, group, worker, slot)
+					node.Name = freeNodeName(taken, cluster.Name, worker, slot)
 					if err := r.Create(ctx, node); err != nil {
 						if apierrors.IsAlreadyExists(err) {
-							created = append(created, node.Name)
-							continue
+							// The list above did not hold it. Whether it is
+							// this slot's node is decided on the next pass,
+							// from its spec: counted here by its name, a node
+							// that moved to another worker and kept the name
+							// was recorded as the one this document built.
+							return nil, false, fmt.Errorf(
+								"StorageNode %s for worker %s slot %d was created by another pass: %w",
+								node.Name, worker, slot, err)
 						}
 						return nil, false, fmt.Errorf("creating StorageNode for worker %s slot %d: %w",
 							worker, slot, err)
 					}
+					taken[node.Name] = struct{}{}
 					// Counted here rather than from the length of the record,
 					// which is rebuilt every pass and holds the nodes that were
 					// already there as well.
@@ -763,17 +771,21 @@ type slotKey struct {
 	slot   int32
 }
 
-// nodesOfCluster indexes the cluster's existing nodes by the slot each fills.
+// nodesOfCluster indexes the cluster's existing nodes by the slot each fills,
+// and returns the name of every StorageNode of the namespace, which are the
+// names a new node cannot have.
 func (r *ClusterDeploymentConfigReconciler) nodesOfCluster(
 	ctx context.Context, namespace, cluster string,
-) (map[slotKey]string, error) {
+) (map[slotKey]string, map[string]struct{}, error) {
 	var nodes simplyblockv1alpha2.StorageNodeList
 	if err := r.List(ctx, &nodes, client.InNamespace(namespace)); err != nil {
-		return nil, fmt.Errorf("listing the cluster's nodes: %w", err)
+		return nil, nil, fmt.Errorf("listing the cluster's nodes: %w", err)
 	}
 	filled := map[slotKey]string{}
+	taken := map[string]struct{}{}
 	for i := range nodes.Items {
 		node := &nodes.Items[i]
+		taken[node.Name] = struct{}{}
 		if node.Spec.ClusterRef != cluster {
 			continue
 		}
@@ -783,7 +795,7 @@ func (r *ClusterDeploymentConfigReconciler) nodesOfCluster(
 		}
 		filled[slotKey{worker: node.Spec.WorkerNode, slot: slot}] = node.Name
 	}
-	return filled, nil
+	return filled, taken, nil
 }
 
 // slotsPerWorker is how many storage nodes a worker runs, which is one per socket
@@ -1072,6 +1084,25 @@ var nodeNameFormula = kube.Formula{Limit: kube.MaxLabelValueLength}
 
 func nodeName(cluster, worker string, slot int32) string {
 	return nodeNameFormula.Derive(cluster, worker, fmt.Sprintf("%d", slot)).Value
+}
+
+// freeNodeName is the name of a new node for the slot: the derived one, or,
+// where a node holds that already, the derived one with the first generation
+// number no node holds.
+//
+// The derived name is held by a node that fills another slot when a migration
+// moved the node built here to another worker: Kubernetes renames nothing, so
+// the worker it left is free and the name it was built under is not. The node
+// the worker gets next is a second generation of that slot, and says so.
+func freeNodeName(taken map[string]struct{}, cluster, worker string, slot int32) string {
+	name := nodeName(cluster, worker, slot)
+	for generation := 2; ; generation++ {
+		if _, held := taken[name]; !held {
+			return name
+		}
+		name = nodeNameFormula.Derive(
+			cluster, worker, fmt.Sprintf("%d", slot), fmt.Sprintf("g%d", generation)).Value
+	}
 }
 
 // recordCluster writes which cluster the expansion produced or joined.
