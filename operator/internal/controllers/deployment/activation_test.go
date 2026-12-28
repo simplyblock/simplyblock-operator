@@ -1003,3 +1003,23 @@ func reread(t *testing.T, r *ClusterDeploymentConfigReconciler, config *simplybl
 	}
 	return &fresh
 }
+
+// A document whose every node was removed has nothing left to activate. It is
+// done, and it does not ask for the activation of a cluster without nodes.
+func TestADocumentWhoseNodesWereAllRemovedAsksForNoActivation(t *testing.T) {
+	config, r := anExpandedDocument(t, simplyblockv1alpha2.StorageNodePhaseOnline)
+	for _, name := range config.Status.NodeRefs {
+		setPhaseOf(t, r, name, simplyblockv1alpha2.StorageNodePhaseRemoved)
+	}
+
+	done, err := r.activateCluster(context.Background(), config)
+	if err != nil {
+		t.Fatalf("activate: %v", err)
+	}
+	if !done {
+		t.Error("the step waits although no node of the document is left")
+	}
+	if n := activationsAsked(t, r); n != 0 {
+		t.Errorf("%d activations asked for a cluster whose nodes were all removed, want none", n)
+	}
+}

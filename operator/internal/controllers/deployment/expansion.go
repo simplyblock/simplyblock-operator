@@ -328,6 +328,7 @@ func (r *ClusterDeploymentConfigReconciler) activateTarget(
 		return true, nil
 	}
 
+	online := 0
 	for _, name := range config.Status.NodeRefs {
 		node, err := r.nodeOnRecord(ctx, config.Namespace, name)
 		if err != nil {
@@ -344,6 +345,7 @@ func (r *ClusterDeploymentConfigReconciler) activateTarget(
 				"StorageNode %s is %s rather than Online", name, node.Status.Phase))
 			return false, nil
 		}
+		online++
 	}
 
 	if askedBefore {
@@ -353,6 +355,12 @@ func (r *ClusterDeploymentConfigReconciler) activateTarget(
 		// wait on the cluster's node adds: a node is Online once its own add is
 		// through, and any other add is another document's, which could keep
 		// this one here past its deadline.
+		return true, nil
+	}
+	if online == 0 && len(config.Status.NodeRefs) > 0 {
+		// Every node this document built for the cluster was removed. There
+		// is nothing of it left to activate, and an activation of a cluster
+		// without nodes is not one to ask for.
 		return true, nil
 	}
 	if held, err := r.nodeAddInFlight(ctx, config, cluster); err != nil || held {
