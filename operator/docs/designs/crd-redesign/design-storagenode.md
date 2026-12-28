@@ -2332,10 +2332,15 @@ cores, and the operation does not rely on that: by then the restart call has
 been made, and what becomes of the node is the control plane's to decide.
 
 The admission webhook refuses the plain case when the operation is created: a
-node of the cluster that names the target in the moved node's slot and is not
-`Removed`. It reads the nodes and not the operations, so the Migrates under way
-and the order among them are the controller's to decide, and the controller's
-check is the one that counts.
+node of the cluster that names the target in the moved node's slot, is not
+`Removed`, and is there to stay. Admission asks when the operation is created
+and the controller asks when it starts, after it has waited for its node's lock,
+so a Migrate created to run once the slot's node has left is admitted. A node
+may leave when it is being deleted, is in phase `Removing`, or has a
+`status.activeOpsRef`: the node does not say which operation holds it, and a
+Remove or a Migrate away is among them. The webhook reads the nodes and not the
+operations, so the Migrates under way and the order among them are the
+controller's to decide, and the controller's check is the one that counts.
 
 The check reads the objects, from a cache. A node the control plane runs on a
 worker its object does not name, a node of another cluster on the target, and a

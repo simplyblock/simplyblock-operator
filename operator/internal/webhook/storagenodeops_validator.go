@@ -149,7 +149,9 @@ func (v *StorageNodeOpsValidator) admitCreate(ctx context.Context, req admission
 //
 // A target on which a node of the cluster holds the moved node's slot is
 // refused too (nodecontroller.SlotRefusal). That is the case the node list
-// shows, refused before an operation object exists, and no more: the nodes
+// shows, refused before an operation object exists, and no more: a node that
+// is being deleted or removed, or that an operation holds, may be gone by the
+// time this migration has its node's lock, and is not refused over. The nodes
 // other migrations are bringing there, and the order among migrations created
 // together, are read by the operation's controller in Preparing, whose answer
 // is the one that counts. A migration onto the worker the node is on moves

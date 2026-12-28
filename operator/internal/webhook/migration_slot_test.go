@@ -15,6 +15,9 @@ import (
 	"context"
 	"strings"
 	"testing"
+	"time"
+
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
 	"github.com/simplyblock/atlas/ptr"
 
@@ -76,6 +79,41 @@ func TestAMigrationOntoAWorkerWhoseSlotIsFreeIsAdmitted(t *testing.T) {
 			response := validator.Handle(context.Background(), migrationOnto(t, tc.target))
 			if !response.Allowed {
 				t.Errorf("a migration onto a worker with the node's slot free was refused: %s",
+					response.Result.Message)
+			}
+		})
+	}
+}
+
+// Regression: review of simplyblock-operator#1322. The controller asks about
+// the slot when the operation starts, after it has taken its node's lock, and
+// admission asked when the operation was created. A migration created to run
+// after the node in the slot had been removed or moved away was admitted
+// before, waited its turn, and found the slot free. Admission refused it over a
+// node that would be gone by then. A holder that may be on its way out is left
+// to the controller: one that is being deleted or removed, and one that an
+// operation holds, which the node alone does not say is not a removal or a
+// migration away.
+func TestAMigrationOntoASlotWhoseHolderMayLeaveIsAdmitted(t *testing.T) {
+	beingDeleted := aSlotNode("sn-2", migrationTarget, peerDevice)
+	beingDeleted.DeletionTimestamp = &metav1.Time{Time: time.Now()}
+	beingDeleted.Finalizers = []string{"storage.simplyblock.io/a-finalizer"}
+	removing := aSlotNode("sn-2", migrationTarget, peerDevice)
+	removing.Status.Phase = simplyblockv1alpha2.StorageNodePhaseRemoving
+	held := aSlotNode("sn-2", migrationTarget, peerDevice)
+	held.Status.ActiveOpsRef = "move-sn-2"
+
+	for name, holder := range map[string]*simplyblockv1alpha2.StorageNode{
+		"a node being deleted":      beingDeleted,
+		"a node being removed":      removing,
+		"a node an operation holds": held,
+	} {
+		t.Run(name, func(t *testing.T) {
+			validator := opsValidatorFor(t, nodeTestCluster(nil), listing(slotDevice), holder)
+
+			response := validator.Handle(context.Background(), migrationOf(t))
+			if !response.Allowed {
+				t.Errorf("a migration that can run once the slot's node has left was refused: %s",
 					response.Result.Message)
 			}
 		})

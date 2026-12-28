@@ -504,16 +504,23 @@ func slotTaken(moved *simplyblockv1alpha2.StorageNode, target string, holders []
 }
 
 // SlotRefusal is why a node cannot be migrated onto target for the nodes that
-// are there, or empty when none of nodes holds its slot on target. It reads the
-// nodes alone, which is what the admission webhook has: the operations moving
-// nodes there and away are the controller's to read (slotHolders), and its
-// answer is the one that counts.
+// are there to stay, or empty when none of nodes is. It reads the nodes alone,
+// which is what the admission webhook has: the operations moving nodes there
+// and away are the controller's to read (slotHolders), and its answer is the
+// one that counts.
+//
+// It is asked when the operation is created, and the controller asks when the
+// operation starts, which is after it has waited for its node's lock. So a
+// node that may have left by then refuses nothing here (mayLeave): a Migrate
+// created to run once the slot's node has been removed or moved away is
+// admitted, queued, and judged in Preparing.
 func SlotRefusal(
 	nodes []simplyblockv1alpha2.StorageNode, moved *simplyblockv1alpha2.StorageNode, target string,
 ) string {
 	var holders []string
 	for i := range nodes {
-		if peer := &nodes[i]; inTheSlotOf(peer, moved) && peer.Spec.WorkerNode == target {
+		peer := &nodes[i]
+		if inTheSlotOf(peer, moved) && peer.Spec.WorkerNode == target && !mayLeave(peer) {
 			holders = append(holders, "node "+peer.Name)
 		}
 	}
@@ -522,6 +529,16 @@ func SlotRefusal(
 	}
 	slices.Sort(holders)
 	return slotTaken(moved, target, holders)
+}
+
+// mayLeave reports whether a node may be on its way off its worker, by what the
+// node says of itself: it is being deleted or removed, or an operation holds
+// it. The node does not say which operation, and a Remove or a Migrate away is
+// among them, so any operation counts.
+func mayLeave(node *simplyblockv1alpha2.StorageNode) bool {
+	return !node.DeletionTimestamp.IsZero() ||
+		node.Status.Phase == simplyblockv1alpha2.StorageNodePhaseRemoving ||
+		node.Status.ActiveOpsRef != ""
 }
 
 // underWay reports whether an operation has taken its node's lock and not
