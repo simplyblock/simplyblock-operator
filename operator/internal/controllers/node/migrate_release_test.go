@@ -15,8 +15,10 @@ package node
 import (
 	"context"
 	"testing"
+	"time"
 
 	corev1 "k8s.io/api/core/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	atlaskube "github.com/simplyblock/atlas/kube"
@@ -207,5 +209,104 @@ func TestDeletingARelocationInPreparingTakesTheTargetOutOfTheStoragePlane(t *tes
 
 	if carriesTheStoragePlane(t, apiClient, opsTarget) {
 		t.Error("the target keeps the storage-plane label of a migration that was deleted before the move")
+	}
+}
+
+// anotherRelocationPreparing is a second Migrate in Preparing, moving its own
+// node of the cluster onto the same target and holding that node's lock. It
+// found the target labeled, so it carries no mark of its own.
+func anotherRelocationPreparing(name string) (*simplyblockv1alpha2.StorageNodeOps, *simplyblockv1alpha2.StorageNode) {
+	moved := aNodeOfTheClusterOn("the-node-of-"+name, "worker-9")
+	moved.Status.ActiveOpsRef = name
+	other := anAdvancingOperation(name, simplyblockv1alpha2.StorageNodeOpsActionMigrate, stepPreparing)
+	other.Spec.NodeRef = moved.Name
+	other.Spec.Migrate = &simplyblockv1alpha2.MigrateSpec{TargetWorkerNode: opsTarget}
+	return other, moved
+}
+
+// abortAsked sets spec.abort on a stored operation.
+func abortAsked(t *testing.T, apiClient client.Client, name string) {
+	t.Helper()
+	ops := operationRead(t, apiClient, name)
+	ops.Spec.Abort = true
+	if err := apiClient.Update(context.Background(), ops); err != nil {
+		t.Fatalf("asking for the abort of %s: %v", name, err)
+	}
+}
+
+// Regression: review of simplyblock-operator#1323. Two Migrates aimed at one
+// worker: the first labeled it and said so on itself, the second found the
+// label and said nothing. The first ended in Preparing and kept the label for
+// the second. The second ended in Preparing too, carried no mark, and took
+// nothing off, so the worker kept the label and its agent pod for good.
+func TestTheLastOfTwoRelocationsToEndInPreparingReleasesTheTarget(t *testing.T) {
+	other, moved := anotherRelocationPreparing("another-relocation")
+	r, apiClient := anOpsWorld(t, aControlPlane(), aRelocationAbortedInPreparing(),
+		aPreparedTarget(), moved, other)
+	lockedBy(t, apiClient, "a-relocation")
+
+	pass(t, r, "a-relocation")
+
+	if !carriesTheStoragePlane(t, apiClient, opsTarget) {
+		t.Fatal("the label was taken off a worker another running relocation is preparing")
+	}
+
+	abortAsked(t, apiClient, "another-relocation")
+	pass(t, r, "another-relocation")
+
+	got := operationRead(t, apiClient, "another-relocation")
+	if got.Status.Phase != simplyblockv1alpha2.StorageNodeOpsPhaseAborted {
+		t.Fatalf("phase = %q (%s), want Aborted", got.Status.Phase, got.Status.Message)
+	}
+	if carriesTheStoragePlane(t, apiClient, opsTarget) {
+		t.Error("the target keeps the label after the last relocation aimed at it ended in Preparing")
+	}
+}
+
+// A label neither operation wrote is handed to nobody. The worker was in the
+// storage plane before both, and stays there after both.
+func TestALabelNoRelocationWroteIsNotHandedOn(t *testing.T) {
+	ops := aRelocationAbortedInPreparing()
+	ops.Annotations = nil
+	other, moved := anotherRelocationPreparing("another-relocation")
+	r, apiClient := anOpsWorld(t, aControlPlane(), ops, aPreparedTarget(), moved, other)
+	lockedBy(t, apiClient, "a-relocation")
+
+	pass(t, r, "a-relocation")
+
+	if mark := operationRead(t, apiClient, "another-relocation").Annotations[AnnotationLabeledTarget]; mark != "" {
+		t.Errorf("the surviving relocation was told it labeled %s, which was labeled before either began", mark)
+	}
+
+	abortAsked(t, apiClient, "another-relocation")
+	pass(t, r, "another-relocation")
+
+	if !carriesTheStoragePlane(t, apiClient, opsTarget) {
+		t.Error("a label no relocation had written was taken off when the last one ended")
+	}
+}
+
+// With several relocations left, one of them is told, and always the same
+// one: the one that started first, and by name among those that started
+// together.
+func TestTheLabelIsHandedToTheRelocationThatStartedFirst(t *testing.T) {
+	began := metav1.NewTime(time.Now().Add(-time.Hour).Truncate(time.Second))
+	later := metav1.NewTime(began.Add(time.Minute))
+	first, firstNode := anotherRelocationPreparing("the-first")
+	first.Status.StartedAt = &began
+	second, secondNode := anotherRelocationPreparing("a-second")
+	second.Status.StartedAt = &later
+	twin, twinNode := anotherRelocationPreparing("the-first-twin")
+	twin.Status.StartedAt = &began
+	r, apiClient := anOpsWorld(t, aControlPlane(), aRelocationAbortedInPreparing(), aPreparedTarget(),
+		firstNode, first, secondNode, second, twinNode, twin)
+	lockedBy(t, apiClient, "a-relocation")
+
+	pass(t, r, "a-relocation")
+
+	for name, want := range map[string]string{"the-first": opsTarget, "a-second": "", "the-first-twin": ""} {
+		if mark := operationRead(t, apiClient, name).Annotations[AnnotationLabeledTarget]; mark != want {
+			t.Errorf("relocation %s: mark = %q, want %q", name, mark, want)
+		}
 	}
 }
