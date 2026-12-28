@@ -822,12 +822,12 @@ func aNodeOfTheClusterOn(name, worker string) *simplyblockv1alpha2.StorageNode {
 func TestADownTargetThatHostsANodeOfTheClusterIsRefused(t *testing.T) {
 	target := aWorker(opsTarget, false)
 	target.Labels = map[string]string{atlaskube.LabelStorageNodeSet: opsCluster}
-	r, _ := anOpsWorld(t, aControlPlane(), target, aNodeOfTheClusterOn("a-peer", opsTarget))
+	r, _ := anOpsWorld(t, aControlPlane(), target, aNodeOfTheClusterOn(opsPeer, opsTarget))
 
 	_, err := performing(t, r, aRelocation(), stepPreparing)
 
 	var fatal *terminalStepError
-	if !errors.As(err, &fatal) || !strings.Contains(err.Error(), "a-peer") {
+	if !errors.As(err, &fatal) || !strings.Contains(err.Error(), opsPeer) {
 		t.Errorf("err = %v, want the terminal kind naming the node the target hosts", err)
 	}
 }
@@ -845,7 +845,7 @@ func TestATargetSharingAHostnameWithAWorkerOfTheClusterIsRefused(t *testing.T) {
 			target := "vm12.site-b"
 			objects := []client.Object{aWorker(target, true)}
 			if other != "" {
-				objects = append(objects, aNodeOfTheClusterOn("a-peer", other))
+				objects = append(objects, aNodeOfTheClusterOn(opsPeer, other))
 			}
 			r, c := anOpsWorld(t, aControlPlane(), objects...)
 			if other == "" {
@@ -928,12 +928,12 @@ func TestANodeAlreadyOnlineOnTheTargetIsNotRestarted(t *testing.T) {
 // order the control plane checks in, so the operation asks before it asks
 // anything of the control plane.
 func TestATargetWhoseSlotIsFilledIsRefused(t *testing.T) {
-	r, _ := anOpsWorld(t, aControlPlane(), aWorker(opsTarget, true), aNodeOfTheClusterOn("a-peer", opsTarget))
+	r, _ := anOpsWorld(t, aControlPlane(), aWorker(opsTarget, true), aNodeOfTheClusterOn(opsPeer, opsTarget))
 
 	_, err := performing(t, r, aRelocation(), stepPreparing)
 
 	var fatal *terminalStepError
-	if !errors.As(err, &fatal) || !strings.Contains(err.Error(), "a-peer") {
+	if !errors.As(err, &fatal) || !strings.Contains(err.Error(), opsPeer) {
 		t.Errorf("err = %v, want the terminal kind naming the node that fills the target", err)
 	}
 }
@@ -956,7 +956,7 @@ func TestARemovedNodeDoesNotFillTheTarget(t *testing.T) {
 // A migrated node keeps its slot, so it is that slot the target has to have
 // free. A node in another slot of the target is no obstacle.
 func TestATargetHostingANodeInAnotherSlotIsNotRefused(t *testing.T) {
-	peer := aNodeOfTheClusterOn("a-peer", opsTarget)
+	peer := aNodeOfTheClusterOn(opsPeer, opsTarget)
 	peer.Spec.Slot = ptr.To(int32(1))
 	r, _ := anOpsWorld(t, aControlPlane(), aWorker(opsTarget, true), peer)
 
@@ -988,12 +988,12 @@ func TestANodeBeingDeletedStillFillsItsSlot(t *testing.T) {
 // at one free slot each would find it free.
 func TestASlotAnotherRunningRelocationIsFillingIsRefused(t *testing.T) {
 	other := anOperation("another-relocation", simplyblockv1alpha2.StorageNodeOpsActionMigrate)
-	other.Spec.NodeRef = "a-peer"
+	other.Spec.NodeRef = opsPeer
 	other.Spec.Migrate = &simplyblockv1alpha2.MigrateSpec{TargetWorkerNode: opsTarget}
 	other.Status.Phase = simplyblockv1alpha2.StorageNodeOpsPhaseRunning
 	other.Status.Step.State = string(stepRelocating)
 	r, _ := anOpsWorld(t, aControlPlane(), aWorker(opsTarget, true),
-		aNodeOfTheClusterOn("a-peer", "worker-9"), other)
+		aNodeOfTheClusterOn(opsPeer, "worker-9"), other)
 
 	_, err := performing(t, r, aRelocation(), stepPreparing)
 
@@ -1007,7 +1007,7 @@ func TestASlotAnotherRunningRelocationIsFillingIsRefused(t *testing.T) {
 // the same target and into the same slot, at one step and started at one time.
 func aRelocationOfAPeer(name string, at step, started time.Time) *simplyblockv1alpha2.StorageNodeOps {
 	other := anOperation(name, simplyblockv1alpha2.StorageNodeOpsActionMigrate)
-	other.Spec.NodeRef = "a-peer"
+	other.Spec.NodeRef = opsPeer
 	other.Spec.Migrate = &simplyblockv1alpha2.MigrateSpec{TargetWorkerNode: opsTarget}
 	other.Status.Phase = simplyblockv1alpha2.StorageNodeOpsPhaseRunning
 	other.Status.StartedAt = &metav1.Time{Time: started}
@@ -1032,7 +1032,7 @@ func aRelocationStarted(started time.Time) *simplyblockv1alpha2.StorageNodeOps {
 func TestARelocationIsNotRefusedByOneThatStartedAfterIt(t *testing.T) {
 	began := time.Now().Add(-time.Hour).Truncate(time.Second)
 	r, _ := anOpsWorld(t, aControlPlane(), aWorker(opsTarget, true),
-		aNodeOfTheClusterOn("a-peer", "worker-9"),
+		aNodeOfTheClusterOn(opsPeer, "worker-9"),
 		aRelocationOfAPeer("a-newcomer", stepPreparing, began.Add(time.Minute)))
 
 	_, err := performing(t, r, aRelocationStarted(began), stepPreparing)
@@ -1048,7 +1048,7 @@ func TestARelocationIsNotRefusedByOneThatStartedAfterIt(t *testing.T) {
 func TestARelocationThatStartedAfterAnotherForItsSlotIsRefused(t *testing.T) {
 	began := time.Now().Add(-time.Hour).Truncate(time.Second)
 	r, _ := anOpsWorld(t, aControlPlane(), aWorker(opsTarget, true),
-		aNodeOfTheClusterOn("a-peer", "worker-9"),
+		aNodeOfTheClusterOn(opsPeer, "worker-9"),
 		aRelocationOfAPeer("an-incumbent", stepPreparing, began.Add(-time.Minute)))
 
 	_, err := performing(t, r, aRelocationStarted(began), stepPreparing)
@@ -1074,7 +1074,7 @@ func TestRelocationsThatStartedTogetherAreToldApartByName(t *testing.T) {
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
 			r, _ := anOpsWorld(t, aControlPlane(), aWorker(opsTarget, true),
-				aNodeOfTheClusterOn("a-peer", "worker-9"),
+				aNodeOfTheClusterOn(opsPeer, "worker-9"),
 				aRelocationOfAPeer(tc.other, stepPreparing, began))
 
 			_, err := performing(t, r, aRelocationStarted(began), stepPreparing)
@@ -1093,7 +1093,7 @@ func TestRelocationsThatStartedTogetherAreToldApartByName(t *testing.T) {
 func TestARelocationPastPreparingFillsTheSlotWheneverItStarted(t *testing.T) {
 	began := time.Now().Add(-time.Hour).Truncate(time.Second)
 	r, _ := anOpsWorld(t, aControlPlane(), aWorker(opsTarget, true),
-		aNodeOfTheClusterOn("a-peer", "worker-9"),
+		aNodeOfTheClusterOn(opsPeer, "worker-9"),
 		aRelocationOfAPeer("a-newcomer", stepRelocating, began.Add(time.Minute)))
 
 	_, err := performing(t, r, aRelocationStarted(began), stepPreparing)
