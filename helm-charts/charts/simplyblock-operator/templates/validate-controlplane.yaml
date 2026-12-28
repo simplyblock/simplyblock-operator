@@ -29,6 +29,14 @@ field of a CRD the reader has not seen.
 {{- end -}}
 
 {{/*
+The control plane a standalone release installs does not trust the CSI plugins'
+service accounts, so it would answer every call they make with a 401.
+*/}}
+{{- if and (eq .Values.deployment.profile "standalone") .Values.driver.enableServiceAccountAuth -}}
+{{- fail "driver.enableServiceAccountAuth=true does not work with deployment.profile=standalone: the control plane this chart installs does not trust the CSI plugins' service accounts, and would refuse every call they make. Leave it false, and the plugins authenticate with the cluster secret." -}}
+{{- end -}}
+
+{{/*
 An upgrade to the empty profile from one that rendered the ControlPlane or the
 SimplyblockDriver would leave both running.
 
