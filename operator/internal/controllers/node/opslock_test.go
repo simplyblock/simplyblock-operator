@@ -133,12 +133,12 @@ func TestAStalePassDoesNotMoveTheStart(t *testing.T) {
 	}
 }
 
-// lockWaitSamples is how many waits for the lock were recorded for one action
+// lockWaitSamples is how many waits for the lock were recorded for a Suspend
 // on the cluster of the tests.
-func lockWaitSamples(t *testing.T, action simplyblockv1alpha2.StorageNodeOpsAction) uint64 {
+func lockWaitSamples(t *testing.T) uint64 {
 	t.Helper()
 	var m dto.Metric
-	observer := operationLockWaitSeconds.WithLabelValues(opsCluster, string(action))
+	observer := operationLockWaitSeconds.WithLabelValues(opsCluster, string(simplyblockv1alpha2.StorageNodeOpsActionSuspend))
 	if err := observer.(prometheus.Metric).Write(&m); err != nil {
 		t.Fatalf("reading the lock-wait histogram: %v", err)
 	}
@@ -149,13 +149,13 @@ func lockWaitSamples(t *testing.T, action simplyblockv1alpha2.StorageNodeOpsActi
 func TestTakingTheLockRecordsOneWait(t *testing.T) {
 	ops := anOperation("a-suspend", simplyblockv1alpha2.StorageNodeOpsActionSuspend)
 	r, _ := anOpsWorld(t, aControlPlane(), ops)
-	before := lockWaitSamples(t, simplyblockv1alpha2.StorageNodeOpsActionSuspend)
+	before := lockWaitSamples(t)
 
 	if _, err := r.acquireLock(context.Background(), ops); err != nil {
 		t.Fatalf("acquiring the lock: %v", err)
 	}
 
-	if got := lockWaitSamples(t, simplyblockv1alpha2.StorageNodeOpsActionSuspend) - before; got != 1 {
+	if got := lockWaitSamples(t) - before; got != 1 {
 		t.Errorf("the pass that started the operation recorded %d waits for the lock, want 1", got)
 	}
 }
@@ -171,7 +171,7 @@ func TestAStalePassRecordsNoSecondWait(t *testing.T) {
 	stored.Status.StartedAt = &began
 	r, apiClient := anOpsWorld(t, aControlPlane(), stored)
 	lockedBy(t, apiClient, "a-suspend")
-	before := lockWaitSamples(t, simplyblockv1alpha2.StorageNodeOpsActionSuspend)
+	before := lockWaitSamples(t)
 
 	// The copy the pass holds is the one from before the start.
 	stale := anOperation("a-suspend", simplyblockv1alpha2.StorageNodeOpsActionSuspend)
@@ -179,7 +179,7 @@ func TestAStalePassRecordsNoSecondWait(t *testing.T) {
 		t.Fatalf("acquiring the lock: %v", err)
 	}
 
-	if got := lockWaitSamples(t, simplyblockv1alpha2.StorageNodeOpsActionSuspend) - before; got != 0 {
+	if got := lockWaitSamples(t) - before; got != 0 {
 		t.Errorf("a pass that wrote no start recorded %d waits for the lock, want none", got)
 	}
 }
