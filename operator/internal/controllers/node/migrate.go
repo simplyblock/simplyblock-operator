@@ -966,7 +966,9 @@ func stopsBeforeTheMove(target string) string {
 // off again if it ends before the move, and only the label it wrote.
 const AnnotationLabeledTarget = "storage.simplyblock.io/migrate-labeled-target"
 
-// markLabeledTarget records on the operation that it is about to label target.
+// markLabeledTarget records on an operation that the label on target is its
+// own to take off: on the one about to write it, and on the one it is handed
+// to when the operation that wrote it ends first (releaseTarget).
 func (r *StorageNodeOpsReconciler) markLabeledTarget(
 	ctx context.Context, ops *simplyblockv1alpha2.StorageNodeOps, target string,
 ) error {
@@ -1006,6 +1008,14 @@ func (r *StorageNodeOpsReconciler) markLabeledTarget(
 // for: it labels the worker itself when it starts, and if it never starts
 // nothing would take this label off.
 //
+// A label kept for another Migrate is handed to it: that operation found the
+// worker labeled and recorded nothing, so the mark is written on it here, and
+// the label goes when the last of them ends in Preparing. Left with this
+// operation, the mark ended with it, and the worker kept the label and its
+// agent pod for good (review of simplyblock-operator#1323). Of several, the one
+// that started first is told (inheritsBefore), and it hands the mark on in
+// turn.
+//
 // It is best effort. The operation is ending for a reason of its own, and a
 // label that could not be removed is said in an event and not allowed to hold
 // the operation or the node's lock.
@@ -1041,6 +1051,7 @@ func (r *StorageNodeOpsReconciler) releaseTarget(
 	if err := r.List(ctx, &operations, client.InNamespace(ops.Namespace)); err != nil {
 		return fmt.Errorf("list the operations: %w", err)
 	}
+	var heir *simplyblockv1alpha2.StorageNodeOps
 	for i := range operations.Items {
 		other := &operations.Items[i]
 		if other.Name == ops.Name || other.Status.Step.State == "" || terminalOps(other.Status.Phase) ||
@@ -1048,9 +1059,34 @@ func (r *StorageNodeOpsReconciler) releaseTarget(
 			other.Spec.MigrateParams().TargetWorkerNode != target {
 			continue
 		}
+		if heir == nil || inheritsBefore(other, heir) {
+			heir = other
+		}
+	}
+	if heir != nil {
+		if err := r.markLabeledTarget(ctx, heir, target); err != nil {
+			return fmt.Errorf("hand the label to migration %s, which is aimed at the worker too: %w", heir.Name, err)
+		}
 		return nil
 	}
 	return r.Workload.ReleaseUnusedWorker(ctx, node.Namespace, node.Spec.ClusterRef, target)
+}
+
+// inheritsBefore orders the Migrates a label can be handed to, so that every
+// pass picks the same one: the one that started first, which is the start its
+// status records and the object's creation where it records none, and by name
+// among those that started in the same second.
+func inheritsBefore(a, b *simplyblockv1alpha2.StorageNodeOps) bool {
+	began := func(ops *simplyblockv1alpha2.StorageNodeOps) time.Time {
+		if started := ops.Status.StartedAt; started != nil {
+			return started.Time
+		}
+		return ops.CreationTimestamp.Time
+	}
+	if first, second := began(a), began(b); !first.Equal(second) {
+		return first.Before(second)
+	}
+	return a.Name < b.Name
 }
 
 // mergePCIAddresses adds the devices a migration bound (PCI addresses or device

@@ -2309,6 +2309,13 @@ moved no node, so the label is removed when it ends. Three conditions keep it:
   still queued does not keep the label, because it labels the worker itself
   when it starts.
 
+A label kept for another Migrate is handed to it. That operation found the
+worker labeled and recorded nothing, so the operation that ends writes the
+annotation on it, and the label is removed when the last of them ends in
+`Preparing`. Of several, the one that started first receives it
+(`status.startedAt`, then the name). A label no operation recorded is handed to
+nobody.
+
 The configuration entry written for the target stays. The label is removed by a
 patch that names only it, and the slot labels of other clusters on the worker
 are not touched. A label that cannot be removed is announced as
