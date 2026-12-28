@@ -202,6 +202,16 @@ func (r *StorageNodeOpsReconciler) migratePrepare(
 		return false, fmt.Errorf("clone the node's configuration onto worker %s: %w", target, err)
 	}
 
+	// Said on the operation before the label is written, so that an operation
+	// that ends here knows the label is its own to take off again. A worker
+	// that carried one already is in the storage plane for a reason this
+	// operation does not know: a node an earlier relocation left on it, or an
+	// administrator's preparation of it.
+	if worker.Labels[atlaskube.LabelStorageNodeSet] == "" {
+		if err := r.markLabeledTarget(ctx, ops, target); err != nil {
+			return false, err
+		}
+	}
 	if err := r.Workload.LabelWorker(ctx, node.Namespace, node.Spec.ClusterRef, target); err != nil {
 		return false, fmt.Errorf("label worker %s into the storage plane: %w", target, err)
 	}
@@ -1057,11 +1067,143 @@ func RelocationClaim(
 // stopsBeforeTheMove is what a refusal in Preparing leaves behind on target.
 // Preparing is re-entered until the target's pod is ready, so a refusal can come
 // after an earlier pass of the same migration wrote the target's entry and
-// labeled it, and it does not undo them.
+// labeled it. The label is taken off again when the operation ends
+// (releasePreparedTarget), and the entry stays.
 func stopsBeforeTheMove(target string) string {
 	return "The migration stops before the node moves. If an earlier pass of this migration " +
-		"already set worker " + target + " up, the worker keeps the storage-plane label and the " +
-		"configuration entry that pass gave it"
+		"already set worker " + target + " up, the worker keeps the configuration entry that " +
+		"pass gave it, and leaves the storage plane if this migration put it there and no node of the cluster is on it"
+}
+
+// AnnotationLabeledTarget is on a Migrate that put its target into the storage
+// plane, and names that worker. It is what lets the operation take the label
+// off again if it ends before the move, and only the label it wrote.
+const AnnotationLabeledTarget = "storage.simplyblock.io/migrate-labeled-target"
+
+// markLabeledTarget records on an operation that the label on target is its
+// own to take off: on the one about to write it, and on the one it is handed
+// to when the operation that wrote it ends first (releaseTarget).
+func (r *StorageNodeOpsReconciler) markLabeledTarget(
+	ctx context.Context, ops *simplyblockv1alpha2.StorageNodeOps, target string,
+) error {
+	if ops.Annotations[AnnotationLabeledTarget] == target {
+		return nil
+	}
+	base := ops.DeepCopy()
+	if ops.Annotations == nil {
+		ops.Annotations = map[string]string{}
+	}
+	ops.Annotations[AnnotationLabeledTarget] = target
+	if err := r.Patch(ctx, ops, client.MergeFrom(base)); err != nil {
+		return fmt.Errorf("record that worker %s is labeled by this migration: %w", target, err)
+	}
+	return nil
+}
+
+// releasePreparedTarget takes the target of a Migrate that ended in Preparing
+// out of the storage plane again, when this operation put it there.
+//
+// Preparing labels the target, and the label is what starts the agent pod
+// there. Nothing else takes it off a worker no node was ever on: ReleaseWorker
+// runs when a node has moved, and this operation ends before one did. A target
+// that cannot run a node, one with no devices, was left with the label and an
+// agent pod failing its init container for good (simplyblock-operator#1321).
+//
+// Only Preparing. From Relocating on a restart aimed at the target may be on
+// its way, and the agent it is aimed at must stay.
+//
+// Only a label this operation wrote (AnnotationLabeledTarget). A worker that
+// was in the storage plane before is there for a reason of its own, and on
+// OpenShift taking it out reboots it.
+//
+// The worker keeps the label while any node of the cluster names it, a removed
+// one included, and while another Migrate that has started and not ended is
+// aimed at it, which waits on the same agent. One still queued is not waited
+// for: it labels the worker itself when it starts, and if it never starts
+// nothing would take this label off.
+//
+// A label kept for another Migrate is handed to it: that operation found the
+// worker labeled and recorded nothing, so the mark is written on it here, and
+// the label goes when the last of them ends in Preparing. Left with this
+// operation, the mark ended with it, and the worker kept the label and its
+// agent pod for good (review of simplyblock-operator#1323). Of several, the one
+// that started first is told (inheritsBefore), and it hands the mark on in
+// turn.
+//
+// It is best effort. The operation is ending for a reason of its own, and a
+// label that could not be removed is said in an event and not allowed to hold
+// the operation or the node's lock.
+func (r *StorageNodeOpsReconciler) releasePreparedTarget(
+	ctx context.Context, ops *simplyblockv1alpha2.StorageNodeOps,
+) {
+	if ops.Spec.Action != simplyblockv1alpha2.StorageNodeOpsActionMigrate ||
+		step(ops.Status.Step.State) != stepPreparing || r.Workload == nil {
+		return
+	}
+	target := ops.Spec.MigrateParams().TargetWorkerNode
+	if target == "" || ops.Annotations[AnnotationLabeledTarget] != target {
+		return
+	}
+	if err := r.releaseTarget(ctx, ops, target); err != nil {
+		r.emit(ctx, ops, corev1.EventTypeWarning, TargetNotReleased, fmt.Sprintf(
+			"Worker %s may keep the storage-plane label this migration gave it: %v", target, err))
+	}
+}
+
+func (r *StorageNodeOpsReconciler) releaseTarget(
+	ctx context.Context, ops *simplyblockv1alpha2.StorageNodeOps, target string,
+) error {
+	node, err := r.node(ctx, ops)
+	if err != nil {
+		return err
+	}
+	if node.Spec.WorkerNode == target {
+		return nil
+	}
+
+	var operations simplyblockv1alpha2.StorageNodeOpsList
+	if err := r.List(ctx, &operations, client.InNamespace(ops.Namespace)); err != nil {
+		return fmt.Errorf("list the operations: %w", err)
+	}
+	var heir *simplyblockv1alpha2.StorageNodeOps
+	for i := range operations.Items {
+		other := &operations.Items[i]
+		// One being deleted is ending too: it may have run its own release
+		// already, found no mark, and would never act on one handed to it now.
+		if other.Name == ops.Name || other.Status.Step.State == "" || terminalOps(other.Status.Phase) ||
+			!other.DeletionTimestamp.IsZero() ||
+			other.Spec.Action != simplyblockv1alpha2.StorageNodeOpsActionMigrate ||
+			other.Spec.MigrateParams().TargetWorkerNode != target {
+			continue
+		}
+		if heir == nil || inheritsBefore(other, heir) {
+			heir = other
+		}
+	}
+	if heir != nil {
+		if err := r.markLabeledTarget(ctx, heir, target); err != nil {
+			return fmt.Errorf("hand the label to migration %s, which is aimed at the worker too: %w", heir.Name, err)
+		}
+		return nil
+	}
+	return r.Workload.ReleaseUnusedWorker(ctx, node.Namespace, node.Spec.ClusterRef, target)
+}
+
+// inheritsBefore orders the Migrates a label can be handed to, so that every
+// pass picks the same one: the one that started first, which is the start its
+// status records and the object's creation where it records none, and by name
+// among those that started in the same second.
+func inheritsBefore(a, b *simplyblockv1alpha2.StorageNodeOps) bool {
+	began := func(ops *simplyblockv1alpha2.StorageNodeOps) time.Time {
+		if started := ops.Status.StartedAt; started != nil {
+			return started.Time
+		}
+		return ops.CreationTimestamp.Time
+	}
+	if first, second := began(a), began(b); !first.Equal(second) {
+		return first.Before(second)
+	}
+	return a.Name < b.Name
 }
 
 // mergePCIAddresses adds the devices a migration bound (PCI addresses or device
