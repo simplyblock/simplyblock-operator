@@ -329,18 +329,14 @@ func (r *ClusterDeploymentConfigReconciler) activateTarget(
 	}
 
 	for _, name := range config.Status.NodeRefs {
-		var node simplyblockv1alpha2.StorageNode
-		key := client.ObjectKey{Namespace: config.Namespace, Name: name}
-		if err := r.Get(ctx, key, &node); err != nil {
-			if apierrors.IsNotFound(err) {
-				// A node the document created and somebody has since removed is
-				// not one to wait for. The deployment it described is what it
-				// built, and this is no longer part of it.
-				continue
-			}
-			return false, fmt.Errorf("reading StorageNode %s: %w", name, err)
+		node, err := r.nodeOnRecord(ctx, config.Namespace, name)
+		if err != nil {
+			return false, err
 		}
-		if node.Spec.ClusterRef != cluster {
+		// A node the document created and somebody has since removed is not
+		// one to wait for. The deployment it described is what it built, and
+		// this is no longer part of it.
+		if node == nil || node.Spec.ClusterRef != cluster {
 			continue
 		}
 		if node.Status.Phase != simplyblockv1alpha2.StorageNodePhaseOnline {
@@ -706,11 +702,39 @@ func (r *ClusterDeploymentConfigReconciler) firstNodeNotOnline(
 			}
 			return "", fmt.Errorf("reading StorageNode %s: %w", name, err)
 		}
+		// A removed node never comes online, and the member is no longer
+		// waiting to have it (nodeOnRecord).
+		if node.Status.Phase == simplyblockv1alpha2.StorageNodePhaseRemoved {
+			continue
+		}
 		if node.Status.Phase != simplyblockv1alpha2.StorageNodePhaseOnline {
 			return name, nil
 		}
 	}
 	return "", nil
+}
+
+// nodeOnRecord reads one of the nodes a document created, and answers nil for
+// one that has been removed since: its object is gone, or it is kept in phase
+// Removed, which is how a removal through a StorageNodeOps leaves it. Either
+// way the node is no longer part of what the document built, and nothing that
+// waits for the document's nodes waits for it. Read in one place because a wait
+// that knew only the first kind sat on a removed node until its deadline
+// (review of simplyblock-operator#1318).
+func (r *ClusterDeploymentConfigReconciler) nodeOnRecord(
+	ctx context.Context, namespace, name string,
+) (*simplyblockv1alpha2.StorageNode, error) {
+	var node simplyblockv1alpha2.StorageNode
+	if err := r.Get(ctx, client.ObjectKey{Namespace: namespace, Name: name}, &node); err != nil {
+		if apierrors.IsNotFound(err) {
+			return nil, nil
+		}
+		return nil, fmt.Errorf("reading StorageNode %s: %w", name, err)
+	}
+	if node.Status.Phase == simplyblockv1alpha2.StorageNodePhaseRemoved {
+		return nil, nil
+	}
+	return &node, nil
 }
 
 // createNodesFor writes the nodes of one cluster from the node sets of the
@@ -1131,13 +1155,12 @@ func (r *ClusterDeploymentConfigReconciler) nodeBeingProvisioned(
 ) (string, error) {
 	var waiting string
 	for _, name := range config.Status.NodeRefs {
-		var node simplyblockv1alpha2.StorageNode
-		key := client.ObjectKey{Namespace: config.Namespace, Name: name}
-		if err := r.Get(ctx, key, &node); err != nil {
-			if apierrors.IsNotFound(err) {
-				continue
-			}
-			return "", fmt.Errorf("reading StorageNode %s: %w", name, err)
+		node, err := r.nodeOnRecord(ctx, config.Namespace, name)
+		if err != nil {
+			return "", err
+		}
+		if node == nil {
+			continue
 		}
 		switch node.Status.Phase {
 		case simplyblockv1alpha2.StorageNodePhaseOnline:
@@ -1194,13 +1217,12 @@ func (r *ClusterDeploymentConfigReconciler) everyNodeRefOnline(
 ) (bool, error) {
 	found := 0
 	for _, name := range config.Status.NodeRefs {
-		var node simplyblockv1alpha2.StorageNode
-		key := client.ObjectKey{Namespace: config.Namespace, Name: name}
-		if err := r.Get(ctx, key, &node); err != nil {
-			if apierrors.IsNotFound(err) {
-				continue
-			}
-			return false, fmt.Errorf("reading StorageNode %s: %w", name, err)
+		node, err := r.nodeOnRecord(ctx, config.Namespace, name)
+		if err != nil {
+			return false, err
+		}
+		if node == nil {
+			continue
 		}
 		if node.Status.Phase != simplyblockv1alpha2.StorageNodePhaseOnline {
 			return false, nil

@@ -671,11 +671,14 @@ control plane and FoundationDB run on, and the control plane is down until they
 return (seen on dev-ocp with four single-node members). The expansion therefore
 starts a member's nodes only once every earlier member's nodes are online, in
 node-set order, and `CreatingNodes` is given an activation's worth of time for
-each member before the last (§16 Q12).
+each member before the last (§16 Q12). A node of an earlier member that has been
+removed, its object kept in phase `Removed`, is not waited for.
 
 **Activation runs per member and finishes with the last.** A member whose nodes
 are all online is activated without waiting for the others, because members are
-independent clusters and an activation is per cluster.
+independent clusters and an activation is per cluster. A node on the document's
+record that has been removed since, its object gone or kept in phase `Removed`,
+is no longer one of them.
 
 **The erasure-coding minimum is checked per member.** Each scheme needs a minimum
 number of storage nodes (eight for 4+2), and the existing check that compares the
