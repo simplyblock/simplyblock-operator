@@ -2294,24 +2294,53 @@ not on OpenShift and is not waited on. A target that is not `Ready` is refused
 before it has been labeled and waited on after, because the reboot is the
 preparation.
 
-**`Preparing` refuses a target on which the node's slot is taken.** A relocation
-re-points the worker and leaves `spec.slot` as it was, so the target has to have
-that slot free, and a free slot of another number is no room for the node. The
-slot is taken by a node of the cluster that names the target in the same slot,
-and by one that another Migrate, already started, is moving there, because a
-node is re-pointed only once it has arrived. Of two Migrates that are both in
-`Preparing` for one slot, the one that started first keeps it and the other is
-refused: `status.startedAt` decides, and the object names when the two are
-equal, so a Migrate waiting in `Preparing` is never failed by one created after
-it. A Migrate past `Preparing` counts whenever it started. A node in phase `Removed` runs
-nothing on its worker and fills no slot. A node that is being deleted still
-does, until its removal has succeeded. The target is refused before it is
-written or labeled, and the message names what holds the slot. The control plane
-refuses such a restart as well, for want of a free group of cores, and the
-operation does not rely on that: by then the restart call has been made, and
-what becomes of the node is the control plane's to decide. The check reads the
-objects. A node the control plane runs on a worker its object does not name, and
-a node of another cluster on the target, are left to the control plane's refusal.
+**`Preparing` refuses a target on which the node's slot is taken, and waits for
+a slot another Migrate is still preparing for.** A relocation re-points the
+worker and leaves `spec.slot` as it was, so the target has to have that slot
+free, and a free slot of another number is no room for the node. The slot is
+taken by a node of the cluster that names the target in the same slot, and by
+one that another Migrate past `Preparing` is moving there, because a node is
+re-pointed only once it has arrived. For the same reason a node on the target
+that another Migrate is taking away holds the slot until it has arrived where it
+is going, and the refusal says that it is leaving. A node in phase `Removed`
+runs nothing on its worker and fills no slot. A node that is being deleted still
+does, until its removal has succeeded.
+
+Of two Migrates that are both preparing for one slot, the one that started first
+keeps it: `status.startedAt` decides, and the object names when the two are
+equal, so a Migrate waiting in `Preparing` is never held up by one created after
+it. An operation is under way from the moment it takes its node's lock, which is
+when the start is written, and its first step is written after that, so one that
+has started and shows no step yet counts as preparing. The Migrate that started
+later waits in `Preparing`, with the reason `TargetSlotHeld` and a message
+naming the node and the operation it waits for, and it has not written or
+labeled the target. It is not failed, because the first may end in `Preparing`
+for a reason of its own, and the slot is then free: the one that waited goes on.
+When the first reaches `Relocating`, its restart has been asked of the control
+plane, the slot is that node's whenever either started, and the one that waited
+fails. The wait runs against the deadline of `Preparing`, which is not extended
+for it: a Migrate that waits out the step fails with the wait as its last
+message, and one that is let through late has what is left of the step to
+prepare the target in.
+
+The target is refused before it is written or labeled on the first pass. The
+question is asked again on every pass of `Preparing`, so a refusal can also come
+after an earlier pass labeled the target, and the message says what that pass
+left there. It names the slot, the worker, the cluster, and what holds the slot.
+The control plane refuses such a restart as well, for want of a free group of
+cores, and the operation does not rely on that: by then the restart call has
+been made, and what becomes of the node is the control plane's to decide.
+
+The admission webhook refuses the plain case when the operation is created: a
+node of the cluster that names the target in the moved node's slot and is not
+`Removed`. It reads the nodes and not the operations, so the Migrates under way
+and the order among them are the controller's to decide, and the controller's
+check is the one that counts.
+
+The check reads the objects, from a cache. A node the control plane runs on a
+worker its object does not name, a node of another cluster on the target, and a
+Migrate whose start the cache does not show yet are left to the control plane's
+refusal.
 
 **`AwaitingNode` completes on where the node is, and not only on its status.** A
 relocation restart that fails leaves the node `offline`, and the control plane's
