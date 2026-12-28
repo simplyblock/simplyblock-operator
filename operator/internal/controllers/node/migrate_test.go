@@ -1002,3 +1002,104 @@ func TestASlotAnotherRunningRelocationIsFillingIsRefused(t *testing.T) {
 		t.Errorf("err = %v, want the terminal kind naming the relocation that is filling the slot", err)
 	}
 }
+
+// aRelocationOfAPeer is another Migrate, moving node a-peer of the cluster onto
+// the same target and into the same slot, at one step and started at one time.
+func aRelocationOfAPeer(name string, at step, started time.Time) *simplyblockv1alpha2.StorageNodeOps {
+	other := anOperation(name, simplyblockv1alpha2.StorageNodeOpsActionMigrate)
+	other.Spec.NodeRef = "a-peer"
+	other.Spec.Migrate = &simplyblockv1alpha2.MigrateSpec{TargetWorkerNode: opsTarget}
+	other.Status.Phase = simplyblockv1alpha2.StorageNodeOpsPhaseRunning
+	other.Status.StartedAt = &metav1.Time{Time: started}
+	other.Status.Step.State = string(at)
+	return other
+}
+
+// aRelocationStarted is the relocation under test, started at one time.
+func aRelocationStarted(started time.Time) *simplyblockv1alpha2.StorageNodeOps {
+	ops := aRelocation()
+	ops.Status.Phase = simplyblockv1alpha2.StorageNodeOpsPhaseRunning
+	ops.Status.StartedAt = &metav1.Time{Time: started}
+	return ops
+}
+
+// Regression: review of simplyblock-operator#1322. Preparing is re-entered until
+// the target's pod is ready, and the slot is asked about on every pass. A
+// relocation that had labeled its target and was waiting there was failed by
+// one created after it for the same slot, which had only just entered
+// Preparing, and that one was then refused in turn when it still read the
+// first as running.
+func TestARelocationIsNotRefusedByOneThatStartedAfterIt(t *testing.T) {
+	began := time.Now().Add(-time.Hour).Truncate(time.Second)
+	r, _ := anOpsWorld(t, aControlPlane(), aWorker(opsTarget, true),
+		aNodeOfTheClusterOn("a-peer", "worker-9"),
+		aRelocationOfAPeer("a-newcomer", stepPreparing, began.Add(time.Minute)))
+
+	_, err := performing(t, r, aRelocationStarted(began), stepPreparing)
+
+	var fatal *terminalStepError
+	if errors.As(err, &fatal) {
+		t.Errorf("err = %v, want the relocation that started first to keep the slot", err)
+	}
+}
+
+// The other half of the pair: of two relocations preparing for one slot, the
+// one that started later is the one refused.
+func TestARelocationThatStartedAfterAnotherForItsSlotIsRefused(t *testing.T) {
+	began := time.Now().Add(-time.Hour).Truncate(time.Second)
+	r, _ := anOpsWorld(t, aControlPlane(), aWorker(opsTarget, true),
+		aNodeOfTheClusterOn("a-peer", "worker-9"),
+		aRelocationOfAPeer("an-incumbent", stepPreparing, began.Add(-time.Minute)))
+
+	_, err := performing(t, r, aRelocationStarted(began), stepPreparing)
+
+	var fatal *terminalStepError
+	if !errors.As(err, &fatal) || !strings.Contains(err.Error(), "an-incumbent") {
+		t.Errorf("err = %v, want the terminal kind naming the relocation that started first", err)
+	}
+}
+
+// Regression: review of simplyblock-operator#1322. The start is recorded to the
+// second, so two relocations created together carry the same one, and each
+// refused the other. The names decide then, and exactly one is refused.
+func TestRelocationsThatStartedTogetherAreToldApartByName(t *testing.T) {
+	began := time.Now().Add(-time.Hour).Truncate(time.Second)
+	cases := map[string]struct {
+		other   string
+		refused bool
+	}{
+		"the one whose name sorts first keeps the slot": {other: "b-relocation"},
+		"the one whose name sorts second is refused":    {other: "a-first-relocation", refused: true},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			r, _ := anOpsWorld(t, aControlPlane(), aWorker(opsTarget, true),
+				aNodeOfTheClusterOn("a-peer", "worker-9"),
+				aRelocationOfAPeer(tc.other, stepPreparing, began))
+
+			_, err := performing(t, r, aRelocationStarted(began), stepPreparing)
+
+			var fatal *terminalStepError
+			if refused := errors.As(err, &fatal); refused != tc.refused {
+				t.Errorf("err = %v, refused = %t, want %t", err, refused, tc.refused)
+			}
+		})
+	}
+}
+
+// A relocation past Preparing has asked the control plane to move its node, so
+// its slot is spoken for whenever it started. It can only have passed a
+// relocation that started first on a read that did not show that one yet.
+func TestARelocationPastPreparingFillsTheSlotWheneverItStarted(t *testing.T) {
+	began := time.Now().Add(-time.Hour).Truncate(time.Second)
+	r, _ := anOpsWorld(t, aControlPlane(), aWorker(opsTarget, true),
+		aNodeOfTheClusterOn("a-peer", "worker-9"),
+		aRelocationOfAPeer("a-newcomer", stepRelocating, began.Add(time.Minute)))
+
+	_, err := performing(t, r, aRelocationStarted(began), stepPreparing)
+
+	var fatal *terminalStepError
+	if !errors.As(err, &fatal) || !strings.Contains(err.Error(), "a-newcomer") {
+		t.Errorf("err = %v, want the terminal kind naming the relocation already under way", err)
+	}
+}

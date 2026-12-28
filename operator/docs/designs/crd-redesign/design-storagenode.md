@@ -2299,7 +2299,11 @@ re-points the worker and leaves `spec.slot` as it was, so the target has to have
 that slot free, and a free slot of another number is no room for the node. The
 slot is taken by a node of the cluster that names the target in the same slot,
 and by one that another Migrate, already started, is moving there, because a
-node is re-pointed only once it has arrived. A node in phase `Removed` runs
+node is re-pointed only once it has arrived. Of two Migrates that are both in
+`Preparing` for one slot, the one that started first keeps it and the other is
+refused: `status.startedAt` decides, and the object names when the two are
+equal, so a Migrate waiting in `Preparing` is never failed by one created after
+it. A Migrate past `Preparing` counts whenever it started. A node in phase `Removed` runs
 nothing on its worker and fills no slot. A node that is being deleted still
 does, until its removal has succeeded. The target is refused before it is
 written or labeled, and the message names what holds the slot. The control plane

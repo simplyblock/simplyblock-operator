@@ -486,6 +486,11 @@ func slotOf(node *simplyblockv1alpha2.StorageNode) int32 {
 //
 // A node on its way is counted because it is re-pointed only when it has
 // arrived, so two relocations aimed at one free slot would each find it free.
+// Of two that are both preparing, the one that started first keeps the slot
+// (startedBefore): the question is asked on every pass of Preparing, and asked
+// both ways it failed the relocation that was waiting there for one created
+// after it, or failed both. One past Preparing has had its restart asked of
+// the control plane and counts whenever it started.
 //
 // What is read is what the objects say. A node the control plane runs on a
 // worker its object does not name, after a Migrate that timed out with its
@@ -513,6 +518,9 @@ func (r *StorageNodeOpsReconciler) nodesFillingTheSlot(
 			other.Spec.MigrateParams().TargetWorkerNode != worker {
 			continue
 		}
+		if other.Status.Step.State == string(stepPreparing) && !startedBefore(other, ops) {
+			continue
+		}
 		arriving[other.Spec.NodeRef] = other.Name
 	}
 
@@ -533,6 +541,27 @@ func (r *StorageNodeOpsReconciler) nodesFillingTheSlot(
 	}
 	slices.Sort(filling)
 	return filling, nil
+}
+
+// startedBefore orders two operations by when each began, so that of two that
+// stand in each other's way exactly one gives way. The start is the one the
+// status records when the operation takes its node's lock, and the object's
+// creation for one that carries none. Both are kept to the second, so
+// operations created together can carry the same one, and the names decide.
+func startedBefore(a, b *simplyblockv1alpha2.StorageNodeOps) bool {
+	if first, second := startOf(a), startOf(b); !first.Equal(second) {
+		return first.Before(second)
+	}
+	return a.Name < b.Name
+}
+
+// startOf is when an operation began: the start its status records, and the
+// object's creation until it has one.
+func startOf(ops *simplyblockv1alpha2.StorageNodeOps) time.Time {
+	if started := ops.Status.StartedAt; started != nil {
+		return started.Time
+	}
+	return ops.CreationTimestamp.Time
 }
 
 // workerSharingAHostname names a worker of workers, other than target, whose
