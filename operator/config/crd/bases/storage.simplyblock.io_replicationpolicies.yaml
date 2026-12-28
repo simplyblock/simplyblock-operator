@@ -61,6 +61,9 @@ spec:
                 type: string
               pairRef:
                 type: string
+                x-kubernetes-validations:
+                - message: field is immutable
+                  rule: self == oldSelf
               snapshotRetention:
                 default: 3
                 format: int32
