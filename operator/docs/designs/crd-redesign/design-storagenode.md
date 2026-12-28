@@ -2698,7 +2698,7 @@ The phase-change events (`NodeOnline` to `BackendNodeMissing`) are raised once, 
 | The control plane is restarting the node                                                            | `Normal`  | `NodeRestarting`              | `StorageNode`    |
 | The control plane is removing the node, or has removed it                                           | `Normal`  | `NodeRemoving`, `NodeRemoved` | `StorageNode`    |
 | The control plane no longer reports the node, and the object goes back to provisioning              | `Warning` | `BackendNodeMissing`          | `StorageNode`    |
-| The node's pod reported a scheduling failure                                                        | `Warning` | `PodSchedulingFailed`         | `StorageNode`    |
+| The node's agent pod or SPDK pod cannot be scheduled                                                | `Warning` | `PodSchedulingFailed`         | `StorageNode`    |
 | The operation is waiting for another to release the node's lock                                     | `Normal`  | `OperationQueued`             | `StorageNodeOps` |
 | The operation is holding because the cluster is not ready                                           | `Warning` | `ClusterNotReady`             | `StorageNodeOps` |
 | The operation acquired the lock and started                                                         | `Normal`  | `OperationStarted`            | `StorageNodeOps` |
