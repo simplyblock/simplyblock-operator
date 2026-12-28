@@ -283,6 +283,201 @@ func TestAnActivationAlreadyAskedForIsDoneWhateverTheNodesDoSince(t *testing.T) 
 	}
 }
 
+// anActivationOfAnEarlierDocument is the request the document that created the
+// cluster raised: the same name this document would raise its own under, and
+// another document's.
+func anActivationOfAnEarlierDocument(t *testing.T, r *ClusterDeploymentConfigReconciler) {
+	t.Helper()
+	ops := &simplyblockv1alpha2.StorageClusterOps{
+		ObjectMeta: metav1.ObjectMeta{
+			Name: theCluster + "-activate", Namespace: theNamespace,
+			OwnerReferences: []metav1.OwnerReference{{
+				APIVersion: simplyblockv1alpha2.GroupVersion.String(), Kind: "ClusterDeploymentConfig",
+				Name: "the-document-that-created-the-cluster", UID: "an-earlier-document",
+				Controller: new(true),
+			}},
+		},
+		Spec: simplyblockv1alpha2.StorageClusterOpsSpec{
+			ClusterRef: theCluster,
+			Action:     simplyblockv1alpha2.StorageClusterOpsActionActivate,
+		},
+	}
+	if err := r.Create(context.Background(), ops); err != nil {
+		t.Fatalf("raise the earlier document's activation: %v", err)
+	}
+}
+
+// Regression: 2026-12-24, simplyblock-operator#1313. A document that adds
+// workers to a cluster found the activation the cluster's first document had
+// raised, took it for its own, and reported Expanded eleven seconds after it
+// was approved, while its node was not up and, in one run, never came up. The
+// request under that name answers for the nodes of the document that raised it
+// and for no others.
+func TestADocumentWaitsForItsNodesBesideAnEarlierDocumentsActivation(t *testing.T) {
+	config, r := anExpandedDocument(t, simplyblockv1alpha2.StorageNodePhaseProvisioning)
+	anActivationOfAnEarlierDocument(t, r)
+
+	done, err := r.activateCluster(context.Background(), config)
+	if err != nil {
+		t.Fatalf("activate: %v", err)
+	}
+	if done {
+		t.Error("the step finished on another document's activation while this one's nodes were provisioning")
+	}
+	if !emitted(r, AwaitingNodes) {
+		t.Error("a document waiting for its nodes emitted no AwaitingNodes")
+	}
+}
+
+// The cluster those nodes join was activated by the earlier request, so once
+// they are online the step is done and nothing further is asked for.
+func TestADocumentBesideAnEarlierActivationFinishesOnceItsNodesAreOnline(t *testing.T) {
+	config, r := anExpandedDocument(t, simplyblockv1alpha2.StorageNodePhaseOnline)
+	anActivationOfAnEarlierDocument(t, r)
+
+	done, err := r.activateCluster(context.Background(), config)
+	if err != nil {
+		t.Fatalf("activate: %v", err)
+	}
+	if !done {
+		t.Error("the step did not finish with every node online")
+	}
+	if n := activationsAsked(t, r); n != 1 {
+		t.Errorf("%d operations, want only the earlier document's activation", n)
+	}
+	if emitted(r, ActivationRequested) {
+		t.Error("the document reports an activation it did not ask for")
+	}
+}
+
+// A node is Online once its own add is through, so a node add still listed on
+// the cluster is another document's. Waiting on it would keep this document in
+// the step past its deadline over work that is not its own.
+func TestADocumentBesideAnEarlierActivationDoesNotWaitOnAnotherDocumentsNodeAdd(t *testing.T) {
+	config, r := anExpandedDocument(t, simplyblockv1alpha2.StorageNodePhaseOnline)
+	anActivationOfAnEarlierDocument(t, r)
+	withClusterTasks(t, r,
+		simplyblockv1alpha2.ClusterTask{ID: "task-1", Type: utils.TaskTypeNodeAdd, Status: "running"})
+
+	done, err := r.activateCluster(context.Background(), config)
+	if err != nil {
+		t.Fatalf("activate: %v", err)
+	}
+	if !done {
+		t.Error("the step waits on a node add although every node of the document is Online")
+	}
+}
+
+// Regression: review of simplyblock-operator#1318. A node removed through a
+// StorageNodeOps keeps its object, in phase Removed. The step skipped only a
+// node whose object was gone, so a document with a removed node on its record
+// reported "is Removed rather than Online" on every pass until its deadline.
+// A removed node is no part of the deployment any more, with or without an
+// activation another document raised.
+func TestARemovedNodeOnTheDocumentsRecordIsNotWaitedFor(t *testing.T) {
+	for name, besideAnEarlierActivation := range map[string]bool{
+		"the document that activates the cluster": false,
+		"beside an earlier document's activation": true,
+	} {
+		t.Run(name, func(t *testing.T) {
+			config, r := anExpandedDocument(t, simplyblockv1alpha2.StorageNodePhaseOnline)
+			setPhaseOf(t, r, config.Status.NodeRefs[0], simplyblockv1alpha2.StorageNodePhaseRemoved)
+			if besideAnEarlierActivation {
+				anActivationOfAnEarlierDocument(t, r)
+			}
+
+			done, err := r.activateCluster(context.Background(), config)
+			if err != nil {
+				t.Fatalf("activate: %v", err)
+			}
+			if !done {
+				t.Error("the step waits on a node that was removed")
+			}
+			if emitted(r, AwaitingNodes) {
+				t.Error("the document reports it is waiting for a node that was removed")
+			}
+			if n := activationsAsked(t, r); n != 1 {
+				t.Errorf("%d activations, want one", n)
+			}
+		})
+	}
+}
+
+// The step's deadline is held while a node is on its way. A removed node
+// beside it is not a node that stopped short of Online, and does not start the
+// deadline running against the one being provisioned.
+func TestARemovedNodeDoesNotRunOutTheDeadlineOfANodeOnItsWay(t *testing.T) {
+	ctx := context.Background()
+	config, r := anExpandedDocument(t, simplyblockv1alpha2.StorageNodePhaseProvisioning)
+	underADeadline(t, r, time.Now().Add(30*time.Minute))
+	setPhaseOf(t, r, config.Status.NodeRefs[0], simplyblockv1alpha2.StorageNodePhaseRemoved)
+	config = withActivatingStep(t, r, config, time.Now().Add(-time.Minute))
+
+	if _, err := r.expand(ctx, config); err != nil {
+		t.Fatalf("expand: %v", err)
+	}
+	held := reread(t, r, config)
+	if held.Status.Phase == simplyblockv1alpha2.ClusterDeploymentConfigPhaseFailed {
+		t.Fatalf("the document failed while a node was being provisioned: %s", held.Status.Message)
+	}
+	if !strings.Contains(held.Status.Message, config.Status.NodeRefs[1]) {
+		t.Errorf("message = %q, want the node the document is waiting on", held.Status.Message)
+	}
+}
+
+// A document that failed waiting for its nodes is finished late once they are
+// online. A node removed in the meantime is not one of them, and a document
+// with only removed nodes has no cluster to activate.
+func TestARemovedNodeDoesNotHoldBackALateActivation(t *testing.T) {
+	for name, tc := range map[string]struct {
+		removed int
+		asked   int
+	}{
+		"one node removed and one online": {removed: 1, asked: 1},
+		"every node removed":              {removed: 2, asked: 0},
+	} {
+		t.Run(name, func(t *testing.T) {
+			ctx := context.Background()
+			config, r := failedInActivating(t, simplyblockv1alpha2.StorageNodePhaseOnline)
+			for _, node := range config.Status.NodeRefs[:tc.removed] {
+				setPhaseOf(t, r, node, simplyblockv1alpha2.StorageNodePhaseRemoved)
+			}
+
+			if _, err := r.Reconcile(ctx, requestFor(config)); err != nil {
+				t.Fatalf("reconcile: %v", err)
+			}
+			if n := activationsAsked(t, r); n != tc.asked {
+				t.Errorf("%d activations asked for, want %d", n, tc.asked)
+			}
+		})
+	}
+}
+
+// A supercluster's next member is started once the nodes of the one before it
+// are online. A removed node of that member never comes online, and is not
+// what the next member waits for. A node not there yet still is.
+func TestARemovedNodeDoesNotHoldBackTheNextMember(t *testing.T) {
+	config, r := anExpandedDocument(t, simplyblockv1alpha2.StorageNodePhaseOnline)
+	names := config.Status.NodeRefs
+	setPhaseOf(t, r, names[0], simplyblockv1alpha2.StorageNodePhaseRemoved)
+
+	waiting, err := r.firstNodeNotOnline(context.Background(), theNamespace, names)
+	if err != nil {
+		t.Fatalf("reading the nodes: %v", err)
+	}
+	if waiting != "" {
+		t.Errorf("the next member waits on %s, which was removed", waiting)
+	}
+
+	waiting, err = r.firstNodeNotOnline(context.Background(), theNamespace, append(names, "a-node-not-there-yet"))
+	if err != nil {
+		t.Fatalf("reading the nodes: %v", err)
+	}
+	if waiting != "a-node-not-there-yet" {
+		t.Errorf("waiting = %q, want the node that was created and cannot be read yet", waiting)
+	}
+}
+
 // A document that reaches Expanded reports the terminal step Completed, so
 // `kubectl get` shows no step it is still on.
 func TestAnExpandedDocumentReportsCompleted(t *testing.T) {
@@ -807,4 +1002,24 @@ func reread(t *testing.T, r *ClusterDeploymentConfigReconciler, config *simplybl
 		t.Fatalf("reading the document: %v", err)
 	}
 	return &fresh
+}
+
+// A document whose every node was removed has nothing left to activate. It is
+// done, and it does not ask for the activation of a cluster without nodes.
+func TestADocumentWhoseNodesWereAllRemovedAsksForNoActivation(t *testing.T) {
+	config, r := anExpandedDocument(t, simplyblockv1alpha2.StorageNodePhaseOnline)
+	for _, name := range config.Status.NodeRefs {
+		setPhaseOf(t, r, name, simplyblockv1alpha2.StorageNodePhaseRemoved)
+	}
+
+	done, err := r.activateCluster(context.Background(), config)
+	if err != nil {
+		t.Fatalf("activate: %v", err)
+	}
+	if !done {
+		t.Error("the step waits although no node of the document is left")
+	}
+	if n := activationsAsked(t, r); n != 0 {
+		t.Errorf("%d activations asked for a cluster whose nodes were all removed, want none", n)
+	}
 }
