@@ -189,3 +189,40 @@ func TestNoSocketListMeansSocketZero(t *testing.T) {
 		t.Errorf("matched %q (found=%v), want only", reading.UUID, found)
 	}
 }
+
+// removedOn is a reading of a node of worker-1 that was removed. The control
+// plane keeps listing it.
+func removedOn(uuid string, rpcPort int32) NodeReading {
+	reading := onSocket(uuid, 0, rpcPort)
+	reading.Status = nodeStatusRemoved
+	return reading
+}
+
+// A removed node is still listed on its worker, and a new object for the worker
+// has no node yet: it is to ask for one. Matched to the removed node it was
+// Removed within seconds of being created and never asked.
+//
+// Regression: 2026-12-25, simplyblock-operator#1326.
+func TestANewObjectIsNotGivenTheRemovedNodeOfItsWorker(t *testing.T) {
+	reading, found := matchAtSlot(t,
+		[]NodeReading{removedOn("removed-node", 4420)},
+		[]string{"0"}, 0, 0)
+	if found {
+		t.Errorf("slot 0 was matched to %q, a node that was removed", reading.UUID)
+	}
+}
+
+// A removed node on a lower port does not push the worker's running node out of
+// its slot.
+func TestARemovedNodeTakesNoPlaceInThePortOrder(t *testing.T) {
+	readings := []NodeReading{
+		removedOn("removed-node", 4420),
+		onSocket("running-node", 0, 4436),
+	}
+	readings[0].Socket, readings[1].Socket = nil, nil
+
+	reading, found := matchAtSlot(t, readings, []string{"0"}, 0, 0)
+	if !found || reading.UUID != "running-node" {
+		t.Errorf("slot 0 matched %q (found=%v), want the running node", reading.UUID, found)
+	}
+}

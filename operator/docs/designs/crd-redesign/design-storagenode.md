@@ -1004,6 +1004,13 @@ port ascending, and position in that list is the socket ordinal, so socket 0 tak
 the lowest port. This is a positional match rather than an identity one, and it
 holds because the ports are assigned in socket order at node-add time.
 
+A backend node in status `removed` is left out of the match. The control plane
+keeps listing it on the worker it ran on, and it fills no slot: a new object for
+the worker is owed a node add, and matched to the removed node it would be
+`Removed` from its first pass. A `StorageNode` in phase `Removed` likewise holds
+no claim on its worker, on the worker's devices, or on the cluster's node-add
+slot.
+
 Two triggers reach the step. A Secret named `simplyblock-{cluster}-upgrade`
 declares that this deployment is being adopted wholesale, which is the migration
 route off a Helm deployment. Without one, the step is entered only when a lookup

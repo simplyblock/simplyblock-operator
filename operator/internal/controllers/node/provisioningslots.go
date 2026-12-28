@@ -206,6 +206,9 @@ func rankContenders(
 		domainOf[nodes[i].Spec.WorkerNode] = nodes[i].Spec.Config.FailureDomain
 	}
 	for i := range nodes {
+		if nodes[i].Status.Phase == simplyblockv1alpha2.StorageNodePhaseRemoved {
+			continue
+		}
 		if nodes[i].Status.UUID != "" || claimedWorker(&nodes[i]) {
 			count(nodes[i].Spec.WorkerNode)
 		}

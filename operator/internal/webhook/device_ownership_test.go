@@ -167,6 +167,24 @@ func TestANodeBeingDeletedClaimsNoDevice(t *testing.T) {
 	}
 }
 
+// A removed node keeps its object and holds nothing. Its worker and devices are
+// free for the node that comes next, of whatever cluster.
+//
+// Regression: 2026-12-25, simplyblock-operator#1326.
+func TestARemovedNodeClaimsNoDevice(t *testing.T) {
+	removed := anotherNode("sn-0", "worker-2", "0000:5e:00.0")
+	removed.Status.Phase = simplyblockv1alpha2.StorageNodePhaseRemoved
+	validator := validatorFor(t, nodeTestCluster(nil), removed)
+	node := testNode(func(n *simplyblockv1alpha2.StorageNode) {
+		n.Spec.Config.SetDevices([]string{"0000:5e:00.0"})
+	})
+
+	response := validator.Handle(context.Background(), createReq(t, node, someoneElse))
+	if !response.Allowed {
+		t.Errorf("a removed node held its device: %s", response.Result.Message)
+	}
+}
+
 // Nodes that cannot be listed are an error, not an admission: the guard fails
 // closed like the rest of this webhook, and the create is retried.
 func TestNodesThatCannotBeListedAreAnError(t *testing.T) {
