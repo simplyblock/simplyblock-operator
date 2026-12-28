@@ -54,7 +54,7 @@ func aFanOut(t *testing.T, mover func(client.Client, *runtime.Scheme) vmigration
 	node.Status.UUID = aDrainedNodeID
 
 	peer := &simplyblockv1alpha2.StorageNode{
-		ObjectMeta: metav1.ObjectMeta{Name: opsPeer, Namespace: "simplyblock"},
+		ObjectMeta: metav1.ObjectMeta{Name: "a-peer", Namespace: "simplyblock"},
 		Spec:       simplyblockv1alpha2.StorageNodeSpec{ClusterRef: "a-cluster"},
 	}
 	peer.Status.UUID = aPeerNodeID
@@ -112,7 +112,7 @@ func TestTheFanOutRecordsItsCreatorWithoutOwningTheOperation(t *testing.T) {
 		t.Errorf("the creator's UID is %q, so a drain recreated under the same name would "+
 			"inherit a fan-out it did not issue", ops.Spec.CreatorRef.UID)
 	}
-	if ops.Spec.Migrate == nil || ops.Spec.Migrate.TargetNodeRef.Name != opsPeer {
+	if ops.Spec.Migrate == nil || ops.Spec.Migrate.TargetNodeRef.Name != "a-peer" {
 		t.Errorf("the move's target is %+v, want the StorageNode reporting peer-uuid",
 			ops.Spec.Migrate)
 	}

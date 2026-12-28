@@ -978,7 +978,17 @@ func (r *StorageNodeOpsReconciler) acquireLock(
 		// begins and waits.
 		operationLockWaitSeconds.WithLabelValues(node.Spec.ClusterRef, string(ops.Spec.Action)).
 			Observe(now.Sub(ops.CreationTimestamp.Time).Seconds())
+		// The start is written once. A pass that read a cached copy from
+		// before the start still finds the operation Pending here, and the
+		// object it is given to change, read again after a conflict, already
+		// carries the start: writing it again would move it later, and the
+		// start is what orders two relocations preparing for one slot
+		// (startedBefore). Neither is the message of an operation that has
+		// since said more replaced by the one it began with.
 		err := r.writeStatus(ctx, ops, func(status *simplyblockv1alpha2.StorageNodeOpsStatus) {
+			if status.StartedAt != nil {
+				return
+			}
 			status.Phase = simplyblockv1alpha2.StorageNodeOpsPhaseRunning
 			status.StartedAt = &now
 			status.Message = "The operation holds the node and is running"
