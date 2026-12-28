@@ -1317,7 +1317,10 @@ func (r *StorageNodeOpsReconciler) releaseTarget(
 	var heir *simplyblockv1alpha2.StorageNodeOps
 	for i := range operations.Items {
 		other := &operations.Items[i]
+		// One being deleted is ending too: it may have run its own release
+		// already, found no mark, and would never act on one handed to it now.
 		if other.Name == ops.Name || other.Status.Step.State == "" || terminalOps(other.Status.Phase) ||
+			!other.DeletionTimestamp.IsZero() ||
 			other.Spec.Action != simplyblockv1alpha2.StorageNodeOpsActionMigrate ||
 			other.Spec.MigrateParams().TargetWorkerNode != target {
 			continue

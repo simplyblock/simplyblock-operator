@@ -310,3 +310,25 @@ func TestTheLabelIsHandedToTheRelocationThatStartedFirst(t *testing.T) {
 		}
 	}
 }
+
+// A relocation that is being deleted is ending as well. It may have looked for
+// its mark already, and one handed to it now would release nothing: the label
+// is taken off by the operation that still holds the mark.
+func TestTheLabelIsNotHandedToARelocationThatIsBeingDeleted(t *testing.T) {
+	other, moved := anotherRelocationPreparing("another-relocation")
+	now := metav1.Now()
+	other.DeletionTimestamp = &now
+	other.Finalizers = []string{"test.simplyblock.io/held"}
+	r, apiClient := anOpsWorld(t, aControlPlane(), aRelocationAbortedInPreparing(),
+		aPreparedTarget(), moved, other)
+	lockedBy(t, apiClient, "a-relocation")
+
+	pass(t, r, "a-relocation")
+
+	if mark := operationRead(t, apiClient, "another-relocation").Annotations[AnnotationLabeledTarget]; mark != "" {
+		t.Errorf("a relocation that is being deleted was handed the label of %s", mark)
+	}
+	if carriesTheStoragePlane(t, apiClient, opsTarget) {
+		t.Error("the target keeps the label, and no operation is left that would take it off")
+	}
+}
