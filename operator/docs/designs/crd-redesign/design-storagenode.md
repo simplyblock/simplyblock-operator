@@ -2300,11 +2300,18 @@ worker and leaves `spec.slot` as it was, so the target has to have that slot
 free, and a free slot of another number is no room for the node. The slot is
 taken by a node of the cluster that names the target in the same slot, and by
 one that another Migrate past `Preparing` is moving there, because a node is
-re-pointed only once it has arrived. For the same reason a node on the target
-that another Migrate is taking away holds the slot until it has arrived where it
-is going, and the refusal says that it is leaving. A node in phase `Removed`
-runs nothing on its worker and fills no slot. A node that is being deleted still
-does, until its removal has succeeded.
+re-pointed only once it has arrived. A node in phase `Removed` runs nothing on
+its worker and fills no slot. A node that is being deleted still does, until its
+removal has succeeded.
+
+A node on the target that is on its way off it refuses the Migrate like any
+other: one that another Migrate is taking to another worker holds the slot until
+it has arrived there, and one that a Remove is removing, or that is in phase
+`Removing` or being deleted, holds it until it is removed. The refusal names
+what is taking the node off and says that the migration can be created again
+once the node has left. The Migrate does not wait for it. Whether and when the
+node leaves is another operation's to decide, and nothing records that the slot
+is then this Migrate's.
 
 Of two Migrates that are both preparing for one slot, the one that started first
 keeps it: `status.startedAt` decides, and the object names when the two are
@@ -2318,10 +2325,20 @@ labeled the target. It is not failed, because the first may end in `Preparing`
 for a reason of its own, and the slot is then free: the one that waited goes on.
 When the first reaches `Relocating`, its restart has been asked of the control
 plane, the slot is that node's whenever either started, and the one that waited
-fails. The wait runs against the deadline of `Preparing`, which is not extended
-for it: a Migrate that waits out the step fails with the wait as its last
-message, and one that is let through late has what is left of the step to
-prepare the target in.
+fails.
+
+The wait has two limits. It runs inside the deadline of the waiting Migrate's
+own `Preparing`, which is not moved for it: when the first uses up the whole of
+its step, the one that waited fails on its own deadline, with the wait as its
+last message, and has to be created again. And it does not undo what the waiting
+Migrate has put on the target. A Migrate normally waits from its first pass,
+before it has written or labeled anything. One whose earlier pass did not read
+the first Migrate yet has labeled the target and written its entry by the time
+it waits, and the worker keeps both while it does: the message says so.
+
+The start that decides the order is written once, when the operation takes its
+node's lock. A pass that read a copy of the operation from before the start
+leaves the recorded start as it is.
 
 The target is refused before it is written or labeled on the first pass. The
 question is asked again on every pass of `Preparing`, so a refusal can also come
@@ -2339,13 +2356,14 @@ so a Migrate created to run once the slot's node has left is admitted. A node
 may leave when it is being deleted, is in phase `Removing`, or has a
 `status.activeOpsRef`: the node does not say which operation holds it, and a
 Remove or a Migrate away is among them. The webhook reads the nodes and not the
-operations, so the Migrates under way and the order among them are the
-controller's to decide, and the controller's check is the one that counts.
+operations. Admission is no promise: the Migrate is judged in `Preparing`, and
+is refused there when the node is still on the target, leaving or not.
 
 The check reads the objects, from a cache. A node the control plane runs on a
 worker its object does not name, a node of another cluster on the target, and a
 Migrate whose start the cache does not show yet are left to the control plane's
-refusal.
+refusal. The slot has no record of who holds it, and each Migrate works that out
+from the lists it reads.
 
 **`AwaitingNode` completes on where the node is, and not only on its status.** A
 relocation restart that fails leaves the node `offline`, and the control plane's

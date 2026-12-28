@@ -24,7 +24,9 @@ package node
 import (
 	"context"
 	"testing"
+	"time"
 
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/tools/events"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -95,6 +97,37 @@ func TestTakingTheLockIsWhatStartsTheOperation(t *testing.T) {
 	}
 	if got.Status.StartedAt == nil {
 		t.Error("nothing records when the operation started, which its duration is measured from")
+	}
+}
+
+// Regression: review of simplyblock-operator#1322. A pass that read a cached
+// copy from before the start still found the operation Pending, and wrote the
+// start again, a moment later than the one recorded, and the first message over
+// whatever the operation had said since. The start orders two relocations
+// preparing for one slot (startedBefore), so the one that started first could
+// be moved behind the other after it had labeled its target. The start is
+// written once.
+func TestAStalePassDoesNotMoveTheStart(t *testing.T) {
+	began := metav1.NewTime(time.Now().Add(-time.Minute).Truncate(time.Second))
+	stored := anOperation("a-suspend", simplyblockv1alpha2.StorageNodeOpsActionSuspend)
+	stored.Status.Phase = simplyblockv1alpha2.StorageNodeOpsPhaseRunning
+	stored.Status.StartedAt = &began
+	stored.Status.Message = "waiting on Requesting"
+	r, apiClient := anOpsWorld(t, aControlPlane(), stored)
+	lockedBy(t, apiClient, "a-suspend")
+
+	// The copy the pass holds is the one from before the start.
+	stale := anOperation("a-suspend", simplyblockv1alpha2.StorageNodeOpsActionSuspend)
+	if _, err := r.acquireLock(context.Background(), stale); err != nil {
+		t.Fatalf("acquiring the lock: %v", err)
+	}
+
+	got := operationRead(t, apiClient, "a-suspend")
+	if got.Status.StartedAt == nil || !got.Status.StartedAt.Time.Equal(began.Time) {
+		t.Errorf("startedAt = %v, want %v, the start that was recorded", got.Status.StartedAt, began)
+	}
+	if got.Status.Message != "waiting on Requesting" {
+		t.Errorf("message = %q, want the one the operation had", got.Status.Message)
 	}
 }
 

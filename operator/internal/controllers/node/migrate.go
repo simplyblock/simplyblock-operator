@@ -153,22 +153,27 @@ func (r *StorageNodeOpsReconciler) migratePrepare(
 	// (simplyblock-operator#1320). Like the devices below, it is asked on every
 	// pass, so a refusal can come after an earlier pass labeled the target, and
 	// it says so.
-	taken, awaited, err := r.slotHolders(ctx, ops, node, target)
+	slot, err := r.slotHolders(ctx, ops, node, target)
 	if err != nil {
 		return false, err
 	}
-	if len(taken) > 0 {
-		return false, fatalf("%s. %s", slotTaken(node, target, taken), stopsBeforeTheMove(target))
+	if len(slot.taken) > 0 {
+		return false, fatalf("%s. %s", slotTaken(node, target, slot.taken, slot.leaving), stopsBeforeTheMove(target))
 	}
-	// Held before the target is written or labeled: the label is what starts
-	// the agent pod there, and the slot may never be this relocation's. The
-	// step's deadline runs on while it is held, so the wait ends with it at the
-	// latest, and the message it leaves names what was waited for.
-	if len(awaited) > 0 {
-		return false, blockedf(TargetSlotHeld, "slot %d of target worker %s (cluster %s) is being "+
-			"prepared for %s, which started first: this migration waits, goes on if that one ends "+
-			"before it moves its node, and fails if it moves it",
-			slotOf(node), target, node.Spec.ClusterRef, strings.Join(awaited, " and for "))
+	// A blocked step like any other: the step's deadline runs on and is not
+	// moved, so the wait is bounded by it. A relocation whose first uses up the
+	// whole of its own Preparing therefore fails on its deadline, and the
+	// message says so. It waits whether or not an earlier pass has labeled the
+	// target, which it can have when the read of that pass did not show the
+	// first relocation yet, and the message says what the worker keeps then.
+	if len(slot.awaited) > 0 {
+		return false, blockedf(TargetSlotHeld, "slot %d of target worker %s (cluster %s) is being prepared "+
+			"for %s, which started first. This migration waits inside the deadline of its own Preparing "+
+			"step: it goes on if that one ends before it moves its node, and fails if it moves it or if the "+
+			"deadline passes first, after which it has to be created again. If an earlier pass of this "+
+			"migration already set worker %s up, the worker keeps the storage-plane label and the "+
+			"configuration entry that pass gave it while this migration waits",
+			slotOf(node), target, node.Spec.ClusterRef, strings.Join(slot.awaited, " and for "), target)
 	}
 
 	if !workerReady(&worker) {
@@ -496,11 +501,17 @@ func inTheSlotOf(peer, moved *simplyblockv1alpha2.StorageNode) bool {
 }
 
 // slotTaken is the refusal of a target on which the moved node's slot is held,
-// by what holders names.
-func slotTaken(moved *simplyblockv1alpha2.StorageNode, target string, holders []string) string {
+// by what holders names. leaving says one of them is on its way off the worker,
+// and the advice then has a second half: the slot comes free, and the migration
+// can be created again.
+func slotTaken(moved *simplyblockv1alpha2.StorageNode, target string, holders []string, leaving bool) string {
+	advice := "migrate to a worker on which that slot is free"
+	if leaving {
+		advice += ", or create the migration again once that node has left"
+	}
 	return fmt.Sprintf("slot %d of target worker %s (cluster %s) is taken by %s. A migrated node "+
-		"keeps its slot: migrate to a worker on which that slot is free",
-		slotOf(moved), target, moved.Spec.ClusterRef, strings.Join(holders, ", and by "))
+		"keeps its slot: %s",
+		slotOf(moved), target, moved.Spec.ClusterRef, strings.Join(holders, ", and by "), advice)
 }
 
 // SlotRefusal is why a node cannot be migrated onto target for the nodes that
@@ -513,7 +524,8 @@ func slotTaken(moved *simplyblockv1alpha2.StorageNode, target string, holders []
 // operation starts, which is after it has waited for its node's lock. So a
 // node that may have left by then refuses nothing here (mayLeave): a Migrate
 // created to run once the slot's node has been removed or moved away is
-// admitted, queued, and judged in Preparing.
+// admitted, and judged in Preparing. Admission is no promise: a node that is
+// still on the target then refuses the Migrate there, leaving or not.
 func SlotRefusal(
 	nodes []simplyblockv1alpha2.StorageNode, moved *simplyblockv1alpha2.StorageNode, target string,
 ) string {
@@ -528,7 +540,7 @@ func SlotRefusal(
 		return ""
 	}
 	slices.Sort(holders)
-	return slotTaken(moved, target, holders)
+	return slotTaken(moved, target, holders, false)
 }
 
 // mayLeave reports whether a node may be on its way off its worker, by what the
@@ -551,11 +563,20 @@ func underWay(ops *simplyblockv1alpha2.StorageNodeOps) bool {
 	return (ops.Status.StartedAt != nil || ops.Status.Step.State != "") && !terminalOps(ops.Status.Phase)
 }
 
-// slotHolders names what holds the moved node's slot on a worker, in two
-// kinds. taken is what refuses the relocation: the nodes of its cluster that
-// are there in that slot, and the nodes another Migrate past Preparing is
-// bringing there. awaited is what it waits for: the nodes another Migrate that
-// started before this one is still preparing to bring there.
+// slotReading is what holds the moved node's slot on a worker, by what the
+// relocation does about each.
+type slotReading struct {
+	// taken refuses the relocation: the nodes that are there, and the nodes
+	// another Migrate past Preparing is bringing there.
+	taken []string
+	// leaving says one of taken is a node on its way off the worker.
+	leaving bool
+	// awaited is waited for: the nodes another Migrate that started before
+	// this one is still preparing to bring there.
+	awaited []string
+}
+
+// slotHolders names what holds the moved node's slot on a worker (slotReading).
 //
 // It is the slot and not a count of the worker's nodes, because a relocation
 // re-points the worker and leaves the slot as it was (repointTopology): a
@@ -564,8 +585,12 @@ func underWay(ops *simplyblockv1alpha2.StorageNodeOps) bool {
 // A node on its way is counted because it is re-pointed only when it has
 // arrived, so two relocations aimed at one free slot would each find it free.
 // For the same reason a node that is there and that another Migrate is taking
-// away holds the slot until it has arrived where it is going, and is named as
-// leaving.
+// away holds the slot until it has arrived where it is going, and one that is
+// being removed holds it until it is removed. Those refuse like any node that
+// is there, and are named as leaving, with what is taking them off, so that
+// the refusal says the slot comes free. They are not waited for: whether and
+// when the node leaves is another operation's to decide, and nothing here
+// records that the slot is then this relocation's.
 //
 // Of two that are both preparing, the one that started first keeps the slot
 // (startedBefore): the question is asked on every pass of Preparing, and asked
@@ -586,31 +611,37 @@ func (r *StorageNodeOpsReconciler) slotHolders(
 	ops *simplyblockv1alpha2.StorageNodeOps,
 	moved *simplyblockv1alpha2.StorageNode,
 	worker string,
-) (taken, awaited []string, err error) {
+) (slotReading, error) {
+	var slot slotReading
 	var nodes simplyblockv1alpha2.StorageNodeList
 	if err := r.List(ctx, &nodes, client.InNamespace(moved.Namespace)); err != nil {
-		return nil, nil, fmt.Errorf("list the cluster's nodes: %w", err)
+		return slot, fmt.Errorf("list the cluster's nodes: %w", err)
 	}
 	var operations simplyblockv1alpha2.StorageNodeOpsList
 	if err := r.List(ctx, &operations, client.InNamespace(moved.Namespace)); err != nil {
-		return nil, nil, fmt.Errorf("list the operations: %w", err)
+		return slot, fmt.Errorf("list the operations: %w", err)
 	}
-	// The Migrates under way, by the node each moves. A node has one at most:
-	// an operation is started by taking its node's lock.
+	// The operations under way that move a node onto the worker or take one
+	// off it, by the node. A node has one at most: an operation is started by
+	// taking its node's lock.
 	arriving := map[string]*simplyblockv1alpha2.StorageNodeOps{}
-	leaving := map[string]*simplyblockv1alpha2.StorageNodeOps{}
+	departing := map[string]*simplyblockv1alpha2.StorageNodeOps{}
 	for i := range operations.Items {
 		other := &operations.Items[i]
-		if other.Name == ops.Name || !underWay(other) ||
-			other.Spec.Action != simplyblockv1alpha2.StorageNodeOpsActionMigrate {
+		if other.Name == ops.Name || !underWay(other) {
 			continue
 		}
-		switch aim := other.Spec.MigrateParams().TargetWorkerNode; aim {
-		case worker:
-			arriving[other.Spec.NodeRef] = other
-		case "":
-		default:
-			leaving[other.Spec.NodeRef] = other
+		switch other.Spec.Action {
+		case simplyblockv1alpha2.StorageNodeOpsActionRemove:
+			departing[other.Spec.NodeRef] = other
+		case simplyblockv1alpha2.StorageNodeOpsActionMigrate:
+			switch aim := other.Spec.MigrateParams().TargetWorkerNode; aim {
+			case worker:
+				arriving[other.Spec.NodeRef] = other
+			case "":
+			default:
+				departing[other.Spec.NodeRef] = other
+			}
 		}
 	}
 
@@ -620,13 +651,21 @@ func (r *StorageNodeOpsReconciler) slotHolders(
 			continue
 		}
 		if peer.Spec.WorkerNode == worker {
-			holder := "node " + peer.Name
-			if migration, away := leaving[peer.Name]; away {
-				holder += ", which operation " + migration.Name + " is moving to worker " +
-					migration.Spec.MigrateParams().TargetWorkerNode +
-					" and which holds the slot until it has arrived there"
+			holder, leaving := "node "+peer.Name, true
+			switch taker, taken := departing[peer.Name]; {
+			case taken && taker.Spec.Action == simplyblockv1alpha2.StorageNodeOpsActionRemove:
+				holder += ", which operation " + taker.Name + " is removing and which holds the slot until it is removed"
+			case taken:
+				holder += ", which operation " + taker.Name + " is moving to worker " +
+					taker.Spec.MigrateParams().TargetWorkerNode + " and which holds the slot until it has arrived there"
+			case !peer.DeletionTimestamp.IsZero() ||
+				peer.Status.Phase == simplyblockv1alpha2.StorageNodePhaseRemoving:
+				holder += ", which is being removed and which holds the slot until it is removed"
+			default:
+				leaving = false
 			}
-			taken = append(taken, holder)
+			slot.taken = append(slot.taken, holder)
+			slot.leaving = slot.leaving || leaving
 			continue
 		}
 		migration, onItsWay := arriving[peer.Name]
@@ -635,15 +674,15 @@ func (r *StorageNodeOpsReconciler) slotHolders(
 		}
 		if preparing(migration) {
 			if startedBefore(migration, ops) {
-				awaited = append(awaited, "node "+peer.Name+" by operation "+migration.Name)
+				slot.awaited = append(slot.awaited, "node "+peer.Name+" by operation "+migration.Name)
 			}
 			continue
 		}
-		taken = append(taken, "node "+peer.Name+", which operation "+migration.Name+" is moving there")
+		slot.taken = append(slot.taken, "node "+peer.Name+", which operation "+migration.Name+" is moving there")
 	}
-	slices.Sort(taken)
-	slices.Sort(awaited)
-	return taken, awaited, nil
+	slices.Sort(slot.taken)
+	slices.Sort(slot.awaited)
+	return slot, nil
 }
 
 // preparing reports whether a Migrate that has started has not yet had its

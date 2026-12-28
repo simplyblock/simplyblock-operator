@@ -154,8 +154,9 @@ func (v *StorageNodeOpsValidator) admitCreate(ctx context.Context, req admission
 // time this migration has its node's lock, and is not refused over. The nodes
 // other migrations are bringing there, and the order among migrations created
 // together, are read by the operation's controller in Preparing, whose answer
-// is the one that counts. A migration onto the worker the node is on moves
-// nothing and is not asked.
+// is the one that counts: an admitted migration is still judged there, and
+// refused when the node is still on the target. A migration onto the worker the
+// node is on moves nothing and is not asked.
 //
 // It runs on create because past it there is no refusing: a migration at
 // Promoting has no abort edge, and the re-point that writes the merged list is

@@ -962,33 +962,6 @@ func TestTheSlotRefusalSaysWhatAnEarlierPassLeftOnTheTarget(t *testing.T) {
 	}
 }
 
-// A node on the target that another relocation is taking away holds the slot
-// until it has arrived where it is going, because it is re-pointed only then.
-// The refusal says the node is leaving, and with which operation, so that the
-// reader knows the slot comes free.
-func TestTheSlotRefusalSaysTheNodeInTheSlotIsLeaving(t *testing.T) {
-	away := anOperation("a-departure", simplyblockv1alpha2.StorageNodeOpsActionMigrate)
-	away.Spec.NodeRef = opsPeer
-	away.Spec.Migrate = &simplyblockv1alpha2.MigrateSpec{TargetWorkerNode: "worker-9"}
-	away.Status.Phase = simplyblockv1alpha2.StorageNodeOpsPhaseRunning
-	away.Status.StartedAt = &metav1.Time{Time: time.Now().Add(-time.Minute)}
-	away.Status.Step.State = string(stepAwaitingNode)
-	r, _ := anOpsWorld(t, aControlPlane(), aWorker(opsTarget, true),
-		aNodeOfTheClusterOn(opsPeer, opsTarget), away)
-
-	_, err := performing(t, r, aRelocation(), stepPreparing)
-
-	var fatal *terminalStepError
-	if !errors.As(err, &fatal) {
-		t.Fatalf("err = %v, want the terminal kind: the node holds the slot until it has left", err)
-	}
-	want := "is taken by node " + opsPeer + ", which operation a-departure is moving to worker worker-9 " +
-		"and which holds the slot until it has arrived there."
-	if !strings.Contains(err.Error(), want) {
-		t.Errorf("the refusal does not say %q: %v", want, err)
-	}
-}
-
 // A removed node keeps its object, and its worker with it. It runs nothing
 // there, so the worker it was removed from is free to take a relocation.
 func TestARemovedNodeDoesNotFillTheTarget(t *testing.T) {
@@ -1122,6 +1095,7 @@ func TestARelocationThatStartedAfterAnotherForItsSlotWaits(t *testing.T) {
 	for _, want := range []string{
 		"slot 0 of target worker " + opsTarget + " (cluster " + opsCluster + ")",
 		"node " + opsPeer, "operation an-incumbent",
+		"inside the deadline of its own Preparing", "has to be created again",
 	} {
 		if !strings.Contains(err.Error(), want) {
 			t.Errorf("the wait does not say %q: %v", want, err)
@@ -1289,5 +1263,165 @@ func TestARelocationPastPreparingFillsTheSlotWheneverItStarted(t *testing.T) {
 	var fatal *terminalStepError
 	if !errors.As(err, &fatal) || !strings.Contains(err.Error(), "a-newcomer") {
 		t.Errorf("err = %v, want the terminal kind naming the relocation already under way", err)
+	}
+}
+
+// anOperationOnThePeer is an operation under way on node a-peer, at one step.
+func anOperationOnThePeer(
+	name string, action simplyblockv1alpha2.StorageNodeOpsAction, at step,
+) *simplyblockv1alpha2.StorageNodeOps {
+	other := anOperation(name, action)
+	other.Spec.NodeRef = opsPeer
+	other.Status.Phase = simplyblockv1alpha2.StorageNodeOpsPhaseRunning
+	other.Status.StartedAt = &metav1.Time{Time: time.Now().Add(-time.Minute)}
+	other.Status.Step.State = string(at)
+	return other
+}
+
+// A node on the target that is on its way off it holds the slot until it has
+// left: one another relocation is taking away is re-pointed only once it has
+// arrived, and one being removed runs until its removal has succeeded. The
+// relocation is refused and does not wait, and the refusal says what is taking
+// the node off and that the slot is free once it has left, so that the reader
+// knows to create the migration again then and not to look for another worker.
+func TestTheSlotRefusalSaysTheNodeInTheSlotIsLeaving(t *testing.T) {
+	away := anOperationOnThePeer("a-departure", simplyblockv1alpha2.StorageNodeOpsActionMigrate, stepAwaitingNode)
+	away.Spec.Migrate = &simplyblockv1alpha2.MigrateSpec{TargetWorkerNode: "worker-9"}
+	removing := aNodeOfTheClusterOn(opsPeer, opsTarget)
+	removing.Status.Phase = simplyblockv1alpha2.StorageNodePhaseRemoving
+	beingDeleted := aNodeOfTheClusterOn(opsPeer, opsTarget)
+	beingDeleted.DeletionTimestamp = &metav1.Time{Time: time.Now()}
+	beingDeleted.Finalizers = []string{NodeFinalizer}
+
+	for _, tc := range []struct {
+		name      string
+		holder    *simplyblockv1alpha2.StorageNode
+		operation *simplyblockv1alpha2.StorageNodeOps
+		says      string
+	}{
+		{"moved away", aNodeOfTheClusterOn(opsPeer, opsTarget), away,
+			", which operation a-departure is moving to worker worker-9 and which holds the slot until it has arrived there."},
+		{"removed by an operation", aNodeOfTheClusterOn(opsPeer, opsTarget),
+			anOperationOnThePeer("a-removal", simplyblockv1alpha2.StorageNodeOpsActionRemove, stepMigratingVolumes),
+			", which operation a-removal is removing and which holds the slot until it is removed."},
+		{"in phase Removing", removing, nil, ", which is being removed and which holds the slot until it is removed."},
+		{"being deleted", beingDeleted, nil, ", which is being removed and which holds the slot until it is removed."},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			objects := []client.Object{aWorker(opsTarget, true), tc.holder}
+			if tc.operation != nil {
+				objects = append(objects, tc.operation)
+			}
+			r, _ := anOpsWorld(t, aControlPlane(), objects...)
+
+			_, err := performing(t, r, aRelocation(), stepPreparing)
+
+			var fatal *terminalStepError
+			if !errors.As(err, &fatal) {
+				t.Fatalf("err = %v, want the terminal kind: the node holds the slot until it has left", err)
+			}
+			for _, want := range []string{
+				"is taken by node " + opsPeer + tc.says,
+				"or create the migration again once that node has left",
+			} {
+				if !strings.Contains(err.Error(), want) {
+					t.Errorf("the refusal does not say %q: %v", want, err)
+				}
+			}
+		})
+	}
+}
+
+// An operation that does not take the node off its worker says nothing of the
+// slot coming free: a restarted node comes back where it was.
+func TestANodeUnderAnOperationThatKeepsItOnTheWorkerIsNotSaidToLeave(t *testing.T) {
+	r, _ := anOpsWorld(t, aControlPlane(), aWorker(opsTarget, true), aNodeOfTheClusterOn(opsPeer, opsTarget),
+		anOperationOnThePeer("a-restart", simplyblockv1alpha2.StorageNodeOpsActionRestart, stepAwaiting))
+
+	_, err := performing(t, r, aRelocation(), stepPreparing)
+
+	var fatal *terminalStepError
+	if !errors.As(err, &fatal) || !strings.Contains(err.Error(), "is taken by node "+opsPeer+".") ||
+		strings.Contains(err.Error(), "once that node has left") {
+		t.Errorf("err = %v, want the terminal kind naming the node that is there, and no word of it leaving", err)
+	}
+}
+
+// A relocation that had labeled its target on an earlier pass waits like one
+// that had not, when it then finds an earlier relocation in its way, on a read
+// that did not show that one before. The wait is inside the step's deadline
+// either way, and the message says that what the relocation put on the target
+// stays until it ends, without saying that it put anything there.
+func TestARelocationThatHadLabeledItsTargetStillWaits(t *testing.T) {
+	began := time.Now().Add(-time.Hour).Truncate(time.Second)
+	target := aWorker(opsTarget, true)
+	target.Labels = map[string]string{atlaskube.LabelStorageNodeSet: opsCluster}
+	r, _ := anOpsWorld(t, aControlPlane(), target,
+		aNodeOfTheClusterOn(opsPeer, "worker-9"),
+		aRelocationOfAPeer("an-incumbent", stepPreparing, began.Add(-time.Minute)))
+	ops := aRelocationStarted(began)
+	ops.Status.Message = "the storage node API pod on target worker " + opsTarget + " is not Ready: no pod yet"
+
+	_, err := performing(t, r, ops, stepPreparing)
+
+	if !heldFor(err) {
+		t.Fatalf("err = %v, want the step held, whatever an earlier pass did", err)
+	}
+	if want := "If an earlier pass of this migration already set worker " + opsTarget +
+		" up, the worker keeps"; !strings.Contains(err.Error(), want) {
+		t.Errorf("the wait does not say %q: %v", want, err)
+	}
+}
+
+// The wait runs inside the deadline of the waiting relocation's own Preparing,
+// which is not moved for it. A relocation whose first uses up its whole step
+// fails on its own deadline, with the wait as what it was last held on, and so
+// does one that had labeled its target before it began to wait.
+func TestAWaitForTheSlotThatOutlivedItsDeadlineFails(t *testing.T) {
+	began := time.Now().Add(-time.Hour).Truncate(time.Second)
+	waiting := anAdvancingOperation("a-relocation", simplyblockv1alpha2.StorageNodeOpsActionMigrate, stepPreparing)
+	waiting.Spec.Migrate = &simplyblockv1alpha2.MigrateSpec{TargetWorkerNode: opsTarget}
+	waiting.Status.StartedAt = &metav1.Time{Time: began}
+	expired := metav1.NewTime(time.Now().Add(-time.Minute))
+	waiting.Status.Step.Deadline = &expired
+	waiting.Status.Message = "slot 0 of target worker " + opsTarget + " is being prepared for node " + opsPeer
+	target := aWorker(opsTarget, true)
+	target.Labels = map[string]string{atlaskube.LabelStorageNodeSet: opsCluster}
+	r, c := anOpsWorld(t, aControlPlane(), target,
+		aNodeOfTheClusterOn(opsPeer, "worker-9"),
+		aRelocationOfAPeer("an-incumbent", stepPreparing, began.Add(-time.Second)), waiting)
+	lockedBy(t, c, "a-relocation")
+
+	pass(t, r, "a-relocation")
+
+	got := operationRead(t, c, "a-relocation")
+	if got.Status.Phase != simplyblockv1alpha2.StorageNodeOpsPhaseFailed ||
+		!strings.Contains(got.Status.Message, "is being prepared for node "+opsPeer) {
+		t.Errorf("phase = %q, message = %q, want Failed with the wait as its last message",
+			got.Status.Phase, got.Status.Message)
+	}
+}
+
+// A held pass leaves the deadline of the step where it was.
+func TestAWaitForTheSlotDoesNotMoveTheDeadline(t *testing.T) {
+	began := time.Now().Add(-time.Hour).Truncate(time.Second)
+	waiting := anAdvancingOperation("a-relocation", simplyblockv1alpha2.StorageNodeOpsActionMigrate, stepPreparing)
+	waiting.Spec.Migrate = &simplyblockv1alpha2.MigrateSpec{TargetWorkerNode: opsTarget}
+	waiting.Status.StartedAt = &metav1.Time{Time: began}
+	soon := metav1.NewTime(time.Now().Add(time.Minute).Truncate(time.Second))
+	waiting.Status.Step.Deadline = &soon
+	r, c := anOpsWorld(t, aControlPlane(), aWorker(opsTarget, true),
+		aNodeOfTheClusterOn(opsPeer, "worker-9"),
+		aRelocationOfAPeer("an-incumbent", stepPreparing, began.Add(-time.Second)), waiting)
+	lockedBy(t, c, "a-relocation")
+
+	pass(t, r, "a-relocation")
+
+	got := operationRead(t, c, "a-relocation")
+	if !strings.Contains(got.Status.Message, "an-incumbent") {
+		t.Fatalf("message = %q, want the relocation waiting for the first", got.Status.Message)
+	}
+	if got.Status.Step.Deadline == nil || !got.Status.Step.Deadline.Time.Equal(soon.Time) {
+		t.Errorf("deadline = %v, want %v, the one the step had", got.Status.Step.Deadline, soon)
 	}
 }
