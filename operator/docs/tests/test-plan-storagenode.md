@@ -577,6 +577,8 @@ Files: `operator/internal/controllers/node/actions_test.go`, `stuck_wait_test.go
 | U-736     | A node that waited on the add of its worker's other node raises `WorkerAlreadyAdded`, not `NodeAddGaveUp`, when it asks for its own                                                               | Positive   | `TestAReplacementBesideARunningNodeOfItsWorkerSaysWhatItWaitsFor`                               |
 | U-760     | A replacement that waits behind another worker's add says nothing meanwhile and raises `WorkerAlreadyAdded` once that add is over                                                                 | Regression | `TestAReplacementWaitingBehindAnotherWorkersAddStillSaysWhy`                                    |
 | U-761     | A node whose own add gave up raises `NodeAddGaveUp` beside a running node of its worker                                                                                                           | Negative   | `TestANodeWhoseOwnAddGaveUpStillSaysSoBesideARunningNode`                                       |
+| U-737     | A migrated node's `storage.simplyblock.io/worker` label names the worker it moved to (#1337)                                                                                                      | Regression | `TestTheWorkerLabelFollowsAMigratedNode`                                                        |
+| U-738     | A target worker whose name is no label value leaves the node without the worker label, and the re-point lands                                                                                     | Boundary   | `TestAWorkerNameThatIsNoLabelValueLeavesNoStaleWorkerLabel`                                     |
 
 ### Operation: Volume Classification (design §8.1)
 

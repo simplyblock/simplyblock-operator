@@ -40,6 +40,7 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/types"
+	"k8s.io/apimachinery/pkg/util/validation"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	"github.com/simplyblock/atlas/blockdev"
@@ -1011,11 +1012,35 @@ func (r *StorageNodeOpsReconciler) repointTopology(
 	}
 	patch := client.MergeFrom(node.DeepCopy())
 	node.Spec.WorkerNode = target
+	labelWithWorker(node, target)
 	relocateDevices(&node.Spec.Config, cluster, newSsdPcie)
 	if err := r.Patch(ctx, node, patch); err != nil {
 		return fmt.Errorf("re-point node %s onto worker %s: %w", node.Name, target, err)
 	}
 	return r.Workload.LabelWorker(ctx, node.Namespace, node.Spec.ClusterRef, target)
+}
+
+// labelWithWorker makes the node's storage.simplyblock.io/worker label name the
+// worker it is re-pointed to, in the patch that re-points it.
+//
+// The label is written when the node is created and copied onto its devices
+// (StorageDeviceReconciler.deviceLabels), where it selects the devices in one
+// machine. Left as it was, the node and its devices went on naming the machine
+// they had left, and the node the vacated worker was given next shared the
+// label with them.
+//
+// A worker whose name is not a label value gets no label rather than a failed
+// patch: the re-point is what records that the promote landed. An absent label
+// selects nothing, and one naming the old worker selects the wrong devices.
+func labelWithWorker(node *simplyblockv1alpha2.StorageNode, worker string) {
+	if len(validation.IsValidLabelValue(worker)) != 0 {
+		delete(node.Labels, simplyblockv1alpha2.DeviceLabelWorker)
+		return
+	}
+	if node.Labels == nil {
+		node.Labels = map[string]string{}
+	}
+	node.Labels[simplyblockv1alpha2.DeviceLabelWorker] = worker
 }
 
 // addedDevices is the devices the operation adds to its node, spelled the way
