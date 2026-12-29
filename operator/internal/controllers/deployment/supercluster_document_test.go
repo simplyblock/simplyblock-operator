@@ -17,6 +17,7 @@ import (
 
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/client-go/tools/events"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 
@@ -532,5 +533,85 @@ func TestBlockDevicesWithoutAJournalDeviceAreAccepted(t *testing.T) {
 				}
 			}
 		}
+	}
+}
+
+// membersWithNodes is the members document with one node for each member, as
+// CreatingNodes leaves it once the first member's node is online.
+func membersWithNodes(t *testing.T) (*simplyblockv1alpha2.ClusterDeploymentConfig, *ClusterDeploymentConfigReconciler) {
+	t.Helper()
+	config, objects := expandedMembers(true)
+	r := reconcilerFor(t, objects...)
+	if _, err := r.createNodes(context.Background(), config); err != nil {
+		t.Fatalf("createNodes: %v", err)
+	}
+	setNodePhase(t, r.Client, "worker-1", simplyblockv1alpha2.StorageNodePhaseOnline)
+	if _, err := r.createNodes(context.Background(), readDocument(t, r)); err != nil {
+		t.Fatalf("createNodes: %v", err)
+	}
+	return readDocument(t, r), r
+}
+
+// Regression: second review of simplyblock-operator#1318. The requests of a
+// members document are named by member, and the late finish looked for one
+// named by the supercluster. It found none, and said another document had
+// asked for activations this document had raised.
+func TestALateActivationOfMembersSaysItAsked(t *testing.T) {
+	ctx := context.Background()
+	config, r := membersWithNodes(t)
+	setNodePhase(t, r.Client, "worker-2", simplyblockv1alpha2.StorageNodePhaseOnline)
+	config = withActivatingStep(t, r, config, time.Now().Add(-time.Minute))
+	config.Status.Phase = simplyblockv1alpha2.ClusterDeploymentConfigPhaseFailed
+	config.Status.Message = outlivedActivating
+	if err := r.Status().Update(ctx, config); err != nil {
+		t.Fatalf("fail the document: %v", err)
+	}
+
+	if _, err := r.Reconcile(ctx, requestFor(config)); err != nil {
+		t.Fatalf("reconcile: %v", err)
+	}
+	if late := lateEvent(t, r); !strings.Contains(late, "the activation was asked for") {
+		t.Errorf("the document asked for its members' activations and its event says otherwise: %s", late)
+	}
+}
+
+// Regression: second review of simplyblock-operator#1318. A node that cannot
+// be read holds the member it belongs to, and no other. Held by any member's
+// missing node, a member whose own nodes were all removed waited where it had
+// finished before, and the document failed on the Activating deadline.
+func TestAMemberIsNotHeldByAnotherMembersNodeThatCannotBeRead(t *testing.T) {
+	ctx := context.Background()
+	config, r := membersWithNodes(t)
+	setNodePhase(t, r.Client, "worker-1", simplyblockv1alpha2.StorageNodePhaseRemoved)
+	var nodes simplyblockv1alpha2.StorageNodeList
+	if err := r.List(ctx, &nodes); err != nil {
+		t.Fatalf("list the nodes: %v", err)
+	}
+	for i := range nodes.Items {
+		if nodes.Items[i].Spec.WorkerNode == "worker-2" {
+			if err := r.Delete(ctx, &nodes.Items[i]); err != nil {
+				t.Fatalf("delete the dense member's node: %v", err)
+			}
+		}
+	}
+	for emitted(r, "") { // drain what the node creation emitted
+	}
+
+	done, err := r.activateCluster(ctx, config)
+	if err != nil {
+		t.Fatalf("activateCluster: %v", err)
+	}
+	if done {
+		t.Error("the step finished although the dense member's node cannot be read")
+	}
+	recorder := r.Recorder.(*events.FakeRecorder)
+	waits := 0
+	for len(recorder.Events) > 0 {
+		if strings.Contains(<-recorder.Events, AwaitingNodes) {
+			waits++
+		}
+	}
+	if waits != 1 {
+		t.Errorf("%d members wait for the node that cannot be read, want the dense member alone", waits)
 	}
 }

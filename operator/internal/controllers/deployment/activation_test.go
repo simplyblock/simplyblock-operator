@@ -22,9 +22,12 @@ import (
 	"testing"
 	"time"
 
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/client-go/tools/events"
 	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 
 	"github.com/prometheus/client_golang/prometheus/testutil"
 	"github.com/simplyblock/atlas/statemachine"
@@ -1123,5 +1126,52 @@ func TestAnActivationNobodyOwnsIsNotTheDocumentsOwn(t *testing.T) {
 	}
 	if done {
 		t.Error("the step finished on a request no document controls while the nodes were provisioning")
+	}
+}
+
+// lateEvent drains the recorder up to the ActivatedLate event and returns it.
+func lateEvent(t *testing.T, r *ClusterDeploymentConfigReconciler) string {
+	t.Helper()
+	recorder := r.Recorder.(*events.FakeRecorder)
+	for {
+		select {
+		case e := <-recorder.Events:
+			if strings.Contains(e, ActivatedLate) {
+				return e
+			}
+		default:
+			t.Fatal("a late finish emitted no ActivatedLate")
+		}
+	}
+}
+
+// Regression: second review of simplyblock-operator#1318. The late finish asked
+// whose the request was by reading it back, through a cache that does not yet
+// hold what the same pass created. Not found was answered "another document's",
+// so the document that had just asked said it had not. The step now says
+// itself whether it asked.
+func TestALateActivationSaysItAskedBeforeTheCacheHoldsItsRequest(t *testing.T) {
+	ctx := context.Background()
+	config, r := failedInActivating(t, simplyblockv1alpha2.StorageNodePhaseOnline)
+	// The cache of a running operator: an operation created this pass is not
+	// read back yet. The fake client reads its own writes, so the read is
+	// hidden here.
+	r.Client = interceptor.NewClient(r.Client.(client.WithWatch), interceptor.Funcs{
+		Get: func(ctx context.Context, c client.WithWatch, key client.ObjectKey, obj client.Object, opts ...client.GetOption) error {
+			if _, hidden := obj.(*simplyblockv1alpha2.StorageClusterOps); hidden {
+				return apierrors.NewNotFound(schema.GroupResource{Resource: "storageclusterops"}, key.Name)
+			}
+			return c.Get(ctx, key, obj, opts...)
+		},
+	})
+
+	if _, err := r.Reconcile(ctx, requestFor(config)); err != nil {
+		t.Fatalf("reconcile: %v", err)
+	}
+	if n := activationsAsked(t, r); n != 1 {
+		t.Fatalf("%d activations asked for, want one", n)
+	}
+	if late := lateEvent(t, r); !strings.Contains(late, "the activation was asked for") {
+		t.Errorf("the document asked for the activation and its event says otherwise: %s", late)
 	}
 }

@@ -35,7 +35,6 @@ import (
 	"time"
 
 	corev1 "k8s.io/api/core/v1"
-	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/client-go/tools/events"
@@ -519,7 +518,7 @@ func (r *ClusterDeploymentConfigReconciler) activateLate(
 		return ctrl.Result{RequeueAfter: lateActivationRetry}, nil
 	}
 
-	done, err := r.activateCluster(ctx, config)
+	done, asked, err := r.activateTargets(ctx, config)
 	if err != nil {
 		var refusal *refusedError
 		if errors.As(err, &refusal) {
@@ -533,35 +532,17 @@ func (r *ClusterDeploymentConfigReconciler) activateLate(
 		return ctrl.Result{RequeueAfter: lateActivationRetry}, nil
 	}
 	// The step is also done beside a request another document raised
-	// (activateTarget), and then this document asked for nothing.
+	// (activateTarget), and then this document asked for nothing. The step
+	// says which: the request it raised on this pass is not in the cache to be
+	// read back, and a members document has one for each member.
 	outcome := "the activation was asked for"
-	own, err := r.raisedTheActivation(ctx, config)
-	if err != nil {
-		return ctrl.Result{RequeueAfter: lateActivationRetry}, err
-	}
-	if !own {
+	if !asked {
 		outcome = "another document had asked for the activation, so none was asked for"
 	}
 	r.emit(config, corev1.EventTypeNormal, ActivatedLate, fmt.Sprintf(
 		"Every node of cluster %s came online after step %s had outlived its deadline; %s",
 		config.Status.ClusterRef, stepActivating, outcome))
 	return ctrl.Result{}, r.recordExpanded(ctx, config)
-}
-
-// raisedTheActivation reports whether the activation request of the document's
-// cluster is the document's own, by the owner the request carries.
-func (r *ClusterDeploymentConfigReconciler) raisedTheActivation(
-	ctx context.Context, config *simplyblockv1alpha2.ClusterDeploymentConfig,
-) (bool, error) {
-	var raised simplyblockv1alpha2.StorageClusterOps
-	key := client.ObjectKey{Namespace: config.Namespace, Name: config.Status.ClusterRef + "-activate"}
-	if err := r.Get(ctx, key, &raised); err != nil {
-		if apierrors.IsNotFound(err) {
-			return false, nil
-		}
-		return false, fmt.Errorf("reading StorageClusterOps %s: %w", key.Name, err)
-	}
-	return metav1.IsControlledBy(&raised, config), nil
 }
 
 // fail records a terminal refusal.
