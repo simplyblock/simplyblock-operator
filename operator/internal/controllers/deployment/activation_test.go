@@ -1147,7 +1147,7 @@ func lateEvent(t *testing.T, r *ClusterDeploymentConfigReconciler) string {
 
 // Regression: second review of simplyblock-operator#1318. The late finish asked
 // whose the request was by reading it back, through a cache that does not yet
-// hold what the same pass created. Not found was answered "another document's",
+// hold what the same pass created. Not found was answered another document's,
 // so the document that had just asked said it had not. The step now says
 // itself whether it asked.
 func TestALateActivationSaysItAskedBeforeTheCacheHoldsItsRequest(t *testing.T) {
