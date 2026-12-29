@@ -237,6 +237,26 @@ Files: `operator/api/v1alpha2/controlplane_tls_test.go`,
 | U-170 | No peer certificate is issued without peer TLS                                   | Negative   | `TestNoPeerCertificateWithoutPeerTLS`                      |
 | U-171 | Every workload holding the cluster file can open a TLS database                  | Regression | `TestEveryHolderOfTheClusterFileCanReachATLSDatabase`      |
 
+### The Peer API (design §5.3)
+
+File: `operator/internal/controllers/controlplane/peerapi_test.go`
+
+| #     | Scenario                                                                                          | Type       | Test                                                  |
+|-------|---------------------------------------------------------------------------------------------------|------------|-------------------------------------------------------|
+| U-638 | Without `peerAPI`, no Service is published and no status is reported                              | Negative   | `TestNoPeerAPIPublishesNothing`                       |
+| U-639 | The peer Service selects the management API, on 15000 by default, as LoadBalancer or NodePort     | Positive   | `TestThePeerServicePublishesTheManagementAPI`         |
+| U-640 | The endpoint is the load balancer's IP or hostname, with the install's scheme                     | Positive   | `TestThePeerEndpointIsTheLoadBalancersAddress`        |
+| U-641 | Without an address, the endpoint is empty and the message names `advertisedAddress`               | Boundary   | `TestThePeerEndpointWaitsForAnAddressAndSaysWhatToDo` |
+| U-642 | An advertised host, host:port, and a NodePort's assigned port each decide the endpoint            | Positive   | `TestAnAdvertisedAddressWins`                         |
+| U-643 | The certificate names the advertised host and the load balancer's address                         | Positive   | `TestTheCertificateNamesThePeerAddress`               |
+| U-644 | Removing `peerAPI` removes the Service                                                            | Negative   | `TestRemovingPeerAPIRemovesTheService`                |
+| U-645 | Under mutual TLS, the API trusts its own CA and each distinct peer CA once, and rolls on a change | Positive   | `TestTheAPITrustsEveryPeerCAAndItsOwn`                |
+| U-646 | Without a peer, or without mutual TLS, no bundle exists and the API keeps its own CA              | Negative   | `TestNoPeerTrustWithoutPeersOrWithoutMutualTLS`       |
+| U-647 | The status reports the endpoint and the number of trusted peer CAs                                | Positive   | `TestTheStatusReportsTheEndpointAndTheTrustedPeers`   |
+| U-648 | `port: 5000` is refused at admission                                                              | Negative   | —                                                     |
+| U-649 | `expose: NodePort` without `advertisedAddress` is refused at admission                            | Negative   | —                                                     |
+| U-650 | A Service or Secret of the peer names that the operator did not create is left alone              | Regression | `TestAPeerServiceTheOperatorDidNotCreateIsLeftAlone`  |
+
 ### The Cluster DNS Domain
 
 File: `operator/internal/controllers/controlplane/dnsdomain_test.go`
@@ -485,11 +505,11 @@ forever, and that its message names the coordinator rather than the operator.
 
 | Class       | Scenarios | Covered | Not covered |
 |-------------|-----------|---------|-------------|
-| Unit        | 183       | 56      | 127         |
+| Unit        | 196       | 67      | 129         |
 | Integration | 38        | 0       | 38          |
 | E2E         | 21        | 0       | 21          |
 | Manual      | 3         | 0       | 3           |
-| **Total**   | **245**   | **56**  | **189**     |
+| **Total**   | **258**   | **67**  | **191**     |
 
 Every covered row is a unit test in `operator/internal/controllers/controlplane/`.
 Nothing at the integration or end-to-end level asserts anything about either kind,
@@ -506,6 +526,7 @@ fake client.
 |--------------------------------------------------------|-----------------------------------------------------------------------|---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
 | U-03, U-05 … U-09, U-11 … U-17                         | The absent ControlPlane, the failing probe, and the transition events | `U-04` and `U-10` are asserted in `controlplane_controller_test.go`, which the passing probe reaches. Everything the guard and a failing probe decide is shipped behavior and none of it is asserted    |
 | U-72 … U-92, U-132 … U-134                             | The component table, the phase it decides, and its events             | The controller has one signal today. `U-81` holds design §4.3's rule that `Degraded` stops nothing, and `U-87` and `U-88` hold the rule that only an essential component halts the fleet                |
+| U-648, U-649                                           | Admission of `peerAPI`                                                | The two CEL rules need an API server: they belong with the admission tests of §2, which run under envtest                                                                                               |
 | U-18 … U-27                                            | The `Source` block                                                    | Planned, not built. `spec.source` does not exist, and the endpoint is an environment variable                                                                                                           |
 | U-28 … U-39, U-137 … U-146                             | The installation machine and its four detections                      | Planned, not built. The chart installs the control plane today (§12, Q2), and `U-139` keeps a shared CRD from being owned by one deployment                                                             |
 | U-40 … U-44                                            | Deletion and the cluster hold                                         | Planned, not built. The kind carries no finalizer today, so deleting it removes an object and nothing else                                                                                              |

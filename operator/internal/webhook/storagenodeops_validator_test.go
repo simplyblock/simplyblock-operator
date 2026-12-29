@@ -116,6 +116,33 @@ func TestStorageNodeOpsDeleteIsAllowedWhereTheAbortEdgeExists(t *testing.T) {
 	}
 }
 
+// Regression: 2026-12-22-restart-cr-wedge: a Restart whose restart had failed in
+// the control plane sat at Awaiting, and its delete was refused on the grounds
+// that the control plane was carrying the restart out. It was not, and nothing
+// the record did would have stopped it if it had been: the operation watches at
+// Departing and Awaiting, and the finalizer releases the node's lock and settles
+// the device listing on the way out. Refusing there left the record with no way
+// out but its deadline.
+func TestARestartOnlyWaitingOnTheControlPlaneCanBeDeleted(t *testing.T) {
+	v := &StorageNodeOpsValidator{}
+
+	for _, step := range []simplyblockv1alpha2.StorageNodeOpsStep{
+		simplyblockv1alpha2.StorageNodeOpsStepDeparting,
+		simplyblockv1alpha2.StorageNodeOpsStepAwaiting,
+	} {
+		t.Run(string(step), func(t *testing.T) {
+			ops := runningNodeOpsAt(step)
+			ops.Name = "a-restart"
+			ops.Spec.Action = simplyblockv1alpha2.StorageNodeOpsActionRestart
+
+			resp := v.Handle(context.Background(), opsDeleteRequest(t, ops))
+			if !resp.Allowed {
+				t.Errorf("a Restart waiting at %s could not be deleted: %s", step, resp.Result.Message)
+			}
+		})
+	}
+}
+
 // A terminal operation is a record of work that has finished, so withdrawing it
 // stops nothing whatever step it ended on.
 func TestStorageNodeOpsDeleteIsAllowedOnceTerminal(t *testing.T) {

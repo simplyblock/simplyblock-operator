@@ -113,12 +113,14 @@ func (ns *Server) NodeStageVolume(
 			// (EIO) mount that isStaged still reports as staged. Repair it in place
 			// instead of short-circuiting.
 			klog.Warning("volume already staged")
+			ns.rerecordStagedFilesystem(ctx, volumeID, stagingParentPath)
 			return &csi.NodeStageVolumeResponse{}, nil
 		} else {
 			klog.Warningf("volume %s already staged but its mount is dead; restaging", volumeID)
 			if err := ns.restageVolume(ctx, volumeID, stagingTargetPath, stagingParentPath, req.GetVolumeCapability()); err != nil { //nolint:lll // unwrappable string/log/signature
 				return nil, status.Errorf(codes.Internal, "restage volume %s: %v", volumeID, err)
 			}
+			ns.rerecordStagedFilesystem(ctx, volumeID, stagingParentPath)
 			return &csi.NodeStageVolumeResponse{}, nil
 		}
 	}
@@ -185,19 +187,15 @@ func (ns *Server) NodeUnstageVolume(
 	cleanupCtx, cleanupCancel := context.WithTimeout(context.WithoutCancel(ctx), teardownTimeout)
 	defer cleanupCancel()
 
-	// Unstages the way it staged: mount and alias off, then the namespace this
-	// node connected goes back. It has no volume stack, so the teardown plan
-	// below cannot be built for one.
+	// Unstages the way it staged: mount and alias off, then the backing
+	// namespace's stack goes back. That stack is the fabric alone, so the
+	// teardown plan below is not the one built for it.
 	if isPNFSVolume(volumeContext) {
-		spec, ok := backingVolumeOf(volumeID)
-		if !ok {
-			return nil, status.Errorf(codes.Internal, "volume %s has no readable handle", volumeID)
-		}
 		unstage := ns.unstagePNFSVolume
 		if ns.unstagePNFSFn != nil {
 			unstage = ns.unstagePNFSFn
 		}
-		if err := unstage(cleanupCtx, stagingTargetPath, spec); err != nil {
+		if err := unstage(cleanupCtx, volumeID, stagingTargetPath, volumeContext); err != nil {
 			klog.Errorf("failed to unstage pNFS volume %s: %v", volumeID, err)
 			return nil, status.Error(codes.Internal, err.Error())
 		}
@@ -643,6 +641,14 @@ func (ns *Server) publishedConnection(
 	if cpErr == nil {
 		return connection, hostNQN, nil
 	}
+	return ns.stashedConnection(volumeID, vc, cpErr)
+}
+
+// stashedConnection is the connection the stashed context names, for a volume
+// the control plane did not answer for with cpErr.
+func (ns *Server) stashedConnection(
+	volumeID string, vc map[string]string, cpErr error,
+) (lvol.Connection, string, error) {
 	// A subsystem a consistency-group move holds is the one case the stash
 	// must not stand in for: the stash names the subsystem the move is
 	// replacing, and a path to it taken now is one the move never suspends.
@@ -651,7 +657,7 @@ func (ns *Server) publishedConnection(
 		return lvol.Connection{}, "", fmt.Errorf("volume %s: %w", volumeID, cpErr)
 	}
 
-	connection = connectionFromContext(vc)
+	connection := connectionFromContext(vc)
 	if connection.NQN == "" {
 		return lvol.Connection{}, "", noEndpointError(volumeID, cpErr)
 	}
@@ -808,6 +814,17 @@ func (ns *Server) rememberStagedVolume(
 		return
 	}
 
+	if over := planFormattedOverRecord(plan); over != nil {
+		// The one format that overrules a record saying the volume was
+		// formatted, so it is said out loud: the record was copied from another
+		// volume's claim or names none, and the device read zero through its
+		// whole wide span.
+		klog.Warningf(
+			"volume %s: formatted over the claim's %s record (%s, written for %s), "+
+				"because the device read zero through its first %d bytes",
+			volumeID, annotationOnDiskFilesystem, over.FsType, over.Owner, layers.RecordedBlankSpan)
+	}
+
 	// The device carries this filesystem, because the layer either put it there
 	// or refused to stage a device carrying another.
 	fsType := stagedFsType(vc, volCap)
@@ -826,16 +843,35 @@ func (ns *Server) rememberStagedVolume(
 // planFsType is the filesystem the plan's filesystem layer stands for after
 // it acted (layers.FilesystemParams), "" when the plan has none.
 func planFsType(plan volstack.Plan) string {
+	if p, ok := planFilesystemParams(plan); ok {
+		return p.FsType
+	}
+	return ""
+}
+
+// planFormattedOverRecord is the record the plan's filesystem layer formatted
+// over when it acted, nil when it formatted over none or the plan has no
+// filesystem layer.
+func planFormattedOverRecord(plan volstack.Plan) *layers.PriorRecord {
+	if p, ok := planFilesystemParams(plan); ok {
+		return p.FormattedOverRecord
+	}
+	return nil
+}
+
+// planFilesystemParams is what the plan's filesystem layer reports after it
+// acted, and false when the plan has none.
+func planFilesystemParams(plan volstack.Plan) (layers.FilesystemParams, bool) {
 	for _, l := range plan {
 		recorded, ok := l.(interface{ Params() any })
 		if !ok {
 			continue
 		}
 		if p, ok := recorded.Params().(layers.FilesystemParams); ok {
-			return p.FsType
+			return p, true
 		}
 	}
-	return ""
+	return layers.FilesystemParams{}, false
 }
 
 // priorFormat is what the volume is recorded as carrying, for the layer that
@@ -848,8 +884,8 @@ func (ns *Server) priorFormat(volumeID string, vc map[string]string) priorFormat
 	if ns.kubeClient == nil || ns.manager == nil {
 		return nil
 	}
-	return func(ctx context.Context, _ plans.Volume) (string, error) {
-		return ns.annotatedFilesystem(ctx, volumeID, vc)
+	return func(ctx context.Context, _ plans.Volume) (layers.PriorRecord, error) {
+		return ns.recordedFilesystem(ctx, volumeID, vc)
 	}
 }
 

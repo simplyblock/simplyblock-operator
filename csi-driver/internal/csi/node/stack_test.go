@@ -19,6 +19,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/container-storage-interface/spec/lib/go/csi"
 	"google.golang.org/grpc/codes"
@@ -27,7 +28,6 @@ import (
 	k8smount "k8s.io/mount-utils"
 
 	"github.com/simplyblock/atlas/blockdev"
-	export "github.com/simplyblock/atlas/nfsexport"
 	"github.com/simplyblock/atlas/nvme"
 	"github.com/simplyblock/atlas/volstack"
 	"github.com/simplyblock/atlas/volstack/layers"
@@ -43,6 +43,15 @@ import (
 type recordingRunner struct {
 	calls []string
 	plans map[string][]string
+	// planned is the last plan each verb was given, for a test that reads a
+	// layer's parameters.
+	planned map[string]volstack.Plan
+	// healBlocks makes a heal wait until its context ends, as a fabric heal
+	// waiting for a namespace that never appears does.
+	healBlocks bool
+	// healDeadline is how long the last heal's context had left when the heal
+	// started, and zero when it had no deadline.
+	healDeadline time.Duration
 
 	upErr      error
 	downErr    error
@@ -54,12 +63,15 @@ type recordingRunner struct {
 }
 
 func newRecordingRunner() *recordingRunner {
-	return &recordingRunner{plans: map[string][]string{}, exposes: fakeDevice}
+	return &recordingRunner{plans: map[string][]string{}, planned: map[string]volstack.Plan{}, exposes: fakeDevice}
 }
 
 func (r *recordingRunner) note(verb string, plan volstack.Plan) {
 	r.calls = append(r.calls, verb)
 	r.plans[verb] = plan.Names()
+	if r.planned != nil {
+		r.planned[verb] = plan
+	}
 }
 
 func (r *recordingRunner) artifact() volstack.Artifact {
@@ -79,8 +91,16 @@ func (r *recordingRunner) Down(_ context.Context, _ string, plan volstack.Plan) 
 	return r.downErr
 }
 
-func (r *recordingRunner) Heal(_ context.Context, _ string, plan volstack.Plan) error {
+func (r *recordingRunner) Heal(ctx context.Context, _ string, plan volstack.Plan) error {
 	r.note("heal", plan)
+	r.healDeadline = 0
+	if deadline, ok := ctx.Deadline(); ok {
+		r.healDeadline = time.Until(deadline)
+	}
+	if r.healBlocks {
+		<-ctx.Done()
+		return ctx.Err()
+	}
 	return r.healErr
 }
 
@@ -424,7 +444,7 @@ func TestPNFSUnstageUsesCleanupContextAndRemovesStagedState(t *testing.T) {
 	}
 
 	var teardownContextWasCanceled bool
-	ns.unstagePNFSFn = func(ctx context.Context, gotTarget string, _ export.Spec) error {
+	ns.unstagePNFSFn = func(ctx context.Context, _, gotTarget string, _ map[string]string) error {
 		teardownContextWasCanceled = ctx.Err() != nil
 		if gotTarget != target {
 			t.Errorf("staging target = %q, want %q", gotTarget, target)
@@ -457,7 +477,7 @@ func TestPNFSUnstageFailureRetainsStagedStateForRetry(t *testing.T) {
 	vc := stagedContext()
 	vc[csicommon.CtxAccessProtocol] = csicommon.AccessProtocolNFS
 	parent := stashedAt(t, vc)
-	ns.unstagePNFSFn = func(context.Context, string, export.Spec) error {
+	ns.unstagePNFSFn = func(context.Context, string, string, map[string]string) error {
 		return errors.New("detach failed")
 	}
 

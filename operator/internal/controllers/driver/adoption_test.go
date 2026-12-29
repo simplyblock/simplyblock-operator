@@ -76,7 +76,7 @@ func TestAdoptionKeepsTheObject(t *testing.T) {
 	c := fake.NewClientBuilder().WithScheme(scheme).WithObjects(d, existing).WithStatusSubresource(d).Build()
 	r := &SimplyblockDriverReconciler{Client: c, Scheme: scheme}
 
-	fromHelm, existed, err := r.inspectExisting(context.Background(),
+	fromHelm, existed, _, err := r.inspectExisting(context.Background(),
 		&appsv1.DaemonSet{ObjectMeta: metav1.ObjectMeta{
 			Name: names(d).nodeDaemonSet, Namespace: d.Namespace}})
 	if err != nil {

@@ -9,8 +9,12 @@ package agent
 
 import (
 	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/prometheus/client_golang/prometheus/testutil"
 )
 
 // client writes fs/nfsd/clients/<id>/info as kernel patch 0027 shows it, for
@@ -110,4 +114,32 @@ func TestAKernelWithoutTheCountersNamesNobody(t *testing.T) {
 	if all := rec.all(); all != "" {
 		t.Errorf("logged %q, want nothing", all)
 	}
+}
+
+// Every byte after the first look counts. A client that reconnects gets a new
+// directory while the old one lingers, and its counter must not fall: a drop
+// reads as a reset, and Prometheus would count the bytes again.
+func TestAClientsBytesThroughTheServerAreCounted(t *testing.T) {
+	p := newFakeProc(t)
+	w := newMDSDataWatch(p, &recorder{})
+	w.Bytes = NewClientBytesCounter()
+	look := func(read, write float64) {
+		t.Helper()
+		w.Tick()
+		gotRead := testutil.ToFloat64(w.Bytes.WithLabelValues(worker3Name, "read"))
+		gotWrite := testutil.ToFloat64(w.Bytes.WithLabelValues(worker3Name, "write"))
+		if gotRead != read || gotWrite != write {
+			t.Errorf("counted %v read and %v written, want %v and %v", gotRead, gotWrite, read, write)
+		}
+	}
+	p.client(5, 1<<30, 1<<30)
+	look(0, 0)
+	p.client(5, 1<<30+4096, 1<<30+8192)
+	look(4096, 8192)
+	p.client(6, 0, 500)
+	look(4096, 8692)
+	if err := os.RemoveAll(filepath.Join(p.root, "fs/nfsd/clients/5")); err != nil {
+		t.Fatal(err)
+	}
+	look(4096, 8692)
 }

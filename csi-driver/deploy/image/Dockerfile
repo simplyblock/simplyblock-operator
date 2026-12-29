@@ -23,7 +23,8 @@ COPY csi-driver/cmd/ cmd/
 COPY csi-driver/internal/ internal/
 RUN --mount=type=cache,target=/root/.cache/go-build \
     --mount=type=cache,target=/go/pkg/mod \
-    CGO_ENABLED=0 GOOS=${TARGETOS:-linux} GOARCH=${TARGETARCH} go build -buildvcs=false -o spdkcsi ./cmd/
+    CGO_ENABLED=0 GOOS=${TARGETOS:-linux} GOARCH=${TARGETARCH} go build -buildvcs=false -o spdkcsi ./cmd/ && \
+    CGO_ENABLED=0 GOOS=${TARGETOS:-linux} GOARCH=${TARGETARCH} go build -buildvcs=false -o controlplane-storage ./cmd/controlplane-storage/
 
 FROM registry.access.redhat.com/ubi10/ubi:10.2@sha256:65201965dbdf33aecf3796ba454684be29083708fadb6335507b86a56d2df06c
 LABEL name="simplyblock"
@@ -58,7 +59,11 @@ RUN echo "cache key: ${CACHE_KEY}" && dnf update -y  --nogpgcheck
 # export from this container. The host needs no NFS service of its own: the
 # metadata server runs in a guest, and a SCSI layout's device is resolved by
 # the kernel, without blkmapd.
-RUN dnf install -y nvme-cli nfs-utils iscsi-initiator-utils e2fsprogs xfsprogs lvm2 util-linux kmod wget sudo rpm --nogpgcheck && \
+#
+# cryptsetup formats and opens the LUKS2 containers of encrypted control-plane
+# volumes (/app/controlplane-storage), in this container against the host's
+# /dev.
+RUN dnf install -y nvme-cli nfs-utils iscsi-initiator-utils e2fsprogs xfsprogs lvm2 cryptsetup util-linux kmod wget sudo rpm --nogpgcheck && \
     dnf clean all
 
 # vdo provides vdoformat, which lvcreate --type vdo invokes internally to
@@ -84,5 +89,6 @@ USER root
 WORKDIR /app
 
 COPY --from=builder --chmod=0755 /workspace/spdkcsi spdkcsi
+COPY --from=builder --chmod=0755 /workspace/controlplane-storage controlplane-storage
 
 ENTRYPOINT ["/app/spdkcsi"]

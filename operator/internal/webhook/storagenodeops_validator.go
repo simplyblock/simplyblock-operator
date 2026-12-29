@@ -7,7 +7,8 @@
 //
 // On CREATE it refuses a migration or a restart whose devices are not the
 // cluster's class or are listed by another node of the worker they land on
-// (admitMigration, admitRestart).
+// (admitMigration, admitRestart), and a migration of a node naming its disks by
+// their identity that names no device for the target.
 //
 // The operation's finalizer is the other half of this, and it is the weaker
 // half: it releases the node's lock and aborts the fan-out, but it runs only on
@@ -44,6 +45,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/webhook/admission"
 
 	simplyblockv1alpha2 "github.com/simplyblock/simplyblock-operator/api/v1alpha2"
+	nodecontroller "github.com/simplyblock/simplyblock-operator/internal/controllers/node"
 	"github.com/simplyblock/simplyblock-operator/internal/deviceclaim"
 )
 
@@ -71,11 +73,14 @@ type StorageNodeOpsValidator struct {
 // the two sets equal in both directions: an entry here for a step the graph can
 // abort from refuses a delete the abort channel would have honored, and a
 // missing entry admits the withdrawal of a record nothing else accounts for.
+//
+// Departing and Awaiting are not here. At both the operation watches a call the
+// control plane carries out whether or not the record exists. The finalizer
+// releases the lock, lists a Restart's added devices when the node is back
+// already, and says they are unlisted when it is not. Refusing the delete there
+// left a Restart whose restart had failed with no way out but its deadline
+// (2026-12-22-restart-cr-wedge).
 var undeletableNodeSteps = map[simplyblockv1alpha2.StorageNodeOpsStep]string{
-	simplyblockv1alpha2.StorageNodeOpsStepDeparting: "the control plane has accepted the " +
-		"restart and is carrying it out whether or not this record exists",
-	simplyblockv1alpha2.StorageNodeOpsStepAwaiting: "the control plane is carrying out the " +
-		"action, and it is doing so whether or not this record exists",
 	simplyblockv1alpha2.StorageNodeOpsStepMigratingDevices: "the control plane is rebuilding the " +
 		"node's devices onto its peers, and there is no way back from the removal",
 	simplyblockv1alpha2.StorageNodeOpsStepMigratingVolumes: "the node is shut down and its " +
@@ -132,10 +137,14 @@ func (v *StorageNodeOpsValidator) admitCreate(ctx context.Context, req admission
 }
 
 // admitMigration checks the devices a migration brings onto its target worker:
-// the node's own list, which the clone carries there, and the devices the
+// what the clone carries there of the node's own list, and the devices the
 // migration adds. The devices it adds are spelled in the cluster's class,
-// because they join spec.config.deviceNames, and none of them is a device a
-// node of the target lists (device_ownership.go).
+// because they join spec.config.deviceNames, and none of the devices it brings
+// is one a node of the target lists (device_ownership.go). A node that names
+// its disks by their identity has to be told which devices it uses on the
+// target, because those disks stay on the worker it leaves
+// (nodecontroller.RelocationRefusal), and they are not counted as brought
+// (nodecontroller.RelocationClaim).
 //
 // It runs on create because past it there is no refusing: a migration at
 // Promoting has no abort edge, and the re-point that writes the merged list is
@@ -148,10 +157,13 @@ func (v *StorageNodeOpsValidator) admitMigration(
 	if node == nil {
 		return response
 	}
+	if refusal := nodecontroller.RelocationRefusal(node, cluster, params.TargetWorkerNode, params.NewSsdPcie); refusal != "" {
+		return admission.Denied(refusal)
+	}
 
 	// A node that lists no device takes every eligible device wherever it
 	// runs, so it brings all of the target's devices there.
-	claim := deviceclaim.Of(&node.Spec.Config, cluster).With(params.NewSsdPcie...)
+	claim := nodecontroller.RelocationClaim(node, cluster, params.NewSsdPcie)
 	conflicts, err := deviceclaim.Conflicts(ctx, v.Client, params.TargetWorkerNode,
 		client.ObjectKeyFromObject(node), node.Spec.ClusterRef, claim)
 	if err != nil {

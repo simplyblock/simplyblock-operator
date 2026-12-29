@@ -136,7 +136,7 @@ The primitives this design builds on are the `NFSExport` kind and its phases, th
 
 The runner is the csi-link peer. It dials the operator with the pod's bound ServiceAccount token, exactly as a node plugin does, and relays the `ExportService` calls to the guest agent over a private bridge. The guest agent is the assembler. The guest holds no Kubernetes credential and no control-plane credential.
 
-**Where the export logic runs.** The assembler package runs in one place, the guest agent. The node plugin uses only its attach half, to connect a client's namespace.
+**Where the export logic runs.** The assembler package runs in one place, the guest agent. The node plugin does not use it: a client attaches the same namespace through its own volume stack, the fabric layer alone.
 
 ---
 
@@ -526,6 +526,16 @@ Events land on the `NFSExport`, the object a user owns and looks at, and one tha
 | `simplyblock_pnfs_export_resyncs_total` | `cluster`, `result` | Exports reassembled after an MDS restart, by outcome                       |
 
 `simplyblock_pnfs_mds_up` is the alert for exports that are bound and not served, and it is the only one of the four whose absence a user feels. `simplyblock_pnfs_mds_boot_seconds` measures the unavailability window each pod restart costs, and its distribution is what decides whether a warm standby (Open Question 6) is worth building. A non-zero `simplyblock_pnfs_export_resyncs_total{result="Error"}` is a Ready export that is not served after a restart, which no phase shows.
+
+The guest agent serves the following, which the runner passes through on the pod's probe port and a PodMonitor scrapes. All carry `cluster`.
+
+| Metric                                           | Labels                | Description                                          |
+|--------------------------------------------------|-----------------------|------------------------------------------------------|
+| `simplyblock_pnfs_mds_client_bytes_total`        | `client`, `direction` | Bytes a client node sent through the metadata server |
+| `simplyblock_pnfs_mds_role_state`                | `role`                | One for the guest's current role                     |
+| `simplyblock_pnfs_mds_nfsd_stuck_seconds`        |                       | How long nfsd completed no request while it had work |
+| `simplyblock_pnfs_mds_export_paths_count`        | `export`, `state`     | Paths of an export's volume, `expected` and `live`   |
+| `simplyblock_pnfs_mds_client_last_renew_seconds` | `client`              | Seconds since a client last renewed its lease        |
 
 ---
 

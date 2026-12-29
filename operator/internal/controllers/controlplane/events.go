@@ -39,6 +39,31 @@ const (
 	// StepDeadlineExceeded is an installation step that outlived its budget,
 	// which is how a wait by design is separated from a wait caused by a bug.
 	StepDeadlineExceeded = "StepDeadlineExceeded"
+	// ControlPlaneStorageUnavailable is the control plane's local storage
+	// driver failing to apply or to serve. Pods on a node without a ready
+	// plugin cannot start or stop (design-controlplane-storage.md §9).
+	ControlPlaneStorageUnavailable = "ControlPlaneStorageUnavailable"
+
+	// ControlPlaneVolumeUnbounded is a control-plane volume provisioned as a
+	// directory, because its node provides no loop devices, so nothing limits
+	// its size. It is emitted once per volume per operator process.
+	ControlPlaneVolumeUnbounded = "ControlPlaneVolumeUnbounded"
+
+	// ControlPlaneVolumeOrphanRemoved is a released control-plane volume whose
+	// node no longer exists, whose PV the operator removed (§6.8 of
+	// design-controlplane-storage.md). Its data went with the node.
+	ControlPlaneVolumeOrphanRemoved = "ControlPlaneVolumeOrphanRemoved"
+
+	// LocalPathProvisionerMissing is an install whose claims name no class,
+	// which local-path-provisioner used to serve, with none left to serve
+	// them. The operator no longer installs it.
+	LocalPathProvisionerMissing = "LocalPathProvisionerMissing"
+
+	// LocalPathProvisionerReleased is the last PersistentVolume of
+	// local-path-provisioner gone, after which the operator stops upgrading
+	// the one it installed and leaves it in place.
+	LocalPathProvisionerReleased = "LocalPathProvisionerReleased"
+
 	// InstallationFailed is an installation step that cannot finish: the index
 	// backfill Job has used up its attempts. The install stops rather than
 	// retrying on an interval, and this is the event that says so.

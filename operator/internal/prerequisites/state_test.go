@@ -80,7 +80,7 @@ func TestLocalPathStateFollowsItsClass(t *testing.T) {
 	ctx := context.Background()
 	c := fake.NewClientBuilder().WithScheme(clientgoscheme.Scheme).WithObjects(&storagev1.StorageClass{
 		ObjectMeta:  metav1.ObjectMeta{Name: "k3s-local"},
-		Provisioner: localPathProvisionerName,
+		Provisioner: LocalPathProvisionerName,
 	}).Build()
 	if got, err := LocalPathProvisioner.State(ctx, c, InstallOptions{}); err != nil || got != Foreign {
 		t.Errorf("State = %v, %v; want Foreign", got, err)
@@ -145,7 +145,7 @@ func TestAMarkerWithoutItsWorkloadIsAbsent(t *testing.T) {
 	class.SetName("local-path")
 	class.SetLabels(map[string]string{LabelInstalledBy: LocalPathProvisioner.Name})
 	class.SetAnnotations(map[string]string{AnnotationDigest: LocalPathProvisioner.Digest(opts)})
-	class.Object["provisioner"] = localPathProvisionerName
+	class.Object["provisioner"] = LocalPathProvisionerName
 
 	c := fake.NewClientBuilder().WithScheme(clientgoscheme.Scheme).WithObjects(class).Build()
 	if got, err := LocalPathProvisioner.State(ctx, c, opts); err != nil || got != Absent {

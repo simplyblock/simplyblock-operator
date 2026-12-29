@@ -82,6 +82,11 @@ jobs:
           make -C operator yq
           helm-charts/scripts/test-tls-cert-manager.sh
 
+      - name: Control-plane storage values
+        run: |
+          make -C operator yq
+          helm-charts/scripts/test-controlplane-storage-values.sh
+
       - name: KMS setup script
         run: helm-charts/scripts/test-setup-kms.sh
 

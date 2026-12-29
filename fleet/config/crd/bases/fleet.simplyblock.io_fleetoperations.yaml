@@ -1324,6 +1324,15 @@ spec:
                               one. The StorageNodeOps webhook refuses the spelling the cluster's class is
                               not, a kernel name (sdb, /dev/sdb) on a logical block cluster, and a device
                               a node of another cluster on the target worker already lists.
+
+                              A device the node names by its identity, a /dev/disk link other than
+                              by-path such as by-id or by-partuuid, is named by what the disk carries,
+                              and the target has it only if the disk moved there or a disk of its own
+                              carries the same name. It is carried onto the target only when this list
+                              names it again, and the devices listed here take the place of the rest.
+                              On a logical block cluster the webhook refuses a migration of a node
+                              naming such a device when this list names no device path. A by-path link
+                              names a slot, which the target has as well, and is carried over as it is.
                             items:
                               pattern: ^([0-9a-fA-F]{4}:[0-9a-fA-F]{2}:[0-9a-fA-F]{2}\.[0-9a-fA-F]|/dev/[a-zA-Z0-9._:/-]+|[a-zA-Z0-9._-]+)$
                               type: string
@@ -1353,9 +1362,12 @@ spec:
                           storage devices, from the instance it ran on to the instance it restarts
                           on, and bind them to SPDK there. It takes effect only when the restart
                           moves the node to another host, which is Migrate; Restart and
-                          HostMaintenance bring the node back where it was and pass it on unused. The
-                          control plane ignores it for a node with partitioned devices and fails the
-                          restart of a node on logical block devices.
+                          HostMaintenance bring the node back where it was and pass it on unused.
+
+                          The control plane ignores it for a node with partitioned devices, which
+                          every NVMe node has unless enableJournalDevice is set. It fails the restart
+                          of a node on logical block devices, and of one whose old instance has no
+                          EBS volume with `simplyblock-jm` or `simplyblock-storage` in a tag value.
                         type: boolean
                       remove:
                         description: Remove parameterizes action Remove and is ignored

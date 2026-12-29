@@ -1,0 +1,35 @@
+# SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
+# SPDX-License-Identifier: Apache-2.0
+
+# The upstream TestDriver manifest for the performance profile: the suite's
+# volume-lifecycle-performance and pvc-deletion-performance tests, which time
+# how fast a batch of claims is bound and deleted. Both refuse a
+# WaitForFirstConsumer class, which the class under test is, so run.sh copies
+# that class with Immediate binding and fills in the copy's name. The other
+# tests run in the main and block-multinode profiles, against the class itself.
+#
+# ExpectedMetrics are the baseline a run is held to: AvgLatency is the mean
+# time from a claim's creation to Bound, in nanoseconds (the suite decodes a
+# time.Duration from a number), and Throughput is claims bound per second
+# across the batch.
+#
+# Format: Kubernetes test/e2e/storage/external.
+ShortName: simplyblock-performance
+StorageClass:
+  FromExistingClassName: ${STORAGE_CLASS}
+DriverInfo:
+  Name: csi.simplyblock.io
+  SupportedSizeRange:
+    Min: 1Gi
+    Max: 100Gi
+  SupportedFsType:
+    "": {}
+  Capabilities:
+    persistence: true
+  PerformanceTestOptions:
+    ProvisioningOptions:
+      VolumeSize: 1Gi
+      Count: 100
+      ExpectedMetrics:
+        AvgLatency: 120000000000
+        Throughput: 0.5

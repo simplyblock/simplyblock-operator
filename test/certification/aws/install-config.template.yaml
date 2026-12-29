@@ -18,6 +18,10 @@ kind: InstallConfig
 metadata:
   name: __CLUSTER_NAME__
 baseDomain: __BASE_DOMAIN__
+# OpenShift 5: the RHCOS stream of every machine, which also picks the boot
+# image. cluster.sh removes the line on 4.x, where the field is behind the
+# OSStreams feature gate.
+osImageStream: __OS_IMAGE_STREAM__
 platform:
   aws:
     region: __REGION__

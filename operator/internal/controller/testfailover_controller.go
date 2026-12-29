@@ -866,7 +866,9 @@ func (r *TestFailoverReconciler) resolvePointGroup(ctx context.Context, tf *simp
 		return r.fail(ctx, tf, "no replication policy attached to group "+tf.Spec.SourceRef)
 	}
 
-	groupSeq, members, found, err := api.LatestReplicatedGeneration(ctx, srcUUID, group.PolicyID)
+	// The group's own generation, not the policy's: a policy shared by two
+	// protected applications spans two groups and its read is refused (KI-05).
+	groupSeq, members, found, err := api.LatestGroupReplicatedGeneration(ctx, srcUUID, group.UUID, group.PolicyID)
 	if err != nil {
 		return ctrl.Result{}, err
 	}

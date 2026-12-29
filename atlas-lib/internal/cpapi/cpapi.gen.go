@@ -930,6 +930,7 @@ const (
 	BalancingOnDevAdd     TaskDTOFunctionName = "balancing_on_dev_add"
 	BalancingOnDevRem     TaskDTOFunctionName = "balancing_on_dev_rem"
 	BalancingOnRestart    TaskDTOFunctionName = "balancing_on_restart"
+	ClusterActivate       TaskDTOFunctionName = "cluster_activate"
 	ClusterExpand         TaskDTOFunctionName = "cluster_expand"
 	DeviceMigration       TaskDTOFunctionName = "device_migration"
 	DeviceRestart         TaskDTOFunctionName = "device_restart"
@@ -968,6 +969,8 @@ func (e TaskDTOFunctionName) Valid() bool {
 	case BalancingOnDevRem:
 		return true
 	case BalancingOnRestart:
+		return true
+	case ClusterActivate:
 		return true
 	case ClusterExpand:
 		return true
@@ -1689,55 +1692,57 @@ type ChainState struct {
 
 // ClusterDTO defines model for ClusterDTO.
 type ClusterDTO struct {
-	ActiveLvolMigrations        *int               `json:"active_lvol_migrations,omitempty"`
-	AntiAffinity                bool               `json:"anti_affinity"`
-	Atomic4k                    bool               `json:"atomic_4k"`
-	BackupEnabled               bool               `json:"backup_enabled"`
-	BackupStoreChanging         *bool              `json:"backup_store_changing,omitempty"`
-	BlockSize                   int                `json:"block_size"`
-	Capacity                    CapacityStatDTO    `json:"capacity"`
-	DefaultSpdkImage            *string            `json:"default_spdk_image,omitempty"`
-	DefaultSpdkProxyImage       *string            `json:"default_spdk_proxy_image,omitempty"`
-	DeviceMode                  string             `json:"device_mode"`
-	DistrNdcs                   int                `json:"distr_ndcs"`
-	DistrNpcs                   int                `json:"distr_npcs"`
-	EffectiveFaultTolerance     *int               `json:"effective_fault_tolerance,omitempty"`
-	EnableFailureDomain         bool               `json:"enable_failure_domain"`
-	FaultToleranceReasons       *[]string          `json:"fault_tolerance_reasons,omitempty"`
-	FaultToleranceTier          *string            `json:"fault_tolerance_tier,omitempty"`
-	FenceLoops                  *[]FenceLoopDTO    `json:"fence_loops,omitempty"`
-	FlexGeometry                *bool              `json:"flex_geometry,omitempty"`
-	FloorViolations             *[]string          `json:"floor_violations,omitempty"`
-	Ha                          bool               `json:"ha"`
-	Id                          openapi_types.UUID `json:"id"`
-	InlineChecksum              bool               `json:"inline_checksum"`
-	IsDataRebalancing           *bool              `json:"is_data_rebalancing,omitempty"`
-	IsDegradedByRemoval         *bool              `json:"is_degraded_by_removal,omitempty"`
-	IsReBalancing               bool               `json:"is_re_balancing"`
-	IsShrinking                 *bool              `json:"is_shrinking,omitempty"`
-	LvolGeometryEnabled         bool               `json:"lvol_geometry_enabled"`
-	MaxFaultTolerance           int                `json:"max_fault_tolerance"`
-	MdJournal                   *bool              `json:"md_journal,omitempty"`
-	MultiAttach                 *bool              `json:"multi_attach,omitempty"`
-	MultiAttachPreexportStandby *bool              `json:"multi_attach_preexport_standby,omitempty"`
-	MultiAttachWarmStandby      *bool              `json:"multi_attach_warm_standby,omitempty"`
-	Name                        *string            `json:"name"`
-	NodeAffinity                bool               `json:"node_affinity"`
-	NodeLabelSuffix             string             `json:"node_label_suffix"`
-	Nqn                         string             `json:"nqn"`
-	PageCopy                    *bool              `json:"page_copy,omitempty"`
-	ProvisionedCapacityCritical int                `json:"provisioned_capacity_critical"`
-	ProvisionedCapacityWarning  int                `json:"provisioned_capacity_warning"`
-	RaidDevices                 *bool              `json:"raid_devices,omitempty"`
-	Secret                      *string            `json:"secret,omitempty"`
-	SnodeApiService             string             `json:"snode_api_service"`
-	SpdkProxyService            string             `json:"spdk_proxy_service"`
-	SpdkProxyTlsSecret          string             `json:"spdk_proxy_tls_secret"`
-	Status                      ClusterDTOStatus   `json:"status"`
-	TlsEnabled                  bool               `json:"tls_enabled"`
-	UtilizationCritical         int                `json:"utilization_critical"`
-	UtilizationWarning          int                `json:"utilization_warning"`
-	WriteProtectionV2           *bool              `json:"write_protection_v2,omitempty"`
+	ActiveLvolMigrations             *int                  `json:"active_lvol_migrations,omitempty"`
+	AntiAffinity                     bool                  `json:"anti_affinity"`
+	Atomic4k                         bool                  `json:"atomic_4k"`
+	BackupEnabled                    bool                  `json:"backup_enabled"`
+	BackupStoreChanging              *bool                 `json:"backup_store_changing,omitempty"`
+	BlockSize                        int                   `json:"block_size"`
+	Capacity                         CapacityStatDTO       `json:"capacity"`
+	DefaultSpdkImage                 *string               `json:"default_spdk_image,omitempty"`
+	DefaultSpdkProxyImage            *string               `json:"default_spdk_proxy_image,omitempty"`
+	DeviceMode                       string                `json:"device_mode"`
+	DistrNdcs                        int                   `json:"distr_ndcs"`
+	DistrNpcs                        int                   `json:"distr_npcs"`
+	EffectiveFaultTolerance          *int                  `json:"effective_fault_tolerance,omitempty"`
+	EnableFailureDomain              bool                  `json:"enable_failure_domain"`
+	FaultToleranceReasons            *[]string             `json:"fault_tolerance_reasons,omitempty"`
+	FaultToleranceTier               *string               `json:"fault_tolerance_tier,omitempty"`
+	FenceLoops                       *[]FenceLoopDTO       `json:"fence_loops,omitempty"`
+	FlexGeometry                     *bool                 `json:"flex_geometry,omitempty"`
+	FloorViolations                  *[]string             `json:"floor_violations,omitempty"`
+	Ha                               bool                  `json:"ha"`
+	Id                               openapi_types.UUID    `json:"id"`
+	InlineChecksum                   bool                  `json:"inline_checksum"`
+	IsDataRebalancing                *bool                 `json:"is_data_rebalancing,omitempty"`
+	IsDegradedByRemoval              *bool                 `json:"is_degraded_by_removal,omitempty"`
+	IsReBalancing                    bool                  `json:"is_re_balancing"`
+	IsShrinking                      *bool                 `json:"is_shrinking,omitempty"`
+	LvolGeometryEnabled              bool                  `json:"lvol_geometry_enabled"`
+	MaxFaultTolerance                int                   `json:"max_fault_tolerance"`
+	MdJournal                        *bool                 `json:"md_journal,omitempty"`
+	MultiAttach                      *bool                 `json:"multi_attach,omitempty"`
+	MultiAttachPreexportStandby      *bool                 `json:"multi_attach_preexport_standby,omitempty"`
+	MultiAttachStandbySelfActivation *bool                 `json:"multi_attach_standby_self_activation,omitempty"`
+	MultiAttachWarmStandby           *bool                 `json:"multi_attach_warm_standby,omitempty"`
+	Name                             *string               `json:"name"`
+	NodeAffinity                     bool                  `json:"node_affinity"`
+	NodeLabelSuffix                  string                `json:"node_label_suffix"`
+	Nqn                              string                `json:"nqn"`
+	PageCopy                         *bool                 `json:"page_copy,omitempty"`
+	ProvisionedCapacityCritical      int                   `json:"provisioned_capacity_critical"`
+	ProvisionedCapacityWarning       int                   `json:"provisioned_capacity_warning"`
+	RaidDevices                      *bool                 `json:"raid_devices,omitempty"`
+	RebalancingWaitsOn               *[]openapi_types.UUID `json:"rebalancing_waits_on,omitempty"`
+	Secret                           *string               `json:"secret,omitempty"`
+	SnodeApiService                  string                `json:"snode_api_service"`
+	SpdkProxyService                 string                `json:"spdk_proxy_service"`
+	SpdkProxyTlsSecret               string                `json:"spdk_proxy_tls_secret"`
+	Status                           ClusterDTOStatus      `json:"status"`
+	TlsEnabled                       bool                  `json:"tls_enabled"`
+	UtilizationCritical              int                   `json:"utilization_critical"`
+	UtilizationWarning               int                   `json:"utilization_warning"`
+	WriteProtectionV2                *bool                 `json:"write_protection_v2,omitempty"`
 }
 
 // ClusterDTOStatus defines model for ClusterDTO.Status.
@@ -1767,54 +1772,55 @@ type ClusterLogEntryDTO struct {
 
 // ClusterParams defines model for ClusterParams.
 type ClusterParams struct {
-	Atomic4k                    *bool                    `json:"atomic_4k,omitempty"`
-	BackupConfig                *UnresolvedBackupConfig  `json:"backup_config,omitempty"`
-	BlkSize                     *ClusterParamsBlkSize    `json:"blk_size,omitempty"`
-	CapCrit                     *int                     `json:"cap_crit,omitempty"`
-	CapWarn                     *int                     `json:"cap_warn,omitempty"`
-	ClientDataNic               *string                  `json:"client_data_nic,omitempty"`
-	ContainerImagePrefix        *string                  `json:"container_image_prefix,omitempty"`
-	CrName                      *string                  `json:"cr_name,omitempty"`
-	CrNamespace                 *string                  `json:"cr_namespace,omitempty"`
-	CrPlural                    *string                  `json:"cr_plural,omitempty"`
-	DeviceMode                  *ClusterParamsDeviceMode `json:"device_mode,omitempty"`
-	DistrBs                     *int                     `json:"distr_bs,omitempty"`
-	DistrChunkBs                *int                     `json:"distr_chunk_bs,omitempty"`
-	DistrNdcs                   *int                     `json:"distr_ndcs,omitempty"`
-	DistrNpcs                   *int                     `json:"distr_npcs,omitempty"`
-	EnableFailureDomain         *bool                    `json:"enable_failure_domain,omitempty"`
-	EnableNodeAffinity          *bool                    `json:"enable_node_affinity,omitempty"`
-	Fabric                      *string                  `json:"fabric,omitempty"`
-	FlexGeometry                *bool                    `json:"flex_geometry,omitempty"`
-	Ftt                         *ClusterParamsFtt        `json:"ftt,omitempty"`
-	HaType                      *ClusterParamsHaType     `json:"ha_type,omitempty"`
-	HugepagesMem                *int                     `json:"hugepages_mem,omitempty"`
-	InflightIoThreshold         *int                     `json:"inflight_io_threshold,omitempty"`
-	InlineChecksum              *bool                    `json:"inline_checksum,omitempty"`
-	IsSingleNode                *bool                    `json:"is_single_node,omitempty"`
-	KmsSettings                 *KMSSettings             `json:"kms_settings,omitempty"`
-	LvolGeometryEnabled         *bool                    `json:"lvol_geometry_enabled,omitempty"`
-	MaxQueueSize                *int                     `json:"max_queue_size,omitempty"`
-	MaxSubsys                   int                      `json:"max_subsys"`
-	MdJournal                   *bool                    `json:"md_journal,omitempty"`
-	MultiAttach                 *bool                    `json:"multi_attach,omitempty"`
-	MultiAttachPreexportStandby *bool                    `json:"multi_attach_preexport_standby,omitempty"`
-	MultiAttachWarmStandby      *bool                    `json:"multi_attach_warm_standby,omitempty"`
-	Name                        *string                  `json:"name,omitempty"`
-	NodeLabelSuffix             *string                  `json:"node_label_suffix,omitempty"`
-	NvmfBasePort                *int                     `json:"nvmf_base_port,omitempty"`
-	PageCopy                    *bool                    `json:"page_copy,omitempty"`
-	PageSizeInBlocks            *int                     `json:"page_size_in_blocks,omitempty"`
-	ProvCapCrit                 *int                     `json:"prov_cap_crit,omitempty"`
-	ProvCapWarn                 *int                     `json:"prov_cap_warn,omitempty"`
-	QpairCount                  *int                     `json:"qpair_count,omitempty"`
-	RaidDevices                 *bool                    `json:"raid_devices,omitempty"`
-	SingleNodeSeed              *bool                    `json:"single_node_seed,omitempty"`
-	SnodeApiService             *string                  `json:"snode_api_service,omitempty"`
-	SpdkProxyService            *string                  `json:"spdk_proxy_service,omitempty"`
-	SpdkProxyTlsSecret          *string                  `json:"spdk_proxy_tls_secret,omitempty"`
-	SpdkVcpuCount               int                      `json:"spdk_vcpu_count"`
-	StrictNodeAntiAffinity      *bool                    `json:"strict_node_anti_affinity,omitempty"`
+	Atomic4k                         *bool                    `json:"atomic_4k,omitempty"`
+	BackupConfig                     *UnresolvedBackupConfig  `json:"backup_config,omitempty"`
+	BlkSize                          *ClusterParamsBlkSize    `json:"blk_size,omitempty"`
+	CapCrit                          *int                     `json:"cap_crit,omitempty"`
+	CapWarn                          *int                     `json:"cap_warn,omitempty"`
+	ClientDataNic                    *string                  `json:"client_data_nic,omitempty"`
+	ContainerImagePrefix             *string                  `json:"container_image_prefix,omitempty"`
+	CrName                           *string                  `json:"cr_name,omitempty"`
+	CrNamespace                      *string                  `json:"cr_namespace,omitempty"`
+	CrPlural                         *string                  `json:"cr_plural,omitempty"`
+	DeviceMode                       *ClusterParamsDeviceMode `json:"device_mode,omitempty"`
+	DistrBs                          *int                     `json:"distr_bs,omitempty"`
+	DistrChunkBs                     *int                     `json:"distr_chunk_bs,omitempty"`
+	DistrNdcs                        *int                     `json:"distr_ndcs,omitempty"`
+	DistrNpcs                        *int                     `json:"distr_npcs,omitempty"`
+	EnableFailureDomain              *bool                    `json:"enable_failure_domain,omitempty"`
+	EnableNodeAffinity               *bool                    `json:"enable_node_affinity,omitempty"`
+	Fabric                           *string                  `json:"fabric,omitempty"`
+	FlexGeometry                     *bool                    `json:"flex_geometry,omitempty"`
+	Ftt                              *ClusterParamsFtt        `json:"ftt,omitempty"`
+	HaType                           *ClusterParamsHaType     `json:"ha_type,omitempty"`
+	HugepagesMem                     *int                     `json:"hugepages_mem,omitempty"`
+	InflightIoThreshold              *int                     `json:"inflight_io_threshold,omitempty"`
+	InlineChecksum                   *bool                    `json:"inline_checksum,omitempty"`
+	IsSingleNode                     *bool                    `json:"is_single_node,omitempty"`
+	KmsSettings                      *KMSSettings             `json:"kms_settings,omitempty"`
+	LvolGeometryEnabled              *bool                    `json:"lvol_geometry_enabled,omitempty"`
+	MaxQueueSize                     *int                     `json:"max_queue_size,omitempty"`
+	MaxSubsys                        int                      `json:"max_subsys"`
+	MdJournal                        *bool                    `json:"md_journal,omitempty"`
+	MultiAttach                      *bool                    `json:"multi_attach,omitempty"`
+	MultiAttachPreexportStandby      *bool                    `json:"multi_attach_preexport_standby,omitempty"`
+	MultiAttachStandbySelfActivation *bool                    `json:"multi_attach_standby_self_activation,omitempty"`
+	MultiAttachWarmStandby           *bool                    `json:"multi_attach_warm_standby,omitempty"`
+	Name                             *string                  `json:"name,omitempty"`
+	NodeLabelSuffix                  *string                  `json:"node_label_suffix,omitempty"`
+	NvmfBasePort                     *int                     `json:"nvmf_base_port,omitempty"`
+	PageCopy                         *bool                    `json:"page_copy,omitempty"`
+	PageSizeInBlocks                 *int                     `json:"page_size_in_blocks,omitempty"`
+	ProvCapCrit                      *int                     `json:"prov_cap_crit,omitempty"`
+	ProvCapWarn                      *int                     `json:"prov_cap_warn,omitempty"`
+	QpairCount                       *int                     `json:"qpair_count,omitempty"`
+	RaidDevices                      *bool                    `json:"raid_devices,omitempty"`
+	SingleNodeSeed                   *bool                    `json:"single_node_seed,omitempty"`
+	SnodeApiService                  *string                  `json:"snode_api_service,omitempty"`
+	SpdkProxyService                 *string                  `json:"spdk_proxy_service,omitempty"`
+	SpdkProxyTlsSecret               *string                  `json:"spdk_proxy_tls_secret,omitempty"`
+	SpdkVcpuCount                    int                      `json:"spdk_vcpu_count"`
+	StrictNodeAntiAffinity           *bool                    `json:"strict_node_anti_affinity,omitempty"`
 }
 
 // ClusterParamsBlkSize defines model for ClusterParams.BlkSize.
@@ -2047,6 +2053,20 @@ type ConsistencyGroupSubsystemMoveVolumeDTO struct {
 	SourceNqn  *string `json:"source_nqn,omitempty"`
 	SourceNsid *int    `json:"source_nsid,omitempty"`
 	TargetNsid *int    `json:"target_nsid,omitempty"`
+}
+
+// CoreDumpsDTO Whether a crash of the node's SPDK leaves a core the host keeps, as
+// the SPDK launcher found the host's core_pattern when it started
+// (operator#1218).
+type CoreDumpsDTO struct {
+	Capturable  bool    `json:"capturable"`
+	CheckedAt   *string `json:"checked_at,omitempty"`
+	Code        *string `json:"code,omitempty"`
+	CoreLimit   *string `json:"core_limit,omitempty"`
+	CorePattern *string `json:"core_pattern,omitempty"`
+	Kind        *string `json:"kind,omitempty"`
+	Location    *string `json:"location,omitempty"`
+	Reason      *string `json:"reason,omitempty"`
 }
 
 // DHCHAPRotationDTO The outcome of a manual DH-HMAC-CHAP key rotation.
@@ -3120,37 +3140,41 @@ type SpdkTerminationSummaryDTO struct {
 
 // StorageNodeDTO defines model for StorageNodeDTO.
 type StorageNodeDTO struct {
-	Capacity            CapacityStatDTO            `json:"capacity"`
-	ClusterId           openapi_types.UUID         `json:"cluster_id"`
-	CpuPollerCount      int                        `json:"cpu_poller_count"`
-	CpuSpdkCount        int                        `json:"cpu_spdk_count"`
-	CpuTotalCount       int                        `json:"cpu_total_count"`
-	DeviceCount         int                        `json:"device_count"`
-	FailureDomain       int                        `json:"failure_domain"`
-	HealthCheck         *bool                      `json:"health_check"`
-	HostNqn             string                     `json:"host_nqn"`
-	Hostname            string                     `json:"hostname"`
-	HublvolPort         int                        `json:"hublvol_port"`
-	HugepageMemory      int                        `json:"hugepage_memory"`
-	Id                  openapi_types.UUID         `json:"id"`
-	LastSpdkTermination *SpdkTerminationSummaryDTO `json:"last_spdk_termination,omitempty"`
-	LvolSubsysPort      int                        `json:"lvol_subsys_port"`
-	Lvols               int                        `json:"lvols"`
-	LvolsMax            int                        `json:"lvols_max"`
-	Memory              int                        `json:"memory"`
-	MgmtIp              string                     `json:"mgmt_ip"`
-	NvmfPort            int                        `json:"nvmf_port"`
-	OnlineDeviceCount   int                        `json:"online_device_count"`
-	RpcPort             int                        `json:"rpc_port"`
-	SecondaryNodeId     *openapi_types.UUID        `json:"secondary_node_id"`
-	SnapshotsMax        int                        `json:"snapshots_max"`
-	Socket              *int                       `json:"socket,omitempty"`
-	SpdkImage           *string                    `json:"spdk_image,omitempty"`
-	SpdkMem             int                        `json:"spdk_mem"`
-	SpdkProxyImage      *string                    `json:"spdk_proxy_image,omitempty"`
-	Status              StorageNodeDTOStatus       `json:"status"`
-	TertiaryNodeId      *openapi_types.UUID        `json:"tertiary_node_id,omitempty"`
-	Uptime              *openapi_types.Duration    `json:"uptime"`
+	Capacity             CapacityStatDTO            `json:"capacity"`
+	ClusterId            openapi_types.UUID         `json:"cluster_id"`
+	CoreDumps            *CoreDumpsDTO              `json:"core_dumps,omitempty"`
+	CpuPollerCount       int                        `json:"cpu_poller_count"`
+	CpuSpdkCount         int                        `json:"cpu_spdk_count"`
+	CpuTotalCount        int                        `json:"cpu_total_count"`
+	DeviceCount          int                        `json:"device_count"`
+	FailureDomain        int                        `json:"failure_domain"`
+	HealthCheck          *bool                      `json:"health_check"`
+	HostNqn              string                     `json:"host_nqn"`
+	Hostname             string                     `json:"hostname"`
+	HublvolPort          int                        `json:"hublvol_port"`
+	HugepageMemory       int                        `json:"hugepage_memory"`
+	Id                   openapi_types.UUID         `json:"id"`
+	LastRestartRefusal   *string                    `json:"last_restart_refusal,omitempty"`
+	LastRestartRefusalAt *time.Time                 `json:"last_restart_refusal_at,omitempty"`
+	LastSpdkTermination  *SpdkTerminationSummaryDTO `json:"last_spdk_termination,omitempty"`
+	LvolSubsysPort       int                        `json:"lvol_subsys_port"`
+	Lvols                int                        `json:"lvols"`
+	LvolsMax             int                        `json:"lvols_max"`
+	Memory               int                        `json:"memory"`
+	MgmtIp               string                     `json:"mgmt_ip"`
+	NvmfPort             int                        `json:"nvmf_port"`
+	OnlineDeviceCount    int                        `json:"online_device_count"`
+	RestartRefused       *string                    `json:"restart_refused,omitempty"`
+	RpcPort              int                        `json:"rpc_port"`
+	SecondaryNodeId      *openapi_types.UUID        `json:"secondary_node_id"`
+	SnapshotsMax         int                        `json:"snapshots_max"`
+	Socket               *int                       `json:"socket,omitempty"`
+	SpdkImage            *string                    `json:"spdk_image,omitempty"`
+	SpdkMem              int                        `json:"spdk_mem"`
+	SpdkProxyImage       *string                    `json:"spdk_proxy_image,omitempty"`
+	Status               StorageNodeDTOStatus       `json:"status"`
+	TertiaryNodeId       *openapi_types.UUID        `json:"tertiary_node_id,omitempty"`
+	Uptime               *openapi_types.Duration    `json:"uptime"`
 }
 
 // StorageNodeDTOStatus defines model for StorageNodeDTO.Status.
@@ -3532,6 +3556,7 @@ type UnderscoreGroupImportManifests struct {
 type UnderscoreGroupRestoreParams struct {
 	IntoGroupName string         `json:"into_group_name"`
 	Pool          string         `json:"pool"`
+	S3CaBundle    *string        `json:"s3_ca_bundle,omitempty"`
 	S3Credentials *S3Credentials `json:"s3_credentials,omitempty"`
 	TargetNodeId  *string        `json:"target_node_id,omitempty"`
 }
@@ -3624,6 +3649,7 @@ type UnderscoreRestoreParams struct {
 	BackupId      string         `json:"backup_id"`
 	LvolName      string         `json:"lvol_name"`
 	Pool          string         `json:"pool"`
+	S3CaBundle    *string        `json:"s3_ca_bundle,omitempty"`
 	S3Credentials *S3Credentials `json:"s3_credentials,omitempty"`
 	TargetNodeId  *string        `json:"target_node_id,omitempty"`
 }
@@ -5065,6 +5091,13 @@ type ClientInterface interface {
 	//
 	// Critical sorts before warning, and firing before resolved.
 	//
+	// Some alerts come from an event of the last hour (an unrecoverable I/O
+	// error, a journal error, a capacity limit). The event log is read up to a
+	// ceiling, and in a storm the hour holds more. The answer then carries the
+	// header ``X-Alert-Events-Truncated: true``: an alert of those kinds may be
+	// missing if its event was logged by an older version, and one that was
+	// firing is kept until its hour is over.
+	//
 	// Corresponds with GET /api/v2/clusters/{cluster_id}/alerts/ (the `ClustersAlertsListApiV2ClustersClusterIdAlertsGet` operationId).
 	ClustersAlertsListApiV2ClustersClusterIdAlertsGet(ctx context.Context, clusterId openapi_types.UUID, params *ClustersAlertsListApiV2ClustersClusterIdAlertsGetParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
@@ -5757,6 +5790,22 @@ type ClientInterface interface {
 	//
 	// Corresponds with POST /api/v2/clusters/{cluster_id}/consistency-groups/{group_id}/replication/failover (the `ClustersConsistencyGroupsReplicationFailoverApiV2ClustersClusterIdConsistencyGroupsGroupIdReplicationFailoverPost` operationId).
 	ClustersConsistencyGroupsReplicationFailoverApiV2ClustersClusterIdConsistencyGroupsGroupIdReplicationFailoverPost(ctx context.Context, clusterId openapi_types.UUID, groupId openapi_types.UUID, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// ClustersConsistencyGroupsReplicationLatestGenerationApiV2ClustersClusterIdConsistencyGroupsGroupIdReplicationLatestGenerationGet Clusters:Consistency-Groups:Replication:Latest-Generation
+	//
+	// The group's newest fully replicated generation, every member as a
+	// cloneable object on the secondary.
+	//
+	// The per-group form of ``replication/policies/{id}/latest-generation``.
+	// Every protected application on a site shares the site's policy, so a
+	// policy with two protected applications spans two groups, and the policy
+	// read refuses it as a mixed-group fail-over; this one resolves only this
+	// group's members. A 400 when the group has no policy, when no generation is
+	// complete for every member yet, or when the members are already split
+	// across generations; a 502 when the copies are on an unreachable peer.
+	//
+	// Corresponds with GET /api/v2/clusters/{cluster_id}/consistency-groups/{group_id}/replication/latest-generation (the `ClustersConsistencyGroupsReplicationLatestGenerationApiV2ClustersClusterIdConsistencyGroupsGroupIdReplicationLatestGenerationGet` operationId).
+	ClustersConsistencyGroupsReplicationLatestGenerationApiV2ClustersClusterIdConsistencyGroupsGroupIdReplicationLatestGenerationGet(ctx context.Context, clusterId openapi_types.UUID, groupId openapi_types.UUID, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// ClustersConsistencyGroupsReplicationResolutionApiV2ClustersClusterIdConsistencyGroupsGroupIdReplicationResolutionGet Clusters:Consistency-Groups:Replication:Resolution
 	//
@@ -7490,6 +7539,13 @@ func (c *Client) ClustersAddreplicationApiV2ClustersClusterIdAddreplicationPost(
 //
 // Critical sorts before warning, and firing before resolved.
 //
+// Some alerts come from an event of the last hour (an unrecoverable I/O
+// error, a journal error, a capacity limit). The event log is read up to a
+// ceiling, and in a storm the hour holds more. The answer then carries the
+// header “X-Alert-Events-Truncated: true“: an alert of those kinds may be
+// missing if its event was logged by an older version, and one that was
+// firing is kept until its hour is over.
+//
 // Corresponds with GET /api/v2/clusters/{cluster_id}/alerts/ (the `ClustersAlertsListApiV2ClustersClusterIdAlertsGet` operationId).
 func (c *Client) ClustersAlertsListApiV2ClustersClusterIdAlertsGet(ctx context.Context, clusterId openapi_types.UUID, params *ClustersAlertsListApiV2ClustersClusterIdAlertsGetParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewClustersAlertsListApiV2ClustersClusterIdAlertsGetRequest(c.Server, clusterId, params)
@@ -8920,6 +8976,32 @@ func (c *Client) ClustersConsistencyGroupsReplicationFailbackApiV2ClustersCluste
 // Corresponds with POST /api/v2/clusters/{cluster_id}/consistency-groups/{group_id}/replication/failover (the `ClustersConsistencyGroupsReplicationFailoverApiV2ClustersClusterIdConsistencyGroupsGroupIdReplicationFailoverPost` operationId).
 func (c *Client) ClustersConsistencyGroupsReplicationFailoverApiV2ClustersClusterIdConsistencyGroupsGroupIdReplicationFailoverPost(ctx context.Context, clusterId openapi_types.UUID, groupId openapi_types.UUID, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewClustersConsistencyGroupsReplicationFailoverApiV2ClustersClusterIdConsistencyGroupsGroupIdReplicationFailoverPostRequest(c.Server, clusterId, groupId)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// ClustersConsistencyGroupsReplicationLatestGenerationApiV2ClustersClusterIdConsistencyGroupsGroupIdReplicationLatestGenerationGet Clusters:Consistency-Groups:Replication:Latest-Generation
+//
+// The group's newest fully replicated generation, every member as a
+// cloneable object on the secondary.
+//
+// The per-group form of “replication/policies/{id}/latest-generation“.
+// Every protected application on a site shares the site's policy, so a
+// policy with two protected applications spans two groups, and the policy
+// read refuses it as a mixed-group fail-over; this one resolves only this
+// group's members. A 400 when the group has no policy, when no generation is
+// complete for every member yet, or when the members are already split
+// across generations; a 502 when the copies are on an unreachable peer.
+//
+// Corresponds with GET /api/v2/clusters/{cluster_id}/consistency-groups/{group_id}/replication/latest-generation (the `ClustersConsistencyGroupsReplicationLatestGenerationApiV2ClustersClusterIdConsistencyGroupsGroupIdReplicationLatestGenerationGet` operationId).
+func (c *Client) ClustersConsistencyGroupsReplicationLatestGenerationApiV2ClustersClusterIdConsistencyGroupsGroupIdReplicationLatestGenerationGet(ctx context.Context, clusterId openapi_types.UUID, groupId openapi_types.UUID, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewClustersConsistencyGroupsReplicationLatestGenerationApiV2ClustersClusterIdConsistencyGroupsGroupIdReplicationLatestGenerationGetRequest(c.Server, clusterId, groupId)
 	if err != nil {
 		return nil, err
 	}
@@ -15171,6 +15253,47 @@ func NewClustersConsistencyGroupsReplicationFailoverApiV2ClustersClusterIdConsis
 	}
 
 	req, err := http.NewRequest(http.MethodPost, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewClustersConsistencyGroupsReplicationLatestGenerationApiV2ClustersClusterIdConsistencyGroupsGroupIdReplicationLatestGenerationGetRequest constructs an http.Request for the ClustersConsistencyGroupsReplicationLatestGenerationApiV2ClustersClusterIdConsistencyGroupsGroupIdReplicationLatestGenerationGet method
+func NewClustersConsistencyGroupsReplicationLatestGenerationApiV2ClustersClusterIdConsistencyGroupsGroupIdReplicationLatestGenerationGetRequest(server string, clusterId openapi_types.UUID, groupId openapi_types.UUID) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "cluster_id", clusterId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: "uuid"})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "group_id", groupId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: "uuid"})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api/v2/clusters/%s/consistency-groups/%s/replication/latest-generation", pathParam0, pathParam1)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
 	if err != nil {
 		return nil, err
 	}
@@ -22753,6 +22876,13 @@ type ClientWithResponsesInterface interface {
 	//
 	// Critical sorts before warning, and firing before resolved.
 	//
+	// Some alerts come from an event of the last hour (an unrecoverable I/O
+	// error, a journal error, a capacity limit). The event log is read up to a
+	// ceiling, and in a storm the hour holds more. The answer then carries the
+	// header ``X-Alert-Events-Truncated: true``: an alert of those kinds may be
+	// missing if its event was logged by an older version, and one that was
+	// firing is kept until its hour is over.
+	//
 	// Returns a wrapper object for the known response body format(s).
 	//
 	// Corresponds with GET /api/v2/clusters/{cluster_id}/alerts/ (the `ClustersAlertsListApiV2ClustersClusterIdAlertsGet` operationId).
@@ -23503,6 +23633,24 @@ type ClientWithResponsesInterface interface {
 	//
 	// Corresponds with POST /api/v2/clusters/{cluster_id}/consistency-groups/{group_id}/replication/failover (the `ClustersConsistencyGroupsReplicationFailoverApiV2ClustersClusterIdConsistencyGroupsGroupIdReplicationFailoverPost` operationId).
 	ClustersConsistencyGroupsReplicationFailoverApiV2ClustersClusterIdConsistencyGroupsGroupIdReplicationFailoverPostWithResponse(ctx context.Context, clusterId openapi_types.UUID, groupId openapi_types.UUID, reqEditors ...RequestEditorFn) (*ClustersConsistencyGroupsReplicationFailoverApiV2ClustersClusterIdConsistencyGroupsGroupIdReplicationFailoverPostResponse, error)
+
+	// ClustersConsistencyGroupsReplicationLatestGenerationApiV2ClustersClusterIdConsistencyGroupsGroupIdReplicationLatestGenerationGetWithResponse Clusters:Consistency-Groups:Replication:Latest-Generation
+	//
+	// The group's newest fully replicated generation, every member as a
+	// cloneable object on the secondary.
+	//
+	// The per-group form of ``replication/policies/{id}/latest-generation``.
+	// Every protected application on a site shares the site's policy, so a
+	// policy with two protected applications spans two groups, and the policy
+	// read refuses it as a mixed-group fail-over; this one resolves only this
+	// group's members. A 400 when the group has no policy, when no generation is
+	// complete for every member yet, or when the members are already split
+	// across generations; a 502 when the copies are on an unreachable peer.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with GET /api/v2/clusters/{cluster_id}/consistency-groups/{group_id}/replication/latest-generation (the `ClustersConsistencyGroupsReplicationLatestGenerationApiV2ClustersClusterIdConsistencyGroupsGroupIdReplicationLatestGenerationGet` operationId).
+	ClustersConsistencyGroupsReplicationLatestGenerationApiV2ClustersClusterIdConsistencyGroupsGroupIdReplicationLatestGenerationGetWithResponse(ctx context.Context, clusterId openapi_types.UUID, groupId openapi_types.UUID, reqEditors ...RequestEditorFn) (*ClustersConsistencyGroupsReplicationLatestGenerationApiV2ClustersClusterIdConsistencyGroupsGroupIdReplicationLatestGenerationGetResponse, error)
 
 	// ClustersConsistencyGroupsReplicationResolutionApiV2ClustersClusterIdConsistencyGroupsGroupIdReplicationResolutionGetWithResponse Clusters:Consistency-Groups:Replication:Resolution
 	//
@@ -25678,8 +25826,15 @@ func (r ClustersUpdateApiV2ClustersClusterIdPutResponse) ContentType() string {
 type ClustersActivateApiV2ClustersClusterIdActivatePostResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
+	// JSON202 the response for an HTTP 202 `application/json` response
+	JSON202 *openapi_types.UUID
 	// JSON422 the response for an HTTP 422 `application/json` response
 	JSON422 *HTTPValidationError
+}
+
+// GetJSON202 returns the response for an HTTP 202 `application/json` response
+func (r ClustersActivateApiV2ClustersClusterIdActivatePostResponse) GetJSON202() *openapi_types.UUID {
+	return r.JSON202
 }
 
 // GetJSON422 returns the response for an HTTP 422 `application/json` response
@@ -28114,6 +28269,54 @@ func (r ClustersConsistencyGroupsReplicationFailoverApiV2ClustersClusterIdConsis
 
 // ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
 func (r ClustersConsistencyGroupsReplicationFailoverApiV2ClustersClusterIdConsistencyGroupsGroupIdReplicationFailoverPostResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type ClustersConsistencyGroupsReplicationLatestGenerationApiV2ClustersClusterIdConsistencyGroupsGroupIdReplicationLatestGenerationGetResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *ReplicatedGenerationDTO
+	// JSON422 the response for an HTTP 422 `application/json` response
+	JSON422 *HTTPValidationError
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r ClustersConsistencyGroupsReplicationLatestGenerationApiV2ClustersClusterIdConsistencyGroupsGroupIdReplicationLatestGenerationGetResponse) GetJSON200() *ReplicatedGenerationDTO {
+	return r.JSON200
+}
+
+// GetJSON422 returns the response for an HTTP 422 `application/json` response
+func (r ClustersConsistencyGroupsReplicationLatestGenerationApiV2ClustersClusterIdConsistencyGroupsGroupIdReplicationLatestGenerationGetResponse) GetJSON422() *HTTPValidationError {
+	return r.JSON422
+}
+
+// GetBody returns the raw response body bytes
+func (r ClustersConsistencyGroupsReplicationLatestGenerationApiV2ClustersClusterIdConsistencyGroupsGroupIdReplicationLatestGenerationGetResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r ClustersConsistencyGroupsReplicationLatestGenerationApiV2ClustersClusterIdConsistencyGroupsGroupIdReplicationLatestGenerationGetResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ClustersConsistencyGroupsReplicationLatestGenerationApiV2ClustersClusterIdConsistencyGroupsGroupIdReplicationLatestGenerationGetResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r ClustersConsistencyGroupsReplicationLatestGenerationApiV2ClustersClusterIdConsistencyGroupsGroupIdReplicationLatestGenerationGetResponse) ContentType() string {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.Header.Get("Content-Type")
 	}
@@ -34420,6 +34623,13 @@ func (c *ClientWithResponses) ClustersAddreplicationApiV2ClustersClusterIdAddrep
 //
 // Critical sorts before warning, and firing before resolved.
 //
+// Some alerts come from an event of the last hour (an unrecoverable I/O
+// error, a journal error, a capacity limit). The event log is read up to a
+// ceiling, and in a storm the hour holds more. The answer then carries the
+// header “X-Alert-Events-Truncated: true“: an alert of those kinds may be
+// missing if its event was logged by an older version, and one that was
+// firing is kept until its hour is over.
+//
 // Returns a wrapper object for the known response body format(s).
 //
 // Corresponds with GET /api/v2/clusters/{cluster_id}/alerts/ (the `ClustersAlertsListApiV2ClustersClusterIdAlertsGet` operationId).
@@ -35618,6 +35828,30 @@ func (c *ClientWithResponses) ClustersConsistencyGroupsReplicationFailoverApiV2C
 		return nil, err
 	}
 	return ParseClustersConsistencyGroupsReplicationFailoverApiV2ClustersClusterIdConsistencyGroupsGroupIdReplicationFailoverPostResponse(rsp)
+}
+
+// ClustersConsistencyGroupsReplicationLatestGenerationApiV2ClustersClusterIdConsistencyGroupsGroupIdReplicationLatestGenerationGetWithResponse Clusters:Consistency-Groups:Replication:Latest-Generation
+//
+// The group's newest fully replicated generation, every member as a
+// cloneable object on the secondary.
+//
+// The per-group form of “replication/policies/{id}/latest-generation“.
+// Every protected application on a site shares the site's policy, so a
+// policy with two protected applications spans two groups, and the policy
+// read refuses it as a mixed-group fail-over; this one resolves only this
+// group's members. A 400 when the group has no policy, when no generation is
+// complete for every member yet, or when the members are already split
+// across generations; a 502 when the copies are on an unreachable peer.
+//
+// Returns a wrapper object for the known response body format(s).
+//
+// Corresponds with GET /api/v2/clusters/{cluster_id}/consistency-groups/{group_id}/replication/latest-generation (the `ClustersConsistencyGroupsReplicationLatestGenerationApiV2ClustersClusterIdConsistencyGroupsGroupIdReplicationLatestGenerationGet` operationId).
+func (c *ClientWithResponses) ClustersConsistencyGroupsReplicationLatestGenerationApiV2ClustersClusterIdConsistencyGroupsGroupIdReplicationLatestGenerationGetWithResponse(ctx context.Context, clusterId openapi_types.UUID, groupId openapi_types.UUID, reqEditors ...RequestEditorFn) (*ClustersConsistencyGroupsReplicationLatestGenerationApiV2ClustersClusterIdConsistencyGroupsGroupIdReplicationLatestGenerationGetResponse, error) {
+	rsp, err := c.ClustersConsistencyGroupsReplicationLatestGenerationApiV2ClustersClusterIdConsistencyGroupsGroupIdReplicationLatestGenerationGet(ctx, clusterId, groupId, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseClustersConsistencyGroupsReplicationLatestGenerationApiV2ClustersClusterIdConsistencyGroupsGroupIdReplicationLatestGenerationGetResponse(rsp)
 }
 
 // ClustersConsistencyGroupsReplicationResolutionApiV2ClustersClusterIdConsistencyGroupsGroupIdReplicationResolutionGetWithResponse Clusters:Consistency-Groups:Replication:Resolution
@@ -38533,7 +38767,14 @@ func ParseClustersActivateApiV2ClustersClusterIdActivatePostResponse(rsp *http.R
 	}
 
 	switch {
-	case rsp.StatusCode == 202:
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 202:
+		var dest openapi_types.UUID
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON202 = &dest
+
+	case rsp.StatusCode == 409:
 		break // No content-type
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 422:
@@ -40209,6 +40450,39 @@ func ParseClustersConsistencyGroupsReplicationFailoverApiV2ClustersClusterIdCons
 	switch {
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
 		var dest map[string]interface{}
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 422:
+		var dest HTTPValidationError
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON422 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseClustersConsistencyGroupsReplicationLatestGenerationApiV2ClustersClusterIdConsistencyGroupsGroupIdReplicationLatestGenerationGetResponse parses an HTTP response from a ClustersConsistencyGroupsReplicationLatestGenerationApiV2ClustersClusterIdConsistencyGroupsGroupIdReplicationLatestGenerationGetWithResponse call
+func ParseClustersConsistencyGroupsReplicationLatestGenerationApiV2ClustersClusterIdConsistencyGroupsGroupIdReplicationLatestGenerationGetResponse(rsp *http.Response) (*ClustersConsistencyGroupsReplicationLatestGenerationApiV2ClustersClusterIdConsistencyGroupsGroupIdReplicationLatestGenerationGetResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &ClustersConsistencyGroupsReplicationLatestGenerationApiV2ClustersClusterIdConsistencyGroupsGroupIdReplicationLatestGenerationGetResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest ReplicatedGenerationDTO
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
@@ -42352,12 +42626,18 @@ func ParseClustersStorageNodesRestartApiV2ClustersClusterIdStorageNodesStorageNo
 	case rsp.StatusCode == 202:
 		break // No content-type
 
+	case rsp.StatusCode == 409:
+		break // No content-type
+
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 422:
 		var dest HTTPValidationError
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
 		response.JSON422 = &dest
+
+	case rsp.StatusCode == 503:
+		break // No content-type
 
 	}
 
@@ -42478,12 +42758,18 @@ func ParseClustersStorageNodesStartApiV2ClustersClusterIdStorageNodesStorageNode
 	case rsp.StatusCode == 202:
 		break // No content-type
 
+	case rsp.StatusCode == 409:
+		break // No content-type
+
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 422:
 		var dest HTTPValidationError
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
 		response.JSON422 = &dest
+
+	case rsp.StatusCode == 503:
+		break // No content-type
 
 	}
 

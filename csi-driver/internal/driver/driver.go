@@ -439,7 +439,8 @@ func startNodeServer(
 
 	go reconnect.MonitorConnection(markBroken(podGuardian), manager, cd.GetName(), nodeName)
 	go keyrotation.New().Run(context.Background())
-	go node.KeepLayoutsPrimed(context.Background(), cd.GetName(), node.NewLayoutReporter(kubeClient, nodeName))
+	go node.KeepLayoutsPrimed(context.Background(), cd.GetName(), ns.HealPNFSStagingMount,
+		node.NewLayoutReporter(kubeClient, nodeName))
 
 	go advertiseVDOCapability(kubeClient, nodeName)
 	go advertiseKVMCapability(kubeClient, nodeName)

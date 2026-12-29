@@ -28,12 +28,14 @@ const (
 
 	defaultTrSvcID = 4420
 	defaultPoll    = 100 * time.Millisecond
-	// defaultPathTimeout bounds the wait for one path of a multipath connect
-	// to reach a live state. It is per path, not per connect: a storage node
-	// that is restarting must not consume the caller's whole context before
-	// the remaining paths get their turn.
-	defaultPathTimeout = 10 * time.Second
 )
+
+// DefaultPathTimeout bounds the wait for one path of a multipath connect to
+// reach a live state, unless WithPathTimeout sets another. It is per path, not
+// per connect: a storage node that is restarting must not consume the caller's
+// whole context before the remaining paths get their turn. A caller bounding a
+// whole connect allows it once for every path.
+const DefaultPathTimeout = 10 * time.Second
 
 // FabricsConnector establishes and tears down NVMe-oF connections by talking
 // to the kernel directly: it writes a connect options line to

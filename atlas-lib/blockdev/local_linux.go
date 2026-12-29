@@ -22,6 +22,8 @@ import (
 	"unsafe"
 
 	"golang.org/x/sys/unix"
+
+	"github.com/simplyblock/atlas/errs/deferrers"
 )
 
 // NewProber returns a Prober reading local devices, bypassing the page cache.
@@ -204,7 +206,7 @@ func ResolveDevice(path string) (Device, error) {
 	if err != nil {
 		return Device{}, fmt.Errorf("open %s: %w", resolved, err)
 	}
-	defer func() { _ = f.Close() }()
+	defer deferrers.Close(f)
 
 	dev := Device{Path: resolved, Name: filepath.Base(resolved)}
 

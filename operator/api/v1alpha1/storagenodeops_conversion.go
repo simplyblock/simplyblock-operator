@@ -61,6 +61,9 @@ const (
 	annoNodeOpsAbort    = "storage.simplyblock.io/conversion-spec.abort"
 	annoNodeOpsRemoval  = "storage.simplyblock.io/conversion-status.removal"
 	annoNodeOpsRestart  = "storage.simplyblock.io/conversion-spec.restart"
+	// A Restart's record of its latest call, which tells the control plane's
+	// answer to that call from an older one.
+	annoNodeOpsRestartCall = "storage.simplyblock.io/conversion-status.restartCall"
 )
 
 // storageNodeOpsActionToHub maps this version's lowercase actions onto the hub's
@@ -255,6 +258,11 @@ func stashNodeOpsHubOnly(meta *metav1.ObjectMeta, src *v1alpha2.StorageNodeOps) 
 	if err := stash(meta, annoNodeOpsRestart, src.Spec.Restart); err != nil {
 		return err
 	}
+	// Lost on a v1alpha1 write, the record would leave a Restart unable to
+	// tell its own answer from another caller's.
+	if err := stash(meta, annoNodeOpsRestartCall, src.Status.RestartCall); err != nil {
+		return err
+	}
 
 	// Only the phase this version cannot spell is recorded. Every other value
 	// survives the narrowing, and an annotation for each would be noise on every
@@ -318,6 +326,9 @@ func restoreNodeOpsHubOnly(meta *metav1.ObjectMeta, dst *v1alpha2.StorageNodeOps
 		return err
 	}
 	if err := unstash(meta, annoNodeOpsRestart, &dst.Spec.Restart); err != nil {
+		return err
+	}
+	if err := unstash(meta, annoNodeOpsRestartCall, &dst.Status.RestartCall); err != nil {
 		return err
 	}
 

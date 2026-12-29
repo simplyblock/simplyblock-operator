@@ -108,12 +108,14 @@ var inhibitions = []inhibition{
 		targets: []string{"SimplyblockStorageClusterDegraded"},
 		equal:   []string{"cluster"},
 	},
-	// The operator's reconciles wait on a control plane that does not answer.
+	// The operator's reconciles wait on a control plane that does not answer,
+	// and the requests it still took on its way down were slow or failed.
 	{
 		sources: []string{"SimplyblockControlPlaneNotReady"},
 		targets: []string{"SimplyblockOperatorReconcileSlow", "SimplyblockOperatorReconcileErrors",
 			"SimplyblockOperatorWorkqueueBacklog", "SimplyblockOperatorWorkqueueLatencyHigh",
-			"SimplyblockControlPlaneComponentNotReady"},
+			"SimplyblockControlPlaneComponentNotReady",
+			"SimplyblockAPIRequestLatencyHigh", "SimplyblockAPIErrorRateHigh"},
 		equal: []string{"namespace"},
 	},
 }

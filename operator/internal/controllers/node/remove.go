@@ -628,8 +628,7 @@ func (r *StorageNodeOpsReconciler) removalDeferral(
 	lowered := strings.ToLower(reason)
 	for _, passing := range passingRefusals {
 		if strings.Contains(lowered, passing) {
-			return blockedf(RemovalDeferred,
-				"the control plane deferred the removal of node %s: %s; it is asked again",
+			return blockedf(RemovalDeferred, deferredCall+"the removal of node %s: %s"+deferredAgain,
 				ops.Spec.NodeRef, reason)
 		}
 	}

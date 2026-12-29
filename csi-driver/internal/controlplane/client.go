@@ -22,6 +22,7 @@ import (
 	"strconv"
 	"strings"
 
+	atlascp "github.com/simplyblock/atlas/controlplane"
 	"github.com/simplyblock/atlas/errs/deferrers"
 	"github.com/simplyblock/atlas/nqn"
 	"k8s.io/klog"
@@ -768,9 +769,9 @@ func (client APIClient) do(ctx context.Context, method, path string, body any) (
 	}
 
 	if resp.StatusCode >= http.StatusBadRequest {
-		msg := extractErrorMessage(raw)
-		if msg == "" {
-			msg = http.StatusText(resp.StatusCode)
+		msg := http.StatusText(resp.StatusCode)
+		if len(bytes.TrimSpace(raw)) > 0 {
+			msg = atlascp.ErrorDetail(raw)
 		}
 		return nil, &HTTPError{Method: method, StatusCode: resp.StatusCode, Message: msg}
 	}
@@ -794,28 +795,4 @@ func locationToUUID(location string) string {
 		return trimmed
 	}
 	return trimmed[idx+1:]
-}
-
-// extractErrorMessage pulls a human-readable message from a FastAPI error response body.
-func extractErrorMessage(body []byte) string {
-	var resp struct {
-		Detail any    `json:"detail"`
-		Error  string `json:"error"`
-	}
-	if err := json.Unmarshal(body, &resp); err != nil {
-		return string(body)
-	}
-	if resp.Detail != nil {
-		switch v := resp.Detail.(type) {
-		case string:
-			return v
-		default:
-			b, _ := json.Marshal(v)
-			return string(b)
-		}
-	}
-	if resp.Error != "" {
-		return resp.Error
-	}
-	return string(body)
 }

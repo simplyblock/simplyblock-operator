@@ -22,6 +22,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"sync"
 	"time"
 
 	appsv1 "k8s.io/api/apps/v1"
@@ -97,6 +98,10 @@ type ControlPlaneReconciler struct {
 	// CAChain is the issuer chain the operator was started with. The zero
 	// value is the default chain.
 	CAChain prerequisites.CAChain
+
+	// announced holds what this process has already reported once: the
+	// unbounded volumes and the nodes lacking a ready storage plugin.
+	announced sync.Map
 }
 
 // +kubebuilder:rbac:groups=storage.simplyblock.io,resources=controlplanes,verbs=get;list;watch;create;update;patch;delete
@@ -111,7 +116,7 @@ type ControlPlaneReconciler struct {
 // +kubebuilder:rbac:groups=apps,resources=deployments;statefulsets;daemonsets,verbs=create;update;patch;delete,namespace=system
 // +kubebuilder:rbac:groups=batch,resources=jobs,verbs=get;list;watch;create;update;patch;delete
 // +kubebuilder:rbac:groups="",resources=serviceaccounts;configmaps;services,verbs=get;list;watch;create;update;patch;delete
-// +kubebuilder:rbac:groups="",resources=secrets,verbs=get;list;watch
+// +kubebuilder:rbac:groups="",resources=secrets,verbs=get;list;watch;create
 // +kubebuilder:rbac:groups=rbac.authorization.k8s.io,resources=roles;rolebindings;clusterroles;clusterrolebindings,verbs=get;list;watch;create;update;patch;delete;escalate;bind
 // +kubebuilder:rbac:groups=apps.foundationdb.org,resources=foundationdbclusters;foundationdbbackups,verbs=get;list;watch;create;update;patch;delete
 // +kubebuilder:rbac:groups=apiextensions.k8s.io,resources=customresourcedefinitions,verbs=create
@@ -122,6 +127,16 @@ type ControlPlaneReconciler struct {
 // +kubebuilder:rbac:groups="",resources=namespaces,verbs=get;create;patch
 // +kubebuilder:rbac:groups=storage.k8s.io,resources=storageclasses,verbs=get;list;watch;create;patch
 // +kubebuilder:rbac:groups=admissionregistration.k8s.io,resources=mutatingwebhookconfigurations;validatingwebhookconfigurations,verbs=get;create;patch
+
+// The control plane's local storage driver (design-controlplane-storage.md
+// §7.3) runs in the control plane's namespace, under the DaemonSet writes
+// above. Its class is reserved by an admission policy, which is only applied:
+// nothing reads it back or removes it. A volume whose node is gone loses its
+// finalizer through a patch of the PV and is then deleted. AwaitingStorage
+// reads the capacity the plugin publishes.
+// +kubebuilder:rbac:groups=admissionregistration.k8s.io,resources=validatingadmissionpolicies;validatingadmissionpolicybindings,verbs=get;create;patch
+// +kubebuilder:rbac:groups="",resources=persistentvolumes,verbs=get;list;watch;patch;delete
+// +kubebuilder:rbac:groups=storage.k8s.io,resources=csistoragecapacities,verbs=get;list;watch
 
 // Reconcile advances the control plane by at most one step.
 func (r *ControlPlaneReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Result, error) {
@@ -289,6 +304,19 @@ func (r *ControlPlaneReconciler) install(
 
 	current := machine.CurrentState()
 
+	// An install an older operator left at ApplyingFoundationDB, before its
+	// database was applied and with no class chosen, goes back to choose one:
+	// its claims do not exist yet, so the class can still be decided.
+	if current == stepApplyingFoundationDB && storageClassOf(cp) == "" {
+		exists, err := r.databaseExists(ctx, cp)
+		if err != nil {
+			return ctrl.Result{}, err
+		}
+		if !exists {
+			return r.enterStepAt(ctx, cp, stepApplyingStorage)
+		}
+	}
+
 	// The step is not abandoned once it outlives its deadline. An install that
 	// has outrun its budget is still the only path to a working control plane,
 	// and there is nothing to roll back to: the deadline is a detection
@@ -351,7 +379,40 @@ func (r *ControlPlaneReconciler) install(
 func (r *ControlPlaneReconciler) performInstallStep(
 	ctx context.Context, cp *simplyblockv1alpha2.ControlPlane, current installStep,
 ) (done bool, held string, err error) {
+	// The steps after the storage steps apply the plugin again too, so a
+	// setting the database's claims fail on, such as an unreachable KMIP
+	// endpoint, is corrected during the install. An unchanged apply changes
+	// nothing on the server.
+	if current != stepApplyingStorage && current != stepAwaitingStorage && usesLocalStorage(cp) {
+		if err := r.applyStorageOrReport(ctx, cp); err != nil {
+			return false, "", err
+		}
+	}
 	switch current {
+	case stepApplyingStorage:
+		if err := r.recordChosenClass(ctx, cp); err != nil {
+			return false, "", err
+		}
+		if !usesLocalStorage(cp) {
+			return true, "", nil
+		}
+		if err := r.applyStorageOrReport(ctx, cp); err != nil {
+			return false, "", err
+		}
+		return true, "", nil
+
+	case stepAwaitingStorage:
+		if !usesLocalStorage(cp) {
+			return true, "", nil
+		}
+		// Applied again on every pass, so a plugin an earlier operator built
+		// wrong is repaired by this one rather than awaited forever. An
+		// unchanged apply changes nothing on the server.
+		if err := r.applyStorageOrReport(ctx, cp); err != nil {
+			return false, "", err
+		}
+		return r.awaitLocalStorage(ctx, cp)
+
 	case stepApplyingFoundationDB:
 		spread, err := decideFDBSpread(ctx, r.Client, cp, coordinatorCount(foundationDBSpecOf(cp)))
 		if err != nil {
@@ -425,20 +486,36 @@ func (r *ControlPlaneReconciler) steadyState(
 	if err != nil {
 		return ctrl.Result{}, err
 	}
+	var localStorage *simplyblockv1alpha2.ControlPlaneLocalStorageStatus
+	if usesLocalStorage(cp) {
+		report, err := r.observeLocalStorage(ctx, cp)
+		if err != nil {
+			return ctrl.Result{}, err
+		}
+		components = append(components, report.component)
+		localStorage = &report.status
+	}
 	r.recordComponents(cp.Namespace, components)
 
 	phase, reason := derivePhase(ok, message, components)
 	r.announce(cp, phase, reason)
 
+	peer, err := r.peerAPIReport(ctx, cp)
+	if err != nil {
+		return ctrl.Result{}, err
+	}
+
 	return ctrl.Result{RequeueAfter: steadyStateInterval}, r.publish(ctx, cp, statusUpdate{
-		phase:      phase,
-		message:    reason,
-		endpoint:   access.endpoint,
-		version:    r.version(ctx, access),
-		components: components,
-		probed:     true,
-		installed:  true,
-		conditions: scaleConditions(cp, scale),
+		phase:        phase,
+		message:      reason,
+		endpoint:     access.endpoint,
+		version:      r.version(ctx, access),
+		components:   components,
+		localStorage: localStorage,
+		probed:       true,
+		installed:    true,
+		peerAPI:      peer,
+		conditions:   scaleConditions(cp, scale),
 	})
 }
 
@@ -456,6 +533,12 @@ func (r *ControlPlaneReconciler) applyEverything(
 func (r *ControlPlaneReconciler) applySized(
 	ctx context.Context, cp *simplyblockv1alpha2.ControlPlane, processes int64,
 ) error {
+	if usesLocalStorage(cp) {
+		if err := r.applyLocalStorage(ctx, cp); err != nil {
+			r.emit(cp, corev1.EventTypeWarning, ControlPlaneStorageUnavailable, err.Error())
+			return err
+		}
+	}
 	// The spread is sized by the same count as the cluster: a held change
 	// reaches neither the process counts nor the pod templates.
 	spread, err := decideFDBSpread(ctx, r.Client, cp, processes)
@@ -465,7 +548,11 @@ func (r *ControlPlaneReconciler) applySized(
 	if err := applyAll(ctx, r.Client, cp, r.Scheme, sizedFoundationDBObjects(cp, spread, processes)); err != nil {
 		return err
 	}
-	if err := r.applyManagementAPI(ctx, cp); err != nil {
+	api, err := r.applyManagementAPIObjects(ctx, cp)
+	if err != nil {
+		return err
+	}
+	if err := r.removePeerObjects(ctx, cp, api); err != nil {
 		return err
 	}
 	if err := r.removeObjectStore(ctx, cp.Namespace); err != nil {
@@ -528,6 +615,10 @@ type statusUpdate struct {
 	version    string
 	components []simplyblockv1alpha2.ControlPlaneComponentStatus
 
+	// localStorage is the local storage driver's report, set while the
+	// control plane's class is the driver's and nil otherwise.
+	localStorage *simplyblockv1alpha2.ControlPlaneLocalStorageStatus
+
 	// probed says whether this pass ran the readiness probe, which is what makes
 	// status.lastChecked mean what it says.
 	probed bool
@@ -535,6 +626,9 @@ type statusUpdate struct {
 	// installed marks the installation complete, which a local control plane
 	// in steady state is.
 	installed bool
+
+	// peerAPI is status.peerAPI, nil when the control plane publishes none.
+	peerAPI *simplyblockv1alpha2.ControlPlanePeerAPIStatus
 
 	// conditions are set on the status, each replacing the one of its type and
 	// keeping its transition time where nothing but the time changed. A pass
@@ -551,6 +645,8 @@ func (r *ControlPlaneReconciler) publish(
 		status.Message = update.message
 		status.Endpoint = update.endpoint
 		status.Components = update.components
+		status.PeerAPI = update.peerAPI
+		status.LocalStorage = update.localStorage
 		if update.version != "" {
 			status.Version = update.version
 		}

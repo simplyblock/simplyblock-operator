@@ -873,8 +873,7 @@ func (r *StorageNodeReconciler) resolve(
 		}
 		if task.Status == taskSuspended && task.Retry > 0 {
 			return stepResolving, false, blockedf(NodeAddFailing, "%s", clip(fmt.Sprintf(
-				"%s task %s failed: %s", nodeAddTask, node.Status.NodeAddTaskID, task.Result),
-				eventNoteLimit))
+				"%s task %s failed: %s", nodeAddTask, node.Status.NodeAddTaskID, task.Result)))
 		}
 	}
 
@@ -903,10 +902,10 @@ func addInFlight(cluster *simplyblockv1alpha2.StorageCluster) bool {
 // eventNoteLimit is the most bytes an event note takes.
 const eventNoteLimit = 1024
 
-// clip cuts s to at most limit bytes without splitting a character, and ends it
-// with an ellipsis when it cut.
-func clip(s string, limit int) string {
-	const mark = "…"
+// clip cuts s to at most eventNoteLimit bytes without splitting a character,
+// and ends it with an ellipsis when it cut.
+func clip(s string) string {
+	const mark, limit = "…", eventNoteLimit
 	if len(s) <= limit {
 		return s
 	}
@@ -1084,7 +1083,7 @@ func (r *StorageNodeReconciler) syncStatus(
 	outOfDate := false
 	now := metav1.Now()
 	loops := r.fenceLoops(cluster.Status.UUID)
-	var fenceChange problems.Change
+	var fenceChange, coreDumpsChange problems.Change
 	err = r.writeStatus(ctx, node, func(status *simplyblockv1alpha2.StorageNodeStatus) {
 		applyReading(status, reading)
 		outOfDate = applyImages(status, node, cluster, reading)
@@ -1092,6 +1091,7 @@ func (r *StorageNodeReconciler) syncStatus(
 		// The write may be retried on a conflict; the last attempt's change is
 		// the one written.
 		fenceChange = setFenceLoopProblem(status, node.Generation, loops, node.Status.UUID, now.Time)
+		coreDumpsChange = setCoreDumpsProblem(status, node.Generation, reading.CoreDumps, now.Time)
 		// A node on a network is not online until the CSI node plugins reach its
 		// listener: a volume cannot attach to one they cannot reach.
 		if status.Phase == simplyblockv1alpha2.StorageNodePhaseOnline && r.networkGateHolds(node, cluster) {
@@ -1116,6 +1116,7 @@ func (r *StorageNodeReconciler) syncStatus(
 	// and it fails when the SPDK pod is gone, the very moment of an Offline or a
 	// Failed.
 	problems.Announce(r.Recorder, node, fenceChange)
+	problems.Announce(r.Recorder, node, coreDumpsChange)
 	observeImages(node)
 	if outOfDate {
 		r.emit(node, corev1.EventTypeNormal, ImageOutOfDate,
@@ -1468,6 +1469,8 @@ func (r *StorageNodeReconciler) teardown(
 		if err := r.releaseSlot(ctx, node); err != nil {
 			return ctrl.Result{}, err
 		}
+		// The object goes: it is no backend node any more (observeNodeInfo).
+		observeNodeInfo(node.Spec.ClusterRef, node.Name, "")
 		controllerutil.RemoveFinalizer(node, NodeFinalizer)
 		return ctrl.Result{}, r.Update(ctx, node)
 	}
@@ -1482,6 +1485,8 @@ func (r *StorageNodeReconciler) teardown(
 	switch {
 	case apierrors.IsNotFound(err):
 		r.unregister(node)
+		// The object goes: it is no backend node any more (observeNodeInfo).
+		observeNodeInfo(node.Spec.ClusterRef, node.Name, "")
 		controllerutil.RemoveFinalizer(node, NodeFinalizer)
 		return ctrl.Result{}, r.Update(ctx, node)
 	case err != nil:
@@ -1520,6 +1525,8 @@ func (r *StorageNodeReconciler) teardown(
 	}
 
 	r.unregister(node)
+	// The object goes: it is no backend node any more (observeNodeInfo).
+	observeNodeInfo(node.Spec.ClusterRef, node.Name, "")
 	controllerutil.RemoveFinalizer(node, NodeFinalizer)
 	return ctrl.Result{}, r.Update(ctx, node)
 }
@@ -2029,6 +2036,7 @@ func (r *StorageNodeReconciler) observePhase(node *simplyblockv1alpha2.StorageNo
 		}
 		nodePhaseState.WithLabelValues(node.Spec.ClusterRef, node.Name, string(phase)).Set(value)
 	}
+	observeNodeInfo(node.Spec.ClusterRef, node.Name, node.Status.UUID)
 }
 
 // equalNodeStatus compares two statuses for the purpose of deciding whether to

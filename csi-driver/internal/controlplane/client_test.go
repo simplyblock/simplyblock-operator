@@ -427,3 +427,48 @@ func TestListStoragePoolsReadsTheDHCHAPKeyState(t *testing.T) {
 		}
 	}
 }
+
+// Regression: simplyblock-operator#184 — a refusal without a message field was
+// returned whole, and a validation failure was re-encoded with the values it
+// echoed, so a submitted secret reached the gRPC error and the PVC's events.
+func TestARefusalCarriesNoSecretFromItsBody(t *testing.T) {
+	for name, body := range map[string]string{
+		"a validation failure": `{"detail":[{"loc":["body","secret_access_key"],"msg":"too short","input":"s3cr3t-value"}]}`,
+		"no message field":     `{"secret":"s3cr3t-value","status":false}`,
+		"plain text":           `refused: {'secret': 's3cr3t-value'}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			client := newTestClient(func(r *http.Request) (*http.Response, error) {
+				return &http.Response{
+					StatusCode: http.StatusUnprocessableEntity,
+					Header:     http.Header{"Content-Type": []string{"application/json"}},
+					Body:       io.NopCloser(strings.NewReader(body)),
+				}, nil
+			})
+
+			_, err := client.do(context.Background(), http.MethodPost, "api/v2/clusters/c/backups/", nil)
+
+			if err == nil {
+				t.Fatal("do succeeded, want the refusal")
+			}
+			if strings.Contains(err.Error(), "s3cr3t-value") {
+				t.Errorf("the secret reached the error: %v", err)
+			}
+		})
+	}
+}
+
+// An empty 404 still carries the status text Not Found, which the
+// snapshot-blocks fallback matches on.
+func TestAnEmptyRefusalReadsAsItsStatus(t *testing.T) {
+	client := newTestClient(func(r *http.Request) (*http.Response, error) {
+		return &http.Response{StatusCode: http.StatusNotFound, Body: io.NopCloser(strings.NewReader(""))}, nil
+	})
+
+	_, err := client.do(context.Background(), http.MethodGet, "api/v2/clusters/c/", nil)
+
+	var he *HTTPError
+	if !errors.As(err, &he) || he.Message != "Not Found" {
+		t.Fatalf("err = %v, want an HTTPError with the message Not Found", err)
+	}
+}

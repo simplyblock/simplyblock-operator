@@ -51,6 +51,34 @@ spdkcsi:
 	@mkdir -p $(BUILD_DIR)
 	@CGO_ENABLED=0 GOARCH=$(GOARCH) GOOS=linux go build -buildvcs=false -o $(BUILD_DIR)/spdkcsi ./cmd/
 
+# simplyblock-recovery, the recovery-key tool an administrator runs outside the
+# cluster (design-controlplane-storage.md §5.9.4), for RECOVERY_GOOS and
+# RECOVERY_GOARCH. It is released for every desktop platform, so it may import
+# the standard library and internal/recoverykey only, which the target checks
+# before it builds.
+RECOVERY_GOOS   ?= $(shell go env GOOS)
+RECOVERY_GOARCH ?= $(shell go env GOARCH)
+# Windows runs only files that end in .exe.
+RECOVERY_EXT    ?= $(if $(filter windows,$(RECOVERY_GOOS)),.exe,)
+RECOVERY_BIN    ?= $(BUILD_DIR)/simplyblock-recovery-$(RECOVERY_GOOS)-$(RECOVERY_GOARCH)$(RECOVERY_EXT)
+RECOVERY_VERSION ?= dev
+RECOVERY_ALLOWED := github.com/simplyblock/csi-driver/cmd/simplyblock-recovery \
+	github.com/simplyblock/csi-driver/internal/recoverykey
+
+.PHONY: build-recovery
+build-recovery:
+	@deps="$$(GOOS=$(RECOVERY_GOOS) GOARCH=$(RECOVERY_GOARCH) go list -deps \
+		-f '{{if not .Standard}}{{.ImportPath}}{{end}}' ./cmd/simplyblock-recovery)"; \
+	for allowed in $(RECOVERY_ALLOWED); do deps="$$(echo "$$deps" | grep -v -x "$$allowed")"; done; \
+	if [ -n "$$deps" ]; then \
+		echo "simplyblock-recovery imports more than the standard library and internal/recoverykey:"; \
+		echo "$$deps"; exit 1; \
+	fi
+	@mkdir -p $(dir $(RECOVERY_BIN))
+	CGO_ENABLED=0 GOOS=$(RECOVERY_GOOS) GOARCH=$(RECOVERY_GOARCH) go build -buildvcs=false \
+		-ldflags "-X main.version=$(RECOVERY_VERSION)" -o $(RECOVERY_BIN) ./cmd/simplyblock-recovery
+	@echo "built $(RECOVERY_BIN)"
+
 .PHONY: mds-runner
 mds-runner:
 	@echo === building mds-runner binary

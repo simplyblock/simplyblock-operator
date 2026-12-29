@@ -32,6 +32,15 @@ DriverInfo:
     "": {}
     ext4: {}
     xfs: {}
+  # Every worker's CSINode carries this key (the node plugin reports the
+  # Node's zone), and the controller places volumes by it. A single-zone
+  # cluster runs the AllowedTopologies tests and skips the conflict tests,
+  # which need two zones.
+  TopologyKeys:
+    - topology.kubernetes.io/zone
+  # Mount options in the StorageClass are passed to the mount of every volume.
+  SupportedMountOption:
+    noatime: {}
   Capabilities:
     persistence: true
     block: true
@@ -53,11 +62,15 @@ DriverInfo:
     # mount, staged and unstaged once. The suite's test covers filesystem
     # volumes only.
     multiplePVsSameID: true
-    # NodeGetInfo reports no MaxVolumesPerNode yet.
+    # Not declared: the suite's volume-limit test attaches as many volumes as
+    # the limit allows to one pod at once, and on 2026-12-18 (OpenShift 5.0.6,
+    # 256 per worker) the node plugin's connects timed out queuing for the
+    # kernel, which creates NVMe-oF controllers one at a time. Declared again
+    # once the node plugin handles that; the limit is not lowered to fit.
     volumeLimits: false
     # run.sh decides: on where groupsnapshot.storage.k8s.io/v1 is served.
     groupSnapshot: ${GROUP_SNAPSHOT}
-    topology: false
+    topology: true
     capacity: false
     volumeMountGroup: false
   StressTestOptions:

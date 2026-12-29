@@ -13,7 +13,8 @@
 // does not lose it too.
 //
 // The consumer supplies it, because where such a record lives is the consumer's
-// business. The CSI driver keeps it on the volume's claim.
+// business. The CSI driver keeps it on the volume's claim. A record copied onto
+// a volume it does not describe is covered in filesystem_copiedrecord_test.go.
 
 package layers
 
@@ -33,9 +34,9 @@ type priorFormat struct {
 	asked  int
 }
 
-func (p *priorFormat) read(context.Context) (string, error) {
+func (p *priorFormat) read(context.Context) (PriorRecord, error) {
 	p.asked++
-	return p.fsType, p.err
+	return PriorRecord{FsType: p.fsType}, p.err
 }
 
 // newGuardedFS is the layer over a blank device with a prior-format record.
@@ -67,12 +68,12 @@ func TestFilesystemFormatsWhenNothingIsRecorded(t *testing.T) {
 	}
 }
 
-// TestFilesystemDoesNotFormatWhatIsRecordedAsFormatted is the guard itself. The
-// device reads blank and the record says this volume carries a filesystem, so
-// the reading is a failed probe rather than an empty device: it is mounted, and
-// under no circumstance formatted. A mount that then fails is the correct
-// outcome, because it means the record and the device genuinely disagree, and
-// that is not a reason to destroy the volume.
+// TestFilesystemDoesNotFormatWhatIsRecordedAsFormatted is the guard for a reader
+// that cannot read wider (fakeReader has no FirstNonZero). The device reads
+// blank and the record says this volume carries a filesystem, and nothing can
+// settle which is right, so it is mounted and under no circumstance formatted.
+// A reader that can read wider settles it instead: see
+// filesystem_copiedrecord_test.go.
 func TestFilesystemDoesNotFormatWhatIsRecordedAsFormatted(t *testing.T) {
 	prior := &priorFormat{fsType: "ext4"}
 	l, ops := newGuardedFS("ext4", blockdev.Reading{Content: blockdev.ContentBlank}, prior)
@@ -89,9 +90,10 @@ func TestFilesystemDoesNotFormatWhatIsRecordedAsFormatted(t *testing.T) {
 }
 
 // TestFilesystemRefusesARecordedFilesystemItWasNotAskedFor is the mismatch the
-// content reading cannot see, because there is nothing on the device to read.
-// Reformatting destroys the volume and mounting the recorded one serves a
-// filesystem the plan does not declare, so neither happens.
+// content reading cannot see, because there is nothing on the device to read,
+// for a reader that cannot read wider either. Reformatting may destroy the
+// volume and mounting the recorded one serves a filesystem the plan does not
+// declare, so neither happens.
 func TestFilesystemRefusesARecordedFilesystemItWasNotAskedFor(t *testing.T) {
 	prior := &priorFormat{fsType: "ext4"}
 	l, ops := newGuardedFS("xfs", blockdev.Reading{Content: blockdev.ContentBlank}, prior)

@@ -11,6 +11,8 @@ package node
 import (
 	"context"
 	"encoding/json"
+	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -20,6 +22,8 @@ import (
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/client-go/kubernetes/fake"
 	k8stesting "k8s.io/client-go/testing"
+
+	"github.com/simplyblock/atlas/volstack/layers"
 
 	csicommon "github.com/simplyblock/csi-driver/internal/csi/common"
 	sbkube "github.com/simplyblock/csi-driver/internal/kubernetes"
@@ -144,47 +148,62 @@ func TestPersistentVolumeClaimForVolume_UnresolvableHandle(t *testing.T) {
 	}
 }
 
-// A claim that names no filesystem is the only reading that lets staging carry
-// on with the filesystem the volume capability asked for. Every other reading
-// that is not a filesystem this driver creates fails staging instead, since a
-// device that may already hold data must not be handed to mkfs.
-func TestAnnotatedFilesystem(t *testing.T) {
+// The annotation reads as a filesystem and, after an @, the lvol the record was
+// written for. A claim that names no filesystem is the only reading that lets
+// staging carry on with the filesystem the volume capability asked for. A value
+// that is not a filesystem this driver creates, or an @ with nothing on one
+// side of it, fails staging instead, since a device that may already hold data
+// must not be handed to mkfs.
+func TestRecordedFilesystem(t *testing.T) {
+	const otherLvol = "0b1f6a2e-9c3d-4e5f-8a7b-6c5d4e3f2a1b"
 	cases := []struct {
 		name       string
 		annotation string
-		want       string
+		want       layers.PriorRecord
 		wantError  bool
 	}{
-		{name: "xfs requested", annotation: "xfs", want: "xfs"},
-		{name: "ext4 requested", annotation: "ext4", want: "ext4"},
-		{name: "surrounding whitespace and case", annotation: "  XFS ", want: "xfs"},
-		{name: "no annotation", annotation: "", want: ""},
+		{name: "xfs, written for this volume", annotation: "xfs@" + pvcTestLvol,
+			want: layers.PriorRecord{FsType: "xfs", Owner: layers.RecordOwnerThisVolume}},
+		{name: "ext4, written for this volume", annotation: "ext4@" + pvcTestLvol,
+			want: layers.PriorRecord{FsType: "ext4", Owner: layers.RecordOwnerThisVolume}},
+		{name: "case and whitespace", annotation: "  XFS@" + strings.ToUpper(pvcTestLvol) + " ",
+			want: layers.PriorRecord{FsType: "xfs", Owner: layers.RecordOwnerThisVolume}},
+		{name: "copied from another volume", annotation: "xfs@" + otherLvol,
+			want: layers.PriorRecord{FsType: "xfs", Owner: layers.RecordOwnerAnotherVolume}},
+		{name: "written before records named their volume", annotation: "xfs",
+			want: layers.PriorRecord{FsType: "xfs", Owner: layers.RecordOwnerUnnamed}},
+		{name: "no annotation", annotation: "", want: layers.PriorRecord{}},
 		{name: "unsupported filesystem", annotation: "btrfs", wantError: true},
+		{name: "unsupported filesystem with a volume", annotation: "btrfs@" + pvcTestLvol, wantError: true},
 		{name: "not a filesystem at all", annotation: "; rm -rf /", wantError: true},
+		{name: "a volume with no filesystem", annotation: "@" + pvcTestLvol, wantError: true},
+		{name: "an @ naming no volume", annotation: "xfs@", wantError: true},
+		{name: "a second @", annotation: "xfs@" + pvcTestLvol + "@x", wantError: true},
+		{name: "a volume that is not a UUID", annotation: "xfs@ " + pvcTestLvol, wantError: true},
 	}
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			ns, _ := newPVCTestNodeServer(t, annotatedPVC(tc.annotation))
 
-			got, err := ns.annotatedFilesystem(context.Background(), pvcTestHandle, map[string]string{
+			got, err := ns.recordedFilesystem(context.Background(), pvcTestHandle, map[string]string{
 				csicommon.CSIStorageNamespaceKey: pvcTestNamespace,
 				csicommon.CSIStorageNameKey:      pvcTestName,
 			})
 			if tc.wantError {
 				if err == nil {
-					t.Fatalf("annotatedFilesystem(%q) = %q, nil, want an error", tc.annotation, got)
+					t.Fatalf("recordedFilesystem(%q) = %+v, nil, want an error", tc.annotation, got)
 				}
-				if got != "" {
-					t.Fatalf("annotatedFilesystem(%q) = %q alongside its error, want %q", tc.annotation, got, "")
+				if got != (layers.PriorRecord{}) {
+					t.Fatalf("recordedFilesystem(%q) = %+v alongside its error, want no record", tc.annotation, got)
 				}
 				return
 			}
 			if err != nil {
-				t.Fatalf("annotatedFilesystem(%q): unexpected error %v", tc.annotation, err)
+				t.Fatalf("recordedFilesystem(%q): unexpected error %v", tc.annotation, err)
 			}
 			if got != tc.want {
-				t.Fatalf("annotatedFilesystem(%q) = %q, want %q", tc.annotation, got, tc.want)
+				t.Fatalf("recordedFilesystem(%q) = %+v, want %+v", tc.annotation, got, tc.want)
 			}
 		})
 	}
@@ -193,15 +212,15 @@ func TestAnnotatedFilesystem(t *testing.T) {
 // A claim that cannot be read leaves it unsettled whether the blank probe means
 // a blank device or a failed read, which is the doubt the annotation exists to
 // resolve. Staging fails there rather than formatting through it.
-func TestAnnotatedFilesystem_NoClaim(t *testing.T) {
+func TestRecordedFilesystem_NoClaim(t *testing.T) {
 	ns, _ := newPVCTestNodeServer(t)
 
-	got, err := ns.annotatedFilesystem(context.Background(), pvcTestHandle, nil)
+	got, err := ns.recordedFilesystem(context.Background(), pvcTestHandle, nil)
 	if err == nil {
-		t.Fatalf("annotatedFilesystem without a claim = %q, nil, want an error", got)
+		t.Fatalf("recordedFilesystem without a claim = %+v, nil, want an error", got)
 	}
-	if got != "" {
-		t.Fatalf("annotatedFilesystem without a claim = %q alongside its error, want %q", got, "")
+	if got != (layers.PriorRecord{}) {
+		t.Fatalf("recordedFilesystem without a claim = %+v alongside its error, want no record", got)
 	}
 }
 
@@ -242,9 +261,18 @@ func TestRecordOnDiskFilesystem(t *testing.T) {
 		staged     string
 		want       []string
 	}{
-		{name: "claim not annotated yet", annotation: "", staged: "ext4", want: []string{"ext4"}},
-		{name: "claim asked for what was staged", annotation: "xfs", staged: "xfs", want: nil},
-		{name: "claim asked for something else", annotation: "ext4", staged: "xfs", want: []string{"xfs"}},
+		{name: "claim not annotated yet", annotation: "", staged: "ext4",
+			want: []string{"ext4@" + pvcTestLvol}},
+		{name: "claim already records this volume", annotation: "xfs@" + pvcTestLvol, staged: "xfs", want: nil},
+		{name: "claim records another filesystem", annotation: "ext4@" + pvcTestLvol, staged: "xfs",
+			want: []string{"xfs@" + pvcTestLvol}},
+		// Records written before they named their volume are upgraded on the
+		// next stage, so the volume's own record soon vouches for it again.
+		{name: "claim carries a record naming no volume", annotation: "xfs", staged: "xfs",
+			want: []string{"xfs@" + pvcTestLvol}},
+		{name: "claim carries a record copied from another volume",
+			annotation: "xfs@0b1f6a2e-9c3d-4e5f-8a7b-6c5d4e3f2a1b", staged: "xfs",
+			want: []string{"xfs@" + pvcTestLvol}},
 	}
 
 	for _, tc := range cases {
@@ -278,5 +306,59 @@ func TestRecordOnDiskFilesystem_NoClaim(t *testing.T) {
 
 	if got := patchedFilesystems(t, client); len(got) != 0 {
 		t.Fatalf("recordOnDiskFilesystem without a claim wrote %v, want no writes", got)
+	}
+}
+
+// A volume staged before records named their volume may never take a fresh
+// stage again, so the already-staged and restage paths upgrade its record from
+// the filesystem its stash names.
+func TestRerecordStagedFilesystem(t *testing.T) {
+	cases := []struct {
+		name       string
+		annotation string
+		stash      map[string]string
+		want       []string
+	}{
+		{name: "record naming no volume", annotation: "xfs",
+			stash: map[string]string{stagedFsTypeKey: "xfs"}, want: []string{"xfs@" + pvcTestLvol}},
+		{name: "record of this volume", annotation: "xfs@" + pvcTestLvol,
+			stash: map[string]string{stagedFsTypeKey: "xfs"}, want: nil},
+		{name: "stash names no filesystem", annotation: "xfs",
+			stash: map[string]string{}, want: nil},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			ns, client := newPVCTestNodeServer(t, annotatedPVC(tc.annotation))
+			parent := t.TempDir()
+			stash := map[string]string{
+				csicommon.CSIStorageNamespaceKey: pvcTestNamespace,
+				csicommon.CSIStorageNameKey:      pvcTestName,
+			}
+			for k, v := range tc.stash {
+				stash[k] = v
+			}
+			if err := stashVolumeContext(stash, parent); err != nil {
+				t.Fatalf("stash: %v", err)
+			}
+
+			ns.rerecordStagedFilesystem(context.Background(), pvcTestHandle, parent)
+
+			if got := patchedFilesystems(t, client); !slices.Equal(got, tc.want) {
+				t.Fatalf("rerecordStagedFilesystem wrote %v, want %v", got, tc.want)
+			}
+		})
+	}
+}
+
+// A staged volume whose stash cannot be read has nothing to record from, and
+// the call it runs under goes on.
+func TestRerecordStagedFilesystem_NoStash(t *testing.T) {
+	ns, client := newPVCTestNodeServer(t, annotatedPVC("xfs"))
+
+	ns.rerecordStagedFilesystem(context.Background(), pvcTestHandle, t.TempDir())
+
+	if got := patchedFilesystems(t, client); len(got) != 0 {
+		t.Fatalf("rerecordStagedFilesystem without a stash wrote %v, want no writes", got)
 	}
 }

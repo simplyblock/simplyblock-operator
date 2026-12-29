@@ -243,7 +243,7 @@ func TestAnEncryptedVolumeRecordedAsFormattedIsNotFormattedAgain(t *testing.T) {
 		Ops:         fs,
 		Content:     fakeReader{reading: blockdev.Reading{Content: blockdev.ContentForeign}},
 		Encrypted:   true,
-		PriorFormat: func(context.Context) (string, error) { return "xfs", nil },
+		PriorFormat: func(context.Context) (PriorRecord, error) { return PriorRecord{FsType: "xfs"}, nil },
 	})
 
 	if _, _, err := l.Observe(context.Background(), belowArtifact()); err == nil {

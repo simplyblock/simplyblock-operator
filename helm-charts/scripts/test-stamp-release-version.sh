@@ -3,7 +3,8 @@
 # SPDX-License-Identifier: Apache-2.0
 
 # Behavioral tests for stamp-release-version.sh: each case stamps a copy of the
-# operator chart with a release tag and checks the image tags it wrote.
+# operator chart or the spdk-csi chart with a release tag and checks the image
+# tags it wrote.
 #
 # The operator image is published under the release tag verbatim. The
 # simplyblock image is published without the leading "v" and with a hotfix
@@ -16,6 +17,7 @@ set -euo pipefail
 
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 CHART="$REPO/helm-charts/charts/simplyblock-operator"
+CSI_CHART="$REPO/csi-driver/charts/spdk-csi/latest/spdk-csi"
 STAMP="$REPO/helm-charts/scripts/stamp-release-version.sh"
 YQ="${YQ:-$REPO/.bin/yq}"
 command -v "$YQ" >/dev/null 2>&1 || YQ=yq
@@ -97,6 +99,34 @@ check v0.0.0-lint v0.0.0-lint 0.0.0-lint
 SIMPLYBLOCK_IMAGE_TAG=26.4.0-beta6.1 check v26.4.0-beta6.2 v26.4.0-beta6.2 26.4.0-beta6.1
 # An empty pin is no pin.
 SIMPLYBLOCK_IMAGE_TAG='' check v26.4.0-2 v26.4.0-2 26.4.0.2
+
+# The spdk-csi chart is released beside the operator chart and names one image of
+# the release, the CSI driver, pushed under the release tag verbatim.
+# Regression: 2026-12-23-spdk-csi-chart-not-released (v26.3.5)
+check_csi() {
+  local tag="$1" copy="$WORK/csi-$1" got
+  cp -R "$CSI_CHART" "$copy"
+  if ! "$STAMP" "$copy" "$tag" >/dev/null; then
+    fail "spdk-csi $tag: the stamp exited non-zero"
+    return
+  fi
+  got="$("$YQ" -r '.image.csi.tag' "$copy/values.yaml")"
+  [[ "$got" == "$tag" ]] || fail "spdk-csi $tag: image.csi.tag is '$got', want '$tag'"
+  # Every other image keeps the tag the chart commits.
+  diff <("$YQ" 'del(.image.csi.tag)' "$CSI_CHART/values.yaml") \
+    <("$YQ" 'del(.image.csi.tag)' "$copy/values.yaml") ||
+    fail "spdk-csi $tag: the stamp changed more than image.csi.tag"
+}
+
+check_csi v26.4.0
+check_csi v26.4.0-1
+
+# A chart whose image key moved fails the stamp instead of releasing the old tag.
+cp -R "$CSI_CHART" "$WORK/csi-moved"
+"$YQ" -i '.image.driver = .image.csi | del(.image.csi)' "$WORK/csi-moved/values.yaml"
+if "$STAMP" "$WORK/csi-moved" v26.4.0 >/dev/null 2>&1; then
+  fail "spdk-csi: the stamp accepted a chart without image.csi"
+fi
 
 if [[ "$failures" -gt 0 ]]; then
   echo "$failures failure(s)"

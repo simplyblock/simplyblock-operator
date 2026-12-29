@@ -5,8 +5,8 @@
 //
 // Its assembler runs in the metadata server's guest (cmd/mds-agent), the one
 // host that mounts an export's filesystem and publishes it through its own
-// nfsd. A client node uses only the attach half (Attach, HostNQN), to connect
-// the namespace the guest made the filesystem on.
+// nfsd. A client node attaches the same namespace through its own volume stack
+// (csi-driver/internal/csi/node/pnfs.go), not through this package.
 package nfsexport
 
 import (
@@ -38,6 +38,11 @@ const (
 	// block volume's.
 	stackRecordDir = "/var/run/simplyblock/stacks"
 )
+
+// HostNQNFunc reports this host's NQN, which the control plane checks against
+// a volume's allowed_hosts. Empty is legitimate: a volume with none needs no
+// identity.
+type HostNQNFunc func(ctx context.Context) string
 
 // NewAssembler returns the metadata server's export assembler.
 func NewAssembler(

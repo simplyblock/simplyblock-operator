@@ -31,6 +31,11 @@ const (
 	// PortFenceLoop is a StorageNode whose client port for an lvstore is left
 	// fenced, because SPDK fenced it again after every release.
 	PortFenceLoop = "PortFenceLoop"
+	// CoreDumpsNotKept is a StorageNode whose host keeps no core of a crash
+	// of its SPDK: its core_pattern sends the core where the SPDK container
+	// cannot read it, or nowhere (operator#1218). Nothing fails for it until
+	// SPDK crashes, and then the crash cannot be diagnosed.
+	CoreDumpsNotKept = "CoreDumpsNotKept"
 )
 
 // ReasonResolved is the reason of a problem's condition once it has closed.
@@ -54,6 +59,8 @@ const (
 var severities = map[string]Severity{
 	BelowFloor:    SeverityCritical,
 	PortFenceLoop: SeverityCritical,
+	// Nothing fails for it; a crash's cause is what is lost.
+	CoreDumpsNotKept: SeverityWarning,
 }
 
 // SeverityOf is the severity of a problem type; a type not listed is a

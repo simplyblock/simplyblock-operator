@@ -149,8 +149,6 @@ func TestNoStepPastThePointOfNoReturnIsAbortable(t *testing.T) {
 		// operation is the only thing watching it back.
 		stepRelocating,
 		stepAwaitingNode,
-		// The restart has been issued and is the control plane's to finish.
-		stepDeparting,
 		// From prepare-removal on the control plane is taking the node out of
 		// the cluster, and there is no way back.
 		stepMigratingDevices,
@@ -185,6 +183,14 @@ func TestTheStepsAnAbortStopsCleanly(t *testing.T) {
 		stepPreparing,
 		// The window before the node is taken down for maintenance.
 		stepHolding,
+		// The single-step actions' waits. The call has been made and the
+		// control plane carries it out whether or not the operation watches. A
+		// Restart's device listing is done by the abort on a node that is back,
+		// and named as left undone on one that is not.
+		// Regression: 2026-12-22-restart-cr-wedge, where a Restart whose
+		// restart had failed refused its abort and held the node.
+		stepDeparting,
+		stepAwaiting,
 	} {
 		if slices.Contains(unabortable, state) {
 			t.Errorf("step %q refuses an abort, and nothing it has done needs finishing", state)

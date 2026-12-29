@@ -119,7 +119,7 @@ func parseFlags() config {
 	flag.BoolVar(&c.debugSSH, "debug-ssh", false,
 		"Run an SSH server in the guest, reachable with `kubectl exec -it <pod> -- ssh` through a "+
 			"key this runner generates at every boot")
-	flag.StringVar(&c.probeAddress, "probe-address", ":8080", "Address serving /readyz and /healthz")
+	flag.StringVar(&c.probeAddress, "probe-address", ":8080", "Address serving /readyz, /healthz, and /metrics")
 	flag.DurationVar(&c.bootDeadline, "boot-deadline", 120*time.Second,
 		"Time the guest has to turn healthy before the pod restarts")
 	flag.DurationVar(&c.unhealthyDeadline, "unhealthy-deadline", 90*time.Second,
@@ -272,7 +272,8 @@ func run(ctx context.Context, c config) error {
 		DrainWait: c.drainWait,
 	}
 
-	probes := serveProbes(c.probeAddress, sup)
+	probes := serveProbes(c.probeAddress, sup, runner.GuestMetrics(
+		net.JoinHostPort(plan.Guest.String(), strconv.Itoa(netsetup.AgentMetricsPort))))
 	defer deferrers.Close(probes)
 	if c.link {
 		go linkWhenReady(ctx, c, peer, sup, agentAddress)
@@ -347,9 +348,10 @@ func linkWhenReady(ctx context.Context, c config, peer link.PeerID, sup *runner.
 }
 
 // serveProbes serves the pod's probes: /healthz while the runner is alive,
-// /readyz while the guest is healthy.
-func serveProbes(addr string, sup *runner.Supervisor) *http.Server {
+// /readyz while the guest is healthy. The guest's metrics are beside them.
+func serveProbes(addr string, sup *runner.Supervisor, metrics http.Handler) *http.Server {
 	mux := http.NewServeMux()
+	mux.Handle("GET /metrics", metrics)
 	mux.HandleFunc("/healthz", func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusOK)
 	})

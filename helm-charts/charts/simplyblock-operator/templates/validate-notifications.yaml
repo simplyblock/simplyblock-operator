@@ -15,3 +15,25 @@ validate-tls.yaml.
 {{-     end -}}
 {{-   end -}}
 {{- end -}}
+
+{{/*
+The chart provisions no alert rules into Grafana any more: the install's alerts
+are Prometheus rules, delivered by its Alertmanager to
+controlplane.alerting.receivers. An install that was notified through a Grafana
+channel would keep its contact point with no rule left to fire into it, and an
+Alertmanager that delivers to nobody: after the upgrade, alerts reach no one,
+and nothing says so. The release fails here until the Alertmanager has a
+receiver, which names the setting to move to.
+*/}}
+{{- if .Values.controlplane.observability.enabled -}}
+{{-   $channels := list -}}
+{{-   range $name, $channel := (.Values.controlplane.observability.grafana.notifications | default dict) -}}
+{{-     if and (kindIs "map" $channel) $channel.enabled -}}
+{{-       $channels = append $channels $name -}}
+{{-     end -}}
+{{-   end -}}
+{{-   $alerting := .Values.controlplane.alerting | default dict -}}
+{{-   if and $channels (not $alerting.receivers) (not $alerting.configSecret) -}}
+{{-     fail (printf "controlplane.observability.grafana.notifications enables %s, but the chart no longer provisions alert rules into Grafana, so that contact point alone delivers no simplyblock alert. The alerts are delivered by the install's Alertmanager: add the channel to controlplane.alerting.receivers (slack, msteams, email, pagerduty, webhook), or set controlplane.alerting.configSecret to a complete Alertmanager configuration. Opsgenie has no receiver there: deliver to it with your own AlertmanagerConfig labelled storage.simplyblock.io/alertmanager=simplyblock, or through configSecret. The Grafana channel can stay enabled beside it, for alert rules you create in Grafana." (join ", " ($channels | sortAlpha))) -}}
+{{-   end -}}
+{{- end -}}

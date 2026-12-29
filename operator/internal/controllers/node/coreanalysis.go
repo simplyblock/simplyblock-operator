@@ -74,6 +74,8 @@ func coreAnalysisOf(a *subscriptions.CoreAnalysis) *simplyblockv1alpha2.StorageN
 		state = simplyblockv1alpha2.CoreAnalysisAnalyzed
 	case "failed":
 		state = simplyblockv1alpha2.CoreAnalysisFailed
+	case "missing":
+		state = simplyblockv1alpha2.CoreAnalysisMissing
 	default:
 		return nil
 	}
@@ -158,10 +160,14 @@ func (r *StorageNodeReconciler) announceCoreAnalysis(
 		r.emit(node, corev1.EventTypeNormal, SpdkCoreAnalyzed, clip(fmt.Sprintf(
 			"The core of SPDK end %s on node %s shows %s; full output on worker %s at %s; top frames: %s",
 			end.ID, node.Status.UUID, firstNonEmpty(a.Signal, "a crash"), node.Spec.WorkerNode, a.Output,
-			strings.Join(top, " | ")), eventNoteLimit))
+			strings.Join(top, " | "))))
 	case simplyblockv1alpha2.CoreAnalysisFailed:
 		r.emit(node, corev1.EventTypeWarning, SpdkCoreAnalysisFailed, clip(fmt.Sprintf(
 			"The core of SPDK end %s on node %s was not read: %s", end.ID, node.Status.UUID,
-			firstNonEmpty(a.Message, "the launcher gave no reason")), eventNoteLimit))
+			firstNonEmpty(a.Message, "the launcher gave no reason"))))
+	case simplyblockv1alpha2.CoreAnalysisMissing:
+		r.emit(node, corev1.EventTypeWarning, SpdkCoreMissing, clip(fmt.Sprintf(
+			"SPDK end %s on node %s left no core to read: %s", end.ID, node.Status.UUID,
+			firstNonEmpty(a.Message, "the launcher gave no reason"))))
 	}
 }

@@ -22,6 +22,9 @@
 # the tag without its "v", and their copy in files/ is written again from the
 # stamped values.yaml (sync-chart-defaults.sh), because the chart's upgrade
 # guards read the defaults from that copy.
+#
+# The spdk-csi chart names one image of the release, the CSI driver, and has no
+# defaults copy, so only its image.csi.tag is stamped.
 set -euo pipefail
 
 if [ "$#" -ne 2 ]; then
@@ -45,6 +48,23 @@ command -v "$YQ" >/dev/null 2>&1 || YQ=yq
 if [ ! -f "$VALUES" ]; then
   echo "$(basename "$0"): no values.yaml under $CHART" >&2
   exit 1
+fi
+
+if [ "$("$YQ" -r '.name' "$CHART/Chart.yaml")" = "spdk-csi" ]; then
+  awk -v tag="$TAG" '
+    /^[A-Za-z_][A-Za-z0-9_]*:/ { top = $1; sub_key = "" }
+    /^  [A-Za-z_][A-Za-z0-9_]*:/ { sub_key = $1 }
+    top == "image:" && sub_key == "csi:" && /^    tag:/ { print "    tag: \"" tag "\""; next }
+    { print }
+  ' "$VALUES" > "$VALUES.stamped"
+  mv "$VALUES.stamped" "$VALUES"
+  stamped_csi="$("$YQ" -r '.image.csi.tag' "$VALUES")"
+  if [ "$stamped_csi" != "$TAG" ]; then
+    echo "$(basename "$0"): the image tag did not take: csi is '$stamped_csi' (want '$TAG')" >&2
+    exit 1
+  fi
+  echo "Stamped $VALUES: image.csi.tag=$TAG"
+  exit 0
 fi
 
 # An anchored line rewrite rather than an in-place yq edit: yq drops every blank

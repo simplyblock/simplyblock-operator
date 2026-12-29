@@ -22,9 +22,11 @@ stay on the workers rather than in the support bundle (§13, decided)
 5. [Architecture](#5-architecture)
     - [5.1 Where an End Is Kept](#51-where-an-end-is-kept)
 6. [Data Plane Changes (ultra)](#6-data-plane-changes-ultra)
+    - [6.5 Any core_pattern (Talos)](#65-any-core_pattern-talos)
 7. [Capture (SNodeAPI)](#7-capture-snodeapi)
 8. [Classification and the Record (control plane)](#8-classification-and-the-record-control-plane)
 9. [The Operator: Status, Event, Core Analysis](#9-the-operator-status-event-core-analysis)
+    - [9.4 Whether a crash leaves a core](#94-whether-a-crash-leaves-a-core)
 10. [Alternatives Considered](#10-alternatives-considered)
 11. [Testing](#11-testing)
     - [11.1 Live run, cluster_81, 2026-12-10](#111-live-run-cluster_81-2026-12-10)
@@ -91,7 +93,8 @@ before the end, not as a way it ended.
 - Shipping full SPDK logs. Graylog stays where it is deployed; this design keeps
   the tail around the end, which is what triage needs.
 - Changing the host's `kernel.core_pattern`. It is host-wide, and a customer's
-  host may already route cores elsewhere (§6.3, §13).
+  host may already route cores elsewhere (§6.3, §13). The launcher works with
+  the pattern it finds instead (§6.5).
 
 ## 3. How the Process Ends, and What Each End Leaves
 
@@ -378,8 +381,8 @@ and zstd. So it reads the core there, before the container ends:
   and the faulting thread's frames also go to the container log.
 - **The record:** the agent reads that file when it records the end (§7.1)
   into the record's `core_analysis`: `state` (`analyzed` when gdb read a stack,
-  `failed` with a `message` otherwise), `signal`, up to 20 `frames`, and the
-  file. The control plane keeps it with the end, and the operator mirrors it
+  `failed` with a `message` otherwise, `missing` with the reason for a crash
+  that left no core, §6.5), `signal`, up to 20 `frames`, and the file. The control plane keeps it with the end, and the operator mirrors it
   (§9.3).
 - **Retention:** at each start the launcher deletes its own cores
   (`/var/simplyblock/core.*`) and analyses older than 3 days, and keeps at most
@@ -402,6 +405,61 @@ storage worker. It ran as root with a writable host mount, so it was one more
 item to justify in an audit. It decompressed the 2.2 GiB core a second time on
 the worker's disk, and the launcher, which already knows the crash dump, can do
 the same work without any new permission.
+
+### 6.5 Any core_pattern (Talos)
+
+Where the kernel writes a core is the host's `kernel.core_pattern`, read in
+the crashing process's mount namespace for a plain path. Talos has no core
+handler: its pattern is the kernel's default `core`, or whatever the machine
+config's `machine.sysctls` sets. A Talos lab had
+`/var/lib/systemd/coredump/core.%e.%p.%t`: that directory does not exist in
+the SPDK container, so the kernel dropped the core, the analysis waited 30 s
+for nothing and the record said nothing about it (operator#1218).
+
+Before bdts starts, after raising the core limit, the launcher reads the
+pattern (`sb_prepare_cores` in `scripts/spdk_core.sh`) and makes the core land
+where it outlives the container:
+
+| `core_pattern` | Where the core lands | The launcher |
+|---|---|---|
+| `\|…systemd-coredump…` | The host's systemd-coredump directory | Reads it through the read-only `/host` mount (Docker: its own path), waiting up to 30 s for the handler (§6.4) |
+| `\|` another handler (apport, abrt) | Where the handler keeps it | Cannot read it: says so (`PipedElsewhere`) |
+| An absolute path, directory on a host mount (`/etc/simplyblock`, `/var/crash`) | The host | Uses it as it is |
+| An absolute path, directory missing in the container (Talos) | Nowhere today | Creates the directory as a link to `/etc/simplyblock/cores` (the host's `/var/simplyblock/cores`); the kernel follows links in the directory part of the path |
+| An absolute path, directory in the container's own layer (`/tmp`) | The container's layer | Moves the core to `/etc/simplyblock` after the crash |
+| A relative path (`core`, the kernel's default) | bdts's working directory | Starts bdts in `/etc/simplyblock/cores` |
+
+A directory with `%` specifiers is only known when a core is written
+(`PatternUnpredictable`), and a core limit of 0 that the hard limit does not
+let the launcher raise keeps no core at all (`LimitZero`). A core from a
+redirect or from the container's layer is moved to
+`/etc/simplyblock/core.spdk_<port>.<name>` before it is read, so the §6.4
+retention counts it; leftovers in `/etc/simplyblock/cores` age out after
+3 days.
+
+Only a pipe's handler writes the core after the process is gone. A plain-path
+core is written before bdts is reaped, so the launcher waits 2 s for it
+rather than 30 s, and not at all when it found that no core can be kept.
+
+The launcher writes what it found to
+`/etc/simplyblock/spdk-core-setup/spdk_<port>.json` (`capturable`, `code`,
+`reason`, `core_pattern`, `kind`, `core_limit`, `location`, `checked_at`). The
+agent serves it (`GET /snode/spdk_core_setup`, `location` as the host has it),
+the termination collector keeps it on the node (`StorageNode.core_dumps`), and
+the operator turns it into a problem condition before any crash (§9.4). A
+crash that left no core gets an analysis of its own,
+`none.spdk_<port>.<time>.txt` with `core=-` and `SB_CORE_MISSING reason=…`,
+which the record carries as `core_analysis.state: missing`.
+
+An admin who wants the host itself to keep every process's cores sets the
+pattern in the Talos machine config; the launcher then uses that directory
+when the SPDK container sees it (a host mount), and links it otherwise:
+
+```yaml
+machine:
+  sysctls:
+    kernel.core_pattern: /var/lib/systemd/coredump/core.%e.%p.%t
+```
 
 ## 7. Capture (SNodeAPI)
 
@@ -653,13 +711,32 @@ forwarded: the shutdown or removal that caused it is the news.
 The operator runs nothing for a core. The launcher reads it (§6.4), and the node
 controller only mirrors the record's `core_analysis` into
 `status.lastTermination.coreAnalysis` (`internal/controllers/node/coreanalysis.go`):
-`state` (`Analyzed` or `Failed`), the `signal`, up to 20 `frames` of up to 300
-characters, the `output` path on the worker, and a `message` for a failure. The
-first pass that shows an end's analysis announces it once, as
-`SpdkCoreAnalyzed` (Normal: the signal, the top three frames, where the full
-output is) or `SpdkCoreAnalysisFailed` (Warning: why). An analysis that arrives
+`state` (`Analyzed`, `Failed`, or `Missing` for a crash that left no core), the
+`signal`, up to 20 `frames` of up to 300 characters, the `output` path on the
+worker, and a `message` for a failure or a missing core. The first pass that
+shows an end's analysis announces it once, as `SpdkCoreAnalyzed` (Normal: the
+signal, the top three frames, where the full output is),
+`SpdkCoreAnalysisFailed` (Warning: why) or `SpdkCoreMissing` (Warning: why the
+crash left no core). An analysis that arrives
 after its end, because the agent recorded the end before the launcher had
 finished, is announced when it arrives.
+
+### 9.4 Whether a crash leaves a core
+
+A host that keeps no core of a crash is known as soon as SPDK starts (§6.5),
+so the operator shows it then, not at the first crash. `StorageNodeDTO.core_dumps`
+becomes the `CoreDumpsNotKept` problem (design-control-plane-event-bridge.md
+§6.3, `internal/controllers/node/problems.go`): True while the launcher found
+no place to keep a core, with the launcher's code as the reason
+(`PipedElsewhere`, `HandlerUnreadable`, `DirectoryMissing`,
+`PatternUnpredictable`, `PatternUnreadable`, `LimitZero`; a code the API
+would refuse becomes `CoresNotKept`), and a message naming the pattern. When
+the host keeps cores again it resolves, naming where they are. It opens with a
+Warning `CoreDumpsNotKept` and resolves with a Normal
+`CoreDumpsNotKeptResolved`, and the cluster's roll-up lists it as a Warning:
+nothing fails for it until SPDK crashes. A reading without `core_dumps` (an
+older control plane, an agent that did not answer) leaves the condition as it
+is.
 
 ## 10. Alternatives Considered
 
@@ -683,9 +760,11 @@ finished, is announced when it arrives.
   second decompression could put the worker under DiskPressure (then the Job
   had to wait out the kubelet's refusal and retry), and the launcher already
   had everything it needed (§6.4).
-- **Set `core_pattern` from the launcher.** The pod is privileged and could, but
-  the setting is host-wide and may override what a customer configured.
-  Rejected; the record says where the core went instead (§6.1).
+- **Set `core_pattern` from the launcher, or from an operator DaemonSet.** The
+  pod is privileged and could, but the setting is host-wide, may override what
+  a customer configured, and on Talos belongs to the machine config, which
+  puts it back. Rejected: the launcher follows the pattern it finds (§6.5),
+  and the node says when it can keep no core (§9.4).
 
 ## 11. Testing
 
@@ -848,6 +927,7 @@ reinstalled the cluster to change images.
 | 3 | Classifier (run by the agent), `SpdkTermination`, collection by the health-check service, `snode_spdk_terminated`, `StorageNodeDTO.last_spdk_termination`, API and CLI (implemented) | sbcli |
 | 4 | `status.lastTermination` and the core analysis events (implemented; the bridge needed no new rule). The core is read by the launcher (§6.4), which replaced the operator's analysis Job after review | operator, ultra, sbcli |
 | 5 | Backtrace before killing a hung process (implemented); structured abort reason from the JC (implemented in simplyblock/ultra#255, no fork change); support bundle: the files stay on the worker (decided, §13) | sbcli, simplyblock/spdk, ultra, operator |
+| 6 | Any `core_pattern`: the launcher links or redirects the core to the host, reports whether it can keep one, and records a crash that left none; `StorageNode.core_dumps`; the `CoreDumpsNotKept` problem and the `Missing` analysis state (operator#1218) | ultra, sbcli, operator |
 
 Phases 1 to 3 are useful on their own. The record exists before the operator
 shows it.

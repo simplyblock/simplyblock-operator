@@ -15,6 +15,7 @@ name: "Repo: Release"
 #
 #   build-operator ─ release-control-center (Control Center image; nothing waits on it)
 #   build-atlas ─ release-upgrade-tool (simplyblock-upgrade binaries; nothing waits on it)
+#   setup ─ release-recovery-tool (simplyblock-recovery binaries; nothing waits on it)
 #   build-atlas ─ build-fleet (fleet manager + agent image; nothing waits on it)
 
 on:
@@ -123,6 +124,17 @@ jobs:
       version: ${{ needs.setup.outputs.version }}
     secrets: inherit
 
+  # The simplyblock-recovery binaries for every platform, uploaded to the GitHub
+  # release. The tool imports the standard library only, so it waits on
+  # nothing but the release.
+  release-recovery-tool:
+    name: Release recovery tool
+    needs: [setup]
+    uses: ./.github/workflows/csi_recovery_tool.yaml
+    with:
+      version: ${{ needs.setup.outputs.version }}
+    secrets: inherit
+
   # Control Center (quay image). Skips itself while the console sources are
   # not committed, and nothing downstream depends on it: the chart ships with
   # controlCenter.enabled=false.
@@ -138,6 +150,8 @@ jobs:
     name: Package CSI chart
     needs: setup
     uses: ./.github/workflows/csi_chart_release.yaml
+    with:
+      version: ${{ needs.setup.outputs.version }}
     secrets: inherit
 
   # Waits on build-operator: the packaged chart names the images that job pushes.

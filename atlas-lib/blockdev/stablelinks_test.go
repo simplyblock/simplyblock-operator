@@ -314,3 +314,28 @@ func TestACandidateCarriesEveryLinkItAnswersTo(t *testing.T) {
 		t.Errorf("vda carries the persistent name %q, want its slot %q", got, want)
 	}
 }
+
+// An identity link names one device, and only the host it is attached to has
+// it. A slot, a kernel name, a device-mapper name, and an address are names
+// another host of the same build answers to as well.
+func TestAnIdentityLinkIsEveryLinkButTheSlots(t *testing.T) {
+	for name, want := range map[string]bool{
+		"/dev/disk/by-id/nvme-QEMU_NVMe_Ctrl_1441":        true,
+		"/dev/disk/by-id/wwn-0x5000c500a1b2c3d4-part4":    true,
+		"/dev/disk/by-partuuid/6f7c8d91-2a3b-4c5d-8e9f":   true,
+		"/dev/disk/by-uuid/0c7e1a52-6b8f-4a9e":            true,
+		"/dev/disk/by-id/../by-id/nvme-eui.0025384300001": true,
+		"/dev/disk/by-path/pci-0000:00:02.0-nvme-1":       false,
+		"/dev/disk/by-id/../by-path/pci-0000:00:03.0":     false,
+		"/dev/disk/by-id":    false,
+		"/dev/sdb":           false,
+		"sdb":                false,
+		"/dev/mapper/mpatha": false,
+		"0000:5e:00.0":       false,
+		"":                   false,
+	} {
+		if got := IdentityLink(name); got != want {
+			t.Errorf("IdentityLink(%q) = %v, want %v", name, got, want)
+		}
+	}
+}

@@ -15,6 +15,7 @@
 // export service refuses CreateExport until then.
 // It also watches nfsd and logs its state to the console (nfsd_watchdog.go),
 // names the pNFS clients whose data goes through it (mds_data_watch.go),
+// serves both as metrics (metrics.go),
 // and keeps every connection on all its paths (paths.go).
 // It holds no credentials. Every volume's connection arrives with the call,
 // resolved by the runner.
@@ -26,6 +27,7 @@ import (
 	"flag"
 	"fmt"
 	"net"
+	"net/http"
 	"os"
 	oexec "os/exec"
 	"os/signal"
@@ -33,6 +35,8 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/prometheus/client_golang/prometheus"
+	"github.com/prometheus/client_golang/prometheus/promhttp"
 	"golang.org/x/sys/unix"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/health"
@@ -163,6 +167,17 @@ func guestConfig(keeper *agent.PathKeeper, stateDir string) agent.GuestConfig {
 	}
 }
 
+// serveMetrics serves the registry's /metrics for as long as the guest runs. A
+// failure is logged, and the exports are served without metrics.
+func serveMetrics(registry *prometheus.Registry) {
+	mux := http.NewServeMux()
+	mux.Handle("GET /metrics", promhttp.HandlerFor(registry, promhttp.HandlerOpts{}))
+	server := &http.Server{
+		Addr: ":" + strconv.Itoa(netsetup.AgentMetricsPort), Handler: mux, ReadHeaderTimeout: 5 * time.Second,
+	}
+	klog.Errorf("metrics server: %v", server.ListenAndServe())
+}
+
 func run(ctx context.Context, listen, stateDir string, watchdog, mdsData, pathInterval time.Duration) error {
 	// No host NQN function: the identity arrives with every call, decided by
 	// the operator and resolved by the runner.
@@ -202,7 +217,13 @@ func run(ctx context.Context, listen, stateDir string, watchdog, mdsData, pathIn
 		StuckLimit:    nfsdStuckLimit,
 	}.Check, healthInterval, healthTimeout)
 	go agent.RunNFSDWatchdog(ctx, nfsdWatchdog, watchdog)
-	go agent.RunMDSDataWatch(ctx, &agent.MDSDataWatch{Log: agent.KlogLogger{}}, mdsData)
+	clientBytes := agent.NewClientBytesCounter()
+	registry := prometheus.NewRegistry()
+	registry.MustRegister(clientBytes, &agent.GuestMetrics{
+		ProcRoot: "/proc", Role: guest.Role, StuckFor: nfsdWatchdog.StuckFor, Paths: keeper.States,
+	})
+	go agent.RunMDSDataWatch(ctx, &agent.MDSDataWatch{Log: agent.KlogLogger{}, Bytes: clientBytes}, mdsData)
+	go serveMetrics(registry)
 	go keeper.Run(ctx, pathInterval)
 
 	lis, err := net.Listen("tcp", listen)

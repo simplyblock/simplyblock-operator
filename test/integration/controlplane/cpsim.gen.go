@@ -927,6 +927,7 @@ const (
 	BalancingOnDevAdd     TaskDTOFunctionName = "balancing_on_dev_add"
 	BalancingOnDevRem     TaskDTOFunctionName = "balancing_on_dev_rem"
 	BalancingOnRestart    TaskDTOFunctionName = "balancing_on_restart"
+	ClusterActivate       TaskDTOFunctionName = "cluster_activate"
 	ClusterExpand         TaskDTOFunctionName = "cluster_expand"
 	DeviceMigration       TaskDTOFunctionName = "device_migration"
 	DeviceRestart         TaskDTOFunctionName = "device_restart"
@@ -965,6 +966,8 @@ func (e TaskDTOFunctionName) Valid() bool {
 	case BalancingOnDevRem:
 		return true
 	case BalancingOnRestart:
+		return true
+	case ClusterActivate:
 		return true
 	case ClusterExpand:
 		return true
@@ -1686,55 +1689,57 @@ type ChainState struct {
 
 // ClusterDTO defines model for ClusterDTO.
 type ClusterDTO struct {
-	ActiveLvolMigrations        *int               `json:"active_lvol_migrations,omitempty"`
-	AntiAffinity                bool               `json:"anti_affinity"`
-	Atomic4k                    bool               `json:"atomic_4k"`
-	BackupEnabled               bool               `json:"backup_enabled"`
-	BackupStoreChanging         *bool              `json:"backup_store_changing,omitempty"`
-	BlockSize                   int                `json:"block_size"`
-	Capacity                    CapacityStatDTO    `json:"capacity"`
-	DefaultSpdkImage            *string            `json:"default_spdk_image,omitempty"`
-	DefaultSpdkProxyImage       *string            `json:"default_spdk_proxy_image,omitempty"`
-	DeviceMode                  string             `json:"device_mode"`
-	DistrNdcs                   int                `json:"distr_ndcs"`
-	DistrNpcs                   int                `json:"distr_npcs"`
-	EffectiveFaultTolerance     *int               `json:"effective_fault_tolerance,omitempty"`
-	EnableFailureDomain         bool               `json:"enable_failure_domain"`
-	FaultToleranceReasons       *[]string          `json:"fault_tolerance_reasons,omitempty"`
-	FaultToleranceTier          *string            `json:"fault_tolerance_tier,omitempty"`
-	FenceLoops                  *[]FenceLoopDTO    `json:"fence_loops,omitempty"`
-	FlexGeometry                *bool              `json:"flex_geometry,omitempty"`
-	FloorViolations             *[]string          `json:"floor_violations,omitempty"`
-	Ha                          bool               `json:"ha"`
-	Id                          openapi_types.UUID `json:"id"`
-	InlineChecksum              bool               `json:"inline_checksum"`
-	IsDataRebalancing           *bool              `json:"is_data_rebalancing,omitempty"`
-	IsDegradedByRemoval         *bool              `json:"is_degraded_by_removal,omitempty"`
-	IsReBalancing               bool               `json:"is_re_balancing"`
-	IsShrinking                 *bool              `json:"is_shrinking,omitempty"`
-	LvolGeometryEnabled         bool               `json:"lvol_geometry_enabled"`
-	MaxFaultTolerance           int                `json:"max_fault_tolerance"`
-	MdJournal                   *bool              `json:"md_journal,omitempty"`
-	MultiAttach                 *bool              `json:"multi_attach,omitempty"`
-	MultiAttachPreexportStandby *bool              `json:"multi_attach_preexport_standby,omitempty"`
-	MultiAttachWarmStandby      *bool              `json:"multi_attach_warm_standby,omitempty"`
-	Name                        *string            `json:"name"`
-	NodeAffinity                bool               `json:"node_affinity"`
-	NodeLabelSuffix             string             `json:"node_label_suffix"`
-	Nqn                         string             `json:"nqn"`
-	PageCopy                    *bool              `json:"page_copy,omitempty"`
-	ProvisionedCapacityCritical int                `json:"provisioned_capacity_critical"`
-	ProvisionedCapacityWarning  int                `json:"provisioned_capacity_warning"`
-	RaidDevices                 *bool              `json:"raid_devices,omitempty"`
-	Secret                      *string            `json:"secret,omitempty"`
-	SnodeApiService             string             `json:"snode_api_service"`
-	SpdkProxyService            string             `json:"spdk_proxy_service"`
-	SpdkProxyTlsSecret          string             `json:"spdk_proxy_tls_secret"`
-	Status                      ClusterDTOStatus   `json:"status"`
-	TlsEnabled                  bool               `json:"tls_enabled"`
-	UtilizationCritical         int                `json:"utilization_critical"`
-	UtilizationWarning          int                `json:"utilization_warning"`
-	WriteProtectionV2           *bool              `json:"write_protection_v2,omitempty"`
+	ActiveLvolMigrations             *int                  `json:"active_lvol_migrations,omitempty"`
+	AntiAffinity                     bool                  `json:"anti_affinity"`
+	Atomic4k                         bool                  `json:"atomic_4k"`
+	BackupEnabled                    bool                  `json:"backup_enabled"`
+	BackupStoreChanging              *bool                 `json:"backup_store_changing,omitempty"`
+	BlockSize                        int                   `json:"block_size"`
+	Capacity                         CapacityStatDTO       `json:"capacity"`
+	DefaultSpdkImage                 *string               `json:"default_spdk_image,omitempty"`
+	DefaultSpdkProxyImage            *string               `json:"default_spdk_proxy_image,omitempty"`
+	DeviceMode                       string                `json:"device_mode"`
+	DistrNdcs                        int                   `json:"distr_ndcs"`
+	DistrNpcs                        int                   `json:"distr_npcs"`
+	EffectiveFaultTolerance          *int                  `json:"effective_fault_tolerance,omitempty"`
+	EnableFailureDomain              bool                  `json:"enable_failure_domain"`
+	FaultToleranceReasons            *[]string             `json:"fault_tolerance_reasons,omitempty"`
+	FaultToleranceTier               *string               `json:"fault_tolerance_tier,omitempty"`
+	FenceLoops                       *[]FenceLoopDTO       `json:"fence_loops,omitempty"`
+	FlexGeometry                     *bool                 `json:"flex_geometry,omitempty"`
+	FloorViolations                  *[]string             `json:"floor_violations,omitempty"`
+	Ha                               bool                  `json:"ha"`
+	Id                               openapi_types.UUID    `json:"id"`
+	InlineChecksum                   bool                  `json:"inline_checksum"`
+	IsDataRebalancing                *bool                 `json:"is_data_rebalancing,omitempty"`
+	IsDegradedByRemoval              *bool                 `json:"is_degraded_by_removal,omitempty"`
+	IsReBalancing                    bool                  `json:"is_re_balancing"`
+	IsShrinking                      *bool                 `json:"is_shrinking,omitempty"`
+	LvolGeometryEnabled              bool                  `json:"lvol_geometry_enabled"`
+	MaxFaultTolerance                int                   `json:"max_fault_tolerance"`
+	MdJournal                        *bool                 `json:"md_journal,omitempty"`
+	MultiAttach                      *bool                 `json:"multi_attach,omitempty"`
+	MultiAttachPreexportStandby      *bool                 `json:"multi_attach_preexport_standby,omitempty"`
+	MultiAttachStandbySelfActivation *bool                 `json:"multi_attach_standby_self_activation,omitempty"`
+	MultiAttachWarmStandby           *bool                 `json:"multi_attach_warm_standby,omitempty"`
+	Name                             *string               `json:"name"`
+	NodeAffinity                     bool                  `json:"node_affinity"`
+	NodeLabelSuffix                  string                `json:"node_label_suffix"`
+	Nqn                              string                `json:"nqn"`
+	PageCopy                         *bool                 `json:"page_copy,omitempty"`
+	ProvisionedCapacityCritical      int                   `json:"provisioned_capacity_critical"`
+	ProvisionedCapacityWarning       int                   `json:"provisioned_capacity_warning"`
+	RaidDevices                      *bool                 `json:"raid_devices,omitempty"`
+	RebalancingWaitsOn               *[]openapi_types.UUID `json:"rebalancing_waits_on,omitempty"`
+	Secret                           *string               `json:"secret,omitempty"`
+	SnodeApiService                  string                `json:"snode_api_service"`
+	SpdkProxyService                 string                `json:"spdk_proxy_service"`
+	SpdkProxyTlsSecret               string                `json:"spdk_proxy_tls_secret"`
+	Status                           ClusterDTOStatus      `json:"status"`
+	TlsEnabled                       bool                  `json:"tls_enabled"`
+	UtilizationCritical              int                   `json:"utilization_critical"`
+	UtilizationWarning               int                   `json:"utilization_warning"`
+	WriteProtectionV2                *bool                 `json:"write_protection_v2,omitempty"`
 }
 
 // ClusterDTOStatus defines model for ClusterDTO.Status.
@@ -1792,28 +1797,29 @@ type ClusterParams struct {
 	KmsSettings          *struct {
 		union json.RawMessage
 	} `json:"kms_settings,omitempty"`
-	LvolGeometryEnabled         *bool   `json:"lvol_geometry_enabled,omitempty"`
-	MaxQueueSize                *int    `json:"max_queue_size,omitempty"`
-	MaxSubsys                   int     `json:"max_subsys"`
-	MdJournal                   *bool   `json:"md_journal,omitempty"`
-	MultiAttach                 *bool   `json:"multi_attach,omitempty"`
-	MultiAttachPreexportStandby *bool   `json:"multi_attach_preexport_standby,omitempty"`
-	MultiAttachWarmStandby      *bool   `json:"multi_attach_warm_standby,omitempty"`
-	Name                        *string `json:"name,omitempty"`
-	NodeLabelSuffix             *string `json:"node_label_suffix,omitempty"`
-	NvmfBasePort                *int    `json:"nvmf_base_port,omitempty"`
-	PageCopy                    *bool   `json:"page_copy,omitempty"`
-	PageSizeInBlocks            *int    `json:"page_size_in_blocks,omitempty"`
-	ProvCapCrit                 *int    `json:"prov_cap_crit,omitempty"`
-	ProvCapWarn                 *int    `json:"prov_cap_warn,omitempty"`
-	QpairCount                  *int    `json:"qpair_count,omitempty"`
-	RaidDevices                 *bool   `json:"raid_devices,omitempty"`
-	SingleNodeSeed              *bool   `json:"single_node_seed,omitempty"`
-	SnodeApiService             *string `json:"snode_api_service,omitempty"`
-	SpdkProxyService            *string `json:"spdk_proxy_service,omitempty"`
-	SpdkProxyTlsSecret          *string `json:"spdk_proxy_tls_secret,omitempty"`
-	SpdkVcpuCount               int     `json:"spdk_vcpu_count"`
-	StrictNodeAntiAffinity      *bool   `json:"strict_node_anti_affinity,omitempty"`
+	LvolGeometryEnabled              *bool   `json:"lvol_geometry_enabled,omitempty"`
+	MaxQueueSize                     *int    `json:"max_queue_size,omitempty"`
+	MaxSubsys                        int     `json:"max_subsys"`
+	MdJournal                        *bool   `json:"md_journal,omitempty"`
+	MultiAttach                      *bool   `json:"multi_attach,omitempty"`
+	MultiAttachPreexportStandby      *bool   `json:"multi_attach_preexport_standby,omitempty"`
+	MultiAttachStandbySelfActivation *bool   `json:"multi_attach_standby_self_activation,omitempty"`
+	MultiAttachWarmStandby           *bool   `json:"multi_attach_warm_standby,omitempty"`
+	Name                             *string `json:"name,omitempty"`
+	NodeLabelSuffix                  *string `json:"node_label_suffix,omitempty"`
+	NvmfBasePort                     *int    `json:"nvmf_base_port,omitempty"`
+	PageCopy                         *bool   `json:"page_copy,omitempty"`
+	PageSizeInBlocks                 *int    `json:"page_size_in_blocks,omitempty"`
+	ProvCapCrit                      *int    `json:"prov_cap_crit,omitempty"`
+	ProvCapWarn                      *int    `json:"prov_cap_warn,omitempty"`
+	QpairCount                       *int    `json:"qpair_count,omitempty"`
+	RaidDevices                      *bool   `json:"raid_devices,omitempty"`
+	SingleNodeSeed                   *bool   `json:"single_node_seed,omitempty"`
+	SnodeApiService                  *string `json:"snode_api_service,omitempty"`
+	SpdkProxyService                 *string `json:"spdk_proxy_service,omitempty"`
+	SpdkProxyTlsSecret               *string `json:"spdk_proxy_tls_secret,omitempty"`
+	SpdkVcpuCount                    int     `json:"spdk_vcpu_count"`
+	StrictNodeAntiAffinity           *bool   `json:"strict_node_anti_affinity,omitempty"`
 }
 
 // ClusterParamsBlkSize defines model for ClusterParams.BlkSize.
@@ -2046,6 +2052,20 @@ type ConsistencyGroupSubsystemMoveVolumeDTO struct {
 	SourceNqn  *string `json:"source_nqn,omitempty"`
 	SourceNsid *int    `json:"source_nsid,omitempty"`
 	TargetNsid *int    `json:"target_nsid,omitempty"`
+}
+
+// CoreDumpsDTO Whether a crash of the node's SPDK leaves a core the host keeps, as
+// the SPDK launcher found the host's core_pattern when it started
+// (operator#1218).
+type CoreDumpsDTO struct {
+	Capturable  bool    `json:"capturable"`
+	CheckedAt   *string `json:"checked_at,omitempty"`
+	Code        *string `json:"code,omitempty"`
+	CoreLimit   *string `json:"core_limit,omitempty"`
+	CorePattern *string `json:"core_pattern,omitempty"`
+	Kind        *string `json:"kind,omitempty"`
+	Location    *string `json:"location,omitempty"`
+	Reason      *string `json:"reason,omitempty"`
 }
 
 // DHCHAPRotationDTO The outcome of a manual DH-HMAC-CHAP key rotation.
@@ -3114,37 +3134,41 @@ type SpdkTerminationSummaryDTO struct {
 
 // StorageNodeDTO defines model for StorageNodeDTO.
 type StorageNodeDTO struct {
-	Capacity            CapacityStatDTO            `json:"capacity"`
-	ClusterId           openapi_types.UUID         `json:"cluster_id"`
-	CpuPollerCount      int                        `json:"cpu_poller_count"`
-	CpuSpdkCount        int                        `json:"cpu_spdk_count"`
-	CpuTotalCount       int                        `json:"cpu_total_count"`
-	DeviceCount         int                        `json:"device_count"`
-	FailureDomain       int                        `json:"failure_domain"`
-	HealthCheck         *bool                      `json:"health_check"`
-	HostNqn             string                     `json:"host_nqn"`
-	Hostname            string                     `json:"hostname"`
-	HublvolPort         int                        `json:"hublvol_port"`
-	HugepageMemory      int                        `json:"hugepage_memory"`
-	Id                  openapi_types.UUID         `json:"id"`
-	LastSpdkTermination *SpdkTerminationSummaryDTO `json:"last_spdk_termination,omitempty"`
-	LvolSubsysPort      int                        `json:"lvol_subsys_port"`
-	Lvols               int                        `json:"lvols"`
-	LvolsMax            int                        `json:"lvols_max"`
-	Memory              int                        `json:"memory"`
-	MgmtIp              string                     `json:"mgmt_ip"`
-	NvmfPort            int                        `json:"nvmf_port"`
-	OnlineDeviceCount   int                        `json:"online_device_count"`
-	RpcPort             int                        `json:"rpc_port"`
-	SecondaryNodeId     *openapi_types.UUID        `json:"secondary_node_id"`
-	SnapshotsMax        int                        `json:"snapshots_max"`
-	Socket              *int                       `json:"socket,omitempty"`
-	SpdkImage           *string                    `json:"spdk_image,omitempty"`
-	SpdkMem             int                        `json:"spdk_mem"`
-	SpdkProxyImage      *string                    `json:"spdk_proxy_image,omitempty"`
-	Status              StorageNodeDTOStatus       `json:"status"`
-	TertiaryNodeId      *openapi_types.UUID        `json:"tertiary_node_id,omitempty"`
-	Uptime              *openapi_types.Duration    `json:"uptime"`
+	Capacity             CapacityStatDTO            `json:"capacity"`
+	ClusterId            openapi_types.UUID         `json:"cluster_id"`
+	CoreDumps            *CoreDumpsDTO              `json:"core_dumps,omitempty"`
+	CpuPollerCount       int                        `json:"cpu_poller_count"`
+	CpuSpdkCount         int                        `json:"cpu_spdk_count"`
+	CpuTotalCount        int                        `json:"cpu_total_count"`
+	DeviceCount          int                        `json:"device_count"`
+	FailureDomain        int                        `json:"failure_domain"`
+	HealthCheck          *bool                      `json:"health_check"`
+	HostNqn              string                     `json:"host_nqn"`
+	Hostname             string                     `json:"hostname"`
+	HublvolPort          int                        `json:"hublvol_port"`
+	HugepageMemory       int                        `json:"hugepage_memory"`
+	Id                   openapi_types.UUID         `json:"id"`
+	LastRestartRefusal   *string                    `json:"last_restart_refusal,omitempty"`
+	LastRestartRefusalAt *time.Time                 `json:"last_restart_refusal_at,omitempty"`
+	LastSpdkTermination  *SpdkTerminationSummaryDTO `json:"last_spdk_termination,omitempty"`
+	LvolSubsysPort       int                        `json:"lvol_subsys_port"`
+	Lvols                int                        `json:"lvols"`
+	LvolsMax             int                        `json:"lvols_max"`
+	Memory               int                        `json:"memory"`
+	MgmtIp               string                     `json:"mgmt_ip"`
+	NvmfPort             int                        `json:"nvmf_port"`
+	OnlineDeviceCount    int                        `json:"online_device_count"`
+	RestartRefused       *string                    `json:"restart_refused,omitempty"`
+	RpcPort              int                        `json:"rpc_port"`
+	SecondaryNodeId      *openapi_types.UUID        `json:"secondary_node_id"`
+	SnapshotsMax         int                        `json:"snapshots_max"`
+	Socket               *int                       `json:"socket,omitempty"`
+	SpdkImage            *string                    `json:"spdk_image,omitempty"`
+	SpdkMem              int                        `json:"spdk_mem"`
+	SpdkProxyImage       *string                    `json:"spdk_proxy_image,omitempty"`
+	Status               StorageNodeDTOStatus       `json:"status"`
+	TertiaryNodeId       *openapi_types.UUID        `json:"tertiary_node_id,omitempty"`
+	Uptime               *openapi_types.Duration    `json:"uptime"`
 }
 
 // StorageNodeDTOStatus defines model for StorageNodeDTO.Status.
@@ -3526,6 +3550,7 @@ type UnderscoreGroupImportManifests struct {
 type UnderscoreGroupRestoreParams struct {
 	IntoGroupName string         `json:"into_group_name"`
 	Pool          string         `json:"pool"`
+	S3CaBundle    *string        `json:"s3_ca_bundle,omitempty"`
 	S3Credentials *S3Credentials `json:"s3_credentials,omitempty"`
 	TargetNodeId  *string        `json:"target_node_id,omitempty"`
 }
@@ -3618,6 +3643,7 @@ type UnderscoreRestoreParams struct {
 	BackupId      string         `json:"backup_id"`
 	LvolName      string         `json:"lvol_name"`
 	Pool          string         `json:"pool"`
+	S3CaBundle    *string        `json:"s3_ca_bundle,omitempty"`
 	S3Credentials *S3Credentials `json:"s3_credentials,omitempty"`
 	TargetNodeId  *string        `json:"target_node_id,omitempty"`
 }
@@ -4872,6 +4898,9 @@ type ServerInterface interface {
 	// ClustersConsistencyGroupsReplicationFailoverApiV2ClustersClusterIdConsistencyGroupsGroupIdReplicationFailoverPost Clusters:Consistency-Groups:Replication:Failover
 	// (POST /api/v2/clusters/{cluster_id}/consistency-groups/{group_id}/replication/failover)
 	ClustersConsistencyGroupsReplicationFailoverApiV2ClustersClusterIdConsistencyGroupsGroupIdReplicationFailoverPost(w http.ResponseWriter, r *http.Request, clusterId openapi_types.UUID, groupId openapi_types.UUID)
+	// ClustersConsistencyGroupsReplicationLatestGenerationApiV2ClustersClusterIdConsistencyGroupsGroupIdReplicationLatestGenerationGet Clusters:Consistency-Groups:Replication:Latest-Generation
+	// (GET /api/v2/clusters/{cluster_id}/consistency-groups/{group_id}/replication/latest-generation)
+	ClustersConsistencyGroupsReplicationLatestGenerationApiV2ClustersClusterIdConsistencyGroupsGroupIdReplicationLatestGenerationGet(w http.ResponseWriter, r *http.Request, clusterId openapi_types.UUID, groupId openapi_types.UUID)
 	// ClustersConsistencyGroupsReplicationResolutionApiV2ClustersClusterIdConsistencyGroupsGroupIdReplicationResolutionGet Clusters:Consistency-Groups:Replication:Resolution
 	// (GET /api/v2/clusters/{cluster_id}/consistency-groups/{group_id}/replication/resolution)
 	ClustersConsistencyGroupsReplicationResolutionApiV2ClustersClusterIdConsistencyGroupsGroupIdReplicationResolutionGet(w http.ResponseWriter, r *http.Request, clusterId openapi_types.UUID, groupId openapi_types.UUID)
@@ -7635,6 +7664,41 @@ func (siw *ServerInterfaceWrapper) ClustersConsistencyGroupsReplicationFailoverA
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.ClustersConsistencyGroupsReplicationFailoverApiV2ClustersClusterIdConsistencyGroupsGroupIdReplicationFailoverPost(w, r, clusterId, groupId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ClustersConsistencyGroupsReplicationLatestGenerationApiV2ClustersClusterIdConsistencyGroupsGroupIdReplicationLatestGenerationGet operation middleware
+func (siw *ServerInterfaceWrapper) ClustersConsistencyGroupsReplicationLatestGenerationApiV2ClustersClusterIdConsistencyGroupsGroupIdReplicationLatestGenerationGet(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "cluster_id" -------------
+	var clusterId openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "cluster_id", r.PathValue("cluster_id"), &clusterId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "cluster_id", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "group_id" -------------
+	var groupId openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "group_id", r.PathValue("group_id"), &groupId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "group_id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ClustersConsistencyGroupsReplicationLatestGenerationApiV2ClustersClusterIdConsistencyGroupsGroupIdReplicationLatestGenerationGet(w, r, clusterId, groupId)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -13594,6 +13658,7 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v2/clusters/{cluster_id}/consistency-groups/{group_id}/replication/demote", wrapper.ClustersConsistencyGroupsReplicationDemoteApiV2ClustersClusterIdConsistencyGroupsGroupIdReplicationDemotePost)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v2/clusters/{cluster_id}/consistency-groups/{group_id}/replication/failback", wrapper.ClustersConsistencyGroupsReplicationFailbackApiV2ClustersClusterIdConsistencyGroupsGroupIdReplicationFailbackPost)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v2/clusters/{cluster_id}/consistency-groups/{group_id}/replication/failover", wrapper.ClustersConsistencyGroupsReplicationFailoverApiV2ClustersClusterIdConsistencyGroupsGroupIdReplicationFailoverPost)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v2/clusters/{cluster_id}/consistency-groups/{group_id}/replication/latest-generation", wrapper.ClustersConsistencyGroupsReplicationLatestGenerationApiV2ClustersClusterIdConsistencyGroupsGroupIdReplicationLatestGenerationGet)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v2/clusters/{cluster_id}/consistency-groups/{group_id}/replication/resolution", wrapper.ClustersConsistencyGroupsReplicationResolutionApiV2ClustersClusterIdConsistencyGroupsGroupIdReplicationResolutionGet)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v2/clusters/{cluster_id}/consistency-groups/{group_id}/replication/status", wrapper.ClustersConsistencyGroupsReplicationStatusApiV2ClustersClusterIdConsistencyGroupsGroupIdReplicationStatusGet)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v2/clusters/{cluster_id}/consistency-groups/{group_id}/snapshots", wrapper.ClustersConsistencyGroupsSnapshotsListApiV2ClustersClusterIdConsistencyGroupsGroupIdSnapshotsGet)

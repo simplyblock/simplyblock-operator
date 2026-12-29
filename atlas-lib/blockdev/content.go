@@ -21,6 +21,8 @@ import (
 	"fmt"
 	"strings"
 	"time"
+
+	"github.com/simplyblock/atlas/errs/deferrers"
 )
 
 // Content is what a device was found to carry. The zero value permits nothing,
@@ -273,7 +275,7 @@ func (p *Prober) read(ctx context.Context, dev Device) (regions, error) {
 	if err != nil {
 		return regions{}, fmt.Errorf("blockdev: open %s: %w", dev.Path, err)
 	}
-	defer func() { _ = r.Close() }()
+	defer deferrers.Close(r)
 
 	out := regions{size: size, lbs: lbs}
 

@@ -392,10 +392,6 @@ func (c *Client) CreateMigration(
 		return nil, nil
 	}
 
-	// The full body is a debugging aid, and it may carry NVMe connection details
-	// (NQNs, IPs), so it is logged at debug verbosity only.
-	logger.V(1).Info("CreateMigration response", "subsystem", nqn, "status", statusCode, "body", string(body))
-
 	if statusCode >= 300 {
 		return nil, fmt.Errorf("create migration for subsystem %s: status %d: %s", nqn, statusCode, ErrorDetail(body))
 	}

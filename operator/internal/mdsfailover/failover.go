@@ -56,6 +56,8 @@ type takeover struct {
 	recordedAt time.Time
 	// serveAt is when the endpoint was first pointed at the target.
 	serveAt time.Time
+	// resumed is work found under way, whose cause and start are not known.
+	resumed bool
 }
 
 type backoff struct {
@@ -357,7 +359,7 @@ func (f *Failover) ensurePending(epoch uint64) {
 		return
 	}
 	now := f.now()
-	f.pending = &takeover{cause: CauseLost, epoch: epoch, recordedAt: now}
+	f.pending = &takeover{cause: CauseLost, epoch: epoch, recordedAt: now, resumed: true}
 }
 
 func (f *Failover) promoted(obs Observation, target Guest, req nfsexportrpc.PromoteRequest) (Result, error) {
@@ -393,6 +395,7 @@ func (f *Failover) collided(ctx context.Context, obs Observation, target Guest) 
 }
 
 func (f *Failover) fenceFailed(obs Observation, target Guest, res nfsexportrpc.PromoteResult, why string) {
+	fenceFailuresTotal.WithLabelValues(obs.Cluster).Inc()
 	msg := fmt.Sprintf("the promotion of %s at epoch %d mounted nothing: %s failed on %s",
 		target.Pod, obs.Record.Epoch, orUnknown(res.Step), orUnknown(res.Device))
 	if why != "" {
@@ -496,6 +499,10 @@ func (f *Failover) finish(obs Observation, active Guest) {
 		return
 	}
 	took := f.now().Sub(t.recordedAt)
+	if !t.resumed {
+		takeoversTotal.WithLabelValues(obs.Cluster, string(t.cause)).Inc()
+		takeoverDurationSeconds.WithLabelValues(obs.Cluster, string(t.cause)).Observe(took.Seconds())
+	}
 	kind := corev1.EventTypeNormal
 	if t.cause == CauseLost {
 		kind = corev1.EventTypeWarning

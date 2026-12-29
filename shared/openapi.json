@@ -657,7 +657,18 @@
         ],
         "responses": {
           "202": {
-            "description": "Successful Response"
+            "description": "The activation is queued as a task, or was queued already by an earlier request that is still open. The body is the task's id; Location is the task",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "string",
+                  "format": "uuid"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The activation would refuse: the cluster is active, it would grow by re-activation, or it is below a resource floor"
           },
           "422": {
             "description": "Validation Error",
@@ -969,7 +980,7 @@
     "/api/v2/clusters/{cluster_id}/alerts/": {
       "get": {
         "summary": "Clusters:Alerts:List",
-        "description": "The conditions in this cluster that currently need an operator.\n\nThis is not the event log. An alert appears only while it is still true\nand disappears on its own once it is not: the node comes back ONLINE, the\ndevice comes back, the cluster leaves degraded. Conditions an operator\ncaused on purpose -- a node they shut down, a device they removed -- are\nnot alerts and are not listed.\n\nBy default only what is wrong NOW is returned -- every entry has\n``status: firing``. Pass ``history=true`` to also get the ones that have\nsince resolved, each with its ``resolved_at``, or ``history_seconds=N``\nfor just the recent past. Either way both transitions are written to the\ncluster event log as ALERT_RAISED / ALERT_RESOLVED, so a resolution\nreaches an operator whether or not anyone asks for history here.\n\nCritical sorts before warning, and firing before resolved.",
+        "description": "The conditions in this cluster that currently need an operator.\n\nThis is not the event log. An alert appears only while it is still true\nand disappears on its own once it is not: the node comes back ONLINE, the\ndevice comes back, the cluster leaves degraded. Conditions an operator\ncaused on purpose -- a node they shut down, a device they removed -- are\nnot alerts and are not listed.\n\nBy default only what is wrong NOW is returned -- every entry has\n``status: firing``. Pass ``history=true`` to also get the ones that have\nsince resolved, each with its ``resolved_at``, or ``history_seconds=N``\nfor just the recent past. Either way both transitions are written to the\ncluster event log as ALERT_RAISED / ALERT_RESOLVED, so a resolution\nreaches an operator whether or not anyone asks for history here.\n\nCritical sorts before warning, and firing before resolved.\n\nSome alerts come from an event of the last hour (an unrecoverable I/O\nerror, a journal error, a capacity limit). The event log is read up to a\nceiling, and in a storm the hour holds more. The answer then carries the\nheader ``X-Alert-Events-Truncated: true``: an alert of those kinds may be\nmissing if its event was logged by an older version, and one that was\nfiring is kept until its hour is over.",
         "operationId": "clusters_alerts_list_api_v2_clusters__cluster_id__alerts__get",
         "security": [
           {
@@ -2394,64 +2405,6 @@
         }
       }
     },
-    "/api/v2/clusters/{cluster_id}/storage-nodes/{storage_node_id}/restart": {
-      "post": {
-        "summary": "Clusters:Storage-Nodes:Restart",
-        "operationId": "clusters_storage_nodes_restart_api_v2_clusters__cluster_id__storage_nodes__storage_node_id__restart_post",
-        "security": [
-          {
-            "HTTPBearer": []
-          }
-        ],
-        "parameters": [
-          {
-            "name": "cluster_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid",
-              "title": "Cluster Id"
-            }
-          },
-          {
-            "name": "storage_node_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid",
-              "title": "Storage Node Id"
-            }
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/_RestartParams"
-              }
-            }
-          }
-        },
-        "responses": {
-          "202": {
-            "description": "Successful Response"
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
     "/api/v2/clusters/{cluster_id}/storage-nodes/{storage_node_id}/start": {
       "post": {
         "summary": "Clusters:Storage-Nodes:Start",
@@ -2495,7 +2448,77 @@
         },
         "responses": {
           "202": {
-            "description": "Successful Response"
+            "description": "Without force, a node that is online already is left as it is when the call names no other host, devices to add or other images: nothing is started or recorded. Anything else is a restart, answered as one: The restart runs in the background. If it is stopped there, however it stops, and nothing restarts the node as the call asked (for a call that asks only for the node back: no other restart of the node is under way; and no restart task carries it on: one is left online or schedulable, none exists, or the call asked for images, or devices without a host, which the task does not redo), the node's last_restart_refusal and last_restart_refusal_at say why: a reason starting with \"not now: \" means call again, any other is a refusal. Only one dated after the call answers it"
+          },
+          "409": {
+            "description": "The start is refused, with the reason: the node is removed or part of a node removal, it is neither offline, down, unreachable, suspended, restarting nor shutting down (an online one only with another host, devices or images named) and force is not set, or it is down, unreachable or suspended, force is not set and the call names images it does not run or devices without a host, or the devices named in new_ssd_pcie cannot be added (another node of the host lists them, or the host does not resolve them). Nothing was changed"
+          },
+          "503": {
+            "description": "Not now, with the reason: another restart or a shutdown of the node is under way; for a node nothing would restart on (online, schedulable, restarting or shutting down), a volume migration runs (online only), the cluster is in activation, another node restarts or shuts down, or SPDK the node left on other hosts is being stopped; or the host's agent did not list its block devices, so the devices named in new_ssd_pcie could not be checked. Nothing was changed; call again"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v2/clusters/{cluster_id}/storage-nodes/{storage_node_id}/restart": {
+      "post": {
+        "summary": "Clusters:Storage-Nodes:Restart",
+        "operationId": "clusters_storage_nodes_restart_api_v2_clusters__cluster_id__storage_nodes__storage_node_id__restart_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "cluster_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Cluster Id"
+            }
+          },
+          {
+            "name": "storage_node_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Storage Node Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/_RestartParams"
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "The restart runs in the background. If it is stopped there, however it stops, and nothing restarts the node as the call asked (for a call that asks only for the node back: no other restart of the node is under way; and no restart task carries it on: one is left online or schedulable, none exists, or the call asked for images, or devices without a host, which the task does not redo), the node's last_restart_refusal and last_restart_refusal_at say why: a reason starting with \"not now: \" means call again, any other is a refusal. Only one dated after the call answers it"
+          },
+          "409": {
+            "description": "The restart is refused, with the reason: the node is removed or part of a node removal, it is neither offline, down, unreachable, suspended, restarting nor shutting down and force is not set, or it is down, unreachable or suspended, force is not set and the call names images it does not run or devices without a host (its restart task restarts it on what it has), or the devices named in new_ssd_pcie cannot be added (another node of the host lists them, or the host does not resolve them). Nothing was changed"
+          },
+          "503": {
+            "description": "Not now, with the reason: another restart or a shutdown of the node is under way; for a node nothing would restart on (online, schedulable, restarting or shutting down), a volume migration runs (online only), the cluster is in activation, another node restarts or shuts down, or SPDK the node left on other hosts is being stopped; or the host's agent did not list its block devices, so the devices named in new_ssd_pcie could not be checked. Nothing was changed; call again"
           },
           "422": {
             "description": "Validation Error",
@@ -2546,7 +2569,7 @@
             "description": "Successful Response"
           },
           "409": {
-            "description": "The promote did not finish: a device is still new or still removed; call again"
+            "description": "The promote did not finish: a device is still new or still removed, or another promote of the node is running; call again"
           },
           "422": {
             "description": "Validation Error",
@@ -11362,6 +11385,65 @@
         }
       }
     },
+    "/api/v2/clusters/{cluster_id}/consistency-groups/{group_id}/replication/latest-generation": {
+      "get": {
+        "tags": [
+          "consistency-groups"
+        ],
+        "summary": "Clusters:Consistency-Groups:Replication:Latest-Generation",
+        "description": "The group's newest fully replicated generation, every member as a\ncloneable object on the secondary.\n\nThe per-group form of ``replication/policies/{id}/latest-generation``.\nEvery protected application on a site shares the site's policy, so a\npolicy with two protected applications spans two groups, and the policy\nread refuses it as a mixed-group fail-over; this one resolves only this\ngroup's members. A 400 when the group has no policy, when no generation is\ncomplete for every member yet, or when the members are already split\nacross generations; a 502 when the copies are on an unreachable peer.",
+        "operationId": "clusters_consistency_groups_replication_latest_generation_api_v2_clusters__cluster_id__consistency_groups__group_id__replication_latest_generation_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "cluster_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Cluster Id"
+            }
+          },
+          {
+            "name": "group_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Group Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReplicatedGenerationDTO"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v2/clusters/{cluster_id}/consistency-groups/{group_id}/replication/failover": {
       "post": {
         "tags": [
@@ -13640,6 +13722,15 @@
             "title": "Active Lvol Migrations",
             "default": 0
           },
+          "rebalancing_waits_on": {
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "type": "array",
+            "title": "Rebalancing Waits On",
+            "default": []
+          },
           "is_shrinking": {
             "type": "boolean",
             "title": "Is Shrinking",
@@ -13750,6 +13841,11 @@
           "multi_attach_preexport_standby": {
             "type": "boolean",
             "title": "Multi Attach Preexport Standby",
+            "default": false
+          },
+          "multi_attach_standby_self_activation": {
+            "type": "boolean",
+            "title": "Multi Attach Standby Self Activation",
             "default": false
           },
           "secret": {
@@ -14159,6 +14255,11 @@
           "multi_attach_preexport_standby": {
             "type": "boolean",
             "title": "Multi Attach Preexport Standby",
+            "default": false
+          },
+          "multi_attach_standby_self_activation": {
+            "type": "boolean",
+            "title": "Multi Attach Standby Self Activation",
             "default": false
           },
           "is_single_node": {
@@ -15050,6 +15151,55 @@
         ],
         "title": "ConsistencyGroupSubsystemMoveVolumeDTO",
         "description": "One volume whose namespace changes subsystem: where it is exported\nfrom and at which nsid, its wire identity, and its nsid in the target."
+      },
+      "CoreDumpsDTO": {
+        "properties": {
+          "capturable": {
+            "type": "boolean",
+            "title": "Capturable"
+          },
+          "code": {
+            "type": "string",
+            "title": "Code",
+            "default": ""
+          },
+          "reason": {
+            "type": "string",
+            "title": "Reason",
+            "default": ""
+          },
+          "core_pattern": {
+            "type": "string",
+            "title": "Core Pattern",
+            "default": ""
+          },
+          "kind": {
+            "type": "string",
+            "title": "Kind",
+            "default": ""
+          },
+          "core_limit": {
+            "type": "string",
+            "title": "Core Limit",
+            "default": ""
+          },
+          "location": {
+            "type": "string",
+            "title": "Location",
+            "default": ""
+          },
+          "checked_at": {
+            "type": "string",
+            "title": "Checked At",
+            "default": ""
+          }
+        },
+        "type": "object",
+        "required": [
+          "capturable"
+        ],
+        "title": "CoreDumpsDTO",
+        "description": "Whether a crash of the node's SPDK leaves a core the host keeps, as\nthe SPDK launcher found the host's core_pattern when it started\n(operator#1218)."
       },
       "DHCHAPRotationDTO": {
         "properties": {
@@ -19494,6 +19644,38 @@
               }
             ]
           },
+          "restart_refused": {
+            "type": "string",
+            "title": "Restart Refused",
+            "default": ""
+          },
+          "last_restart_refusal": {
+            "type": "string",
+            "title": "Last Restart Refusal",
+            "default": ""
+          },
+          "last_restart_refusal_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Restart Refusal At"
+          },
+          "core_dumps": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CoreDumpsDTO"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "capacity": {
             "$ref": "#/components/schemas/CapacityStatDTO"
           }
@@ -20124,6 +20306,7 @@
               "group_backup_delete",
               "s3_backup_store_change",
               "cluster_expand",
+              "cluster_activate",
               "replication_final",
               "fdb_backup",
               "sync_promote",
@@ -21305,6 +21488,17 @@
                 "type": "null"
               }
             ]
+          },
+          "s3_ca_bundle": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "S3 Ca Bundle"
           }
         },
         "type": "object",
@@ -21606,6 +21800,17 @@
                 "type": "null"
               }
             ]
+          },
+          "s3_ca_bundle": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "S3 Ca Bundle"
           }
         },
         "type": "object",

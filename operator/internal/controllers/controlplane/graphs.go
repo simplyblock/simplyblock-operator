@@ -29,6 +29,8 @@ import (
 type installStep = simplyblockv1alpha2.ControlPlaneStep
 
 const (
+	stepApplyingStorage      = simplyblockv1alpha2.ControlPlaneStepApplyingStorage
+	stepAwaitingStorage      = simplyblockv1alpha2.ControlPlaneStepAwaitingStorage
 	stepApplyingFoundationDB = simplyblockv1alpha2.ControlPlaneStepApplyingFoundationDB
 	stepAwaitingFoundationDB = simplyblockv1alpha2.ControlPlaneStepAwaitingFoundationDB
 	stepBuildingIndices      = simplyblockv1alpha2.ControlPlaneStepBuildingIndices
@@ -67,6 +69,12 @@ const (
 // rejected rather than one that is slow. The two waits are the numbers that
 // matter.
 const (
+	applyingStorageDeadline = 10 * time.Minute
+
+	// awaitingStorageDeadline covers pulling the spdkcsi image on a cold node
+	// and the plugin registering with the kubelet and publishing its capacity.
+	awaitingStorageDeadline = 15 * time.Minute
+
 	applyingFoundationDBDeadline = 10 * time.Minute
 
 	// awaitingFoundationDBDeadline is the step that can take the longest. Three
@@ -153,8 +161,16 @@ func deadline[S comparable](d time.Duration) statemachine.TransitionFunc[S] {
 // makes the control plane Available.
 func installGraph() statemachine.Config[installStep] {
 	return statemachine.Config[installStep]{
-		Initial: stepApplyingFoundationDB,
+		Initial: stepApplyingStorage,
 		States: map[installStep]statemachine.StateDef[installStep]{
+			stepApplyingStorage: {
+				To:      []installStep{stepAwaitingStorage},
+				OnEnter: deadline[installStep](applyingStorageDeadline),
+			},
+			stepAwaitingStorage: {
+				To:      []installStep{stepApplyingFoundationDB},
+				OnEnter: deadline[installStep](awaitingStorageDeadline),
+			},
 			stepApplyingFoundationDB: {
 				To:      []installStep{stepAwaitingFoundationDB},
 				OnEnter: deadline[installStep](applyingFoundationDBDeadline),
@@ -181,6 +197,8 @@ func installGraph() statemachine.Config[installStep] {
 // moves both. It is what sets the first step's deadline, which a machine born
 // already in that step would otherwise never get.
 var installStepBudgets = map[installStep]time.Duration{
+	stepApplyingStorage:      applyingStorageDeadline,
+	stepAwaitingStorage:      awaitingStorageDeadline,
 	stepApplyingFoundationDB: applyingFoundationDBDeadline,
 	stepAwaitingFoundationDB: awaitingFoundationDBDeadline,
 	stepBuildingIndices:      buildingIndicesDeadline,

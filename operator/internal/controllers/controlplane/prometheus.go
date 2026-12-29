@@ -90,6 +90,7 @@ func prometheusObjects(cp *simplyblockv1alpha2.ControlPlane) []client.Object {
 		prometheusRole(ns),
 		prometheusRoleBinding(ns),
 		rebalancerProbeMonitor(ns),
+		mdsMonitor(ns),
 		// The job's Secret goes first: the operator syncs the resource at once,
 		// and fails against a Secret that does not exist yet.
 		prometheusScrapeConfigSecret(cp),
@@ -279,6 +280,24 @@ func rebalancerProbeMonitor(namespace string) *unstructured.Unstructured {
 					"regex":        "(.+)", "targetLabel": "__metrics_path__",
 				},
 			},
+		}},
+	})
+}
+
+// mdsMonitor scrapes the pNFS metadata servers, on the port their probes use.
+// It finds them only where the driver runs in the control plane's namespace.
+func mdsMonitor(namespace string) *unstructured.Unstructured {
+	return monitoringObject(podMonitorGVK, namespace, "simplyblock-pnfs-mds", map[string]any{
+		"selector": map[string]any{"matchExpressions": []any{
+			map[string]any{"key": utils.LabelMDSClusterID, "operator": "Exists"},
+		}},
+		"podMetricsEndpoints": []any{map[string]any{
+			"port": "probes",
+			"path": "/metrics",
+			"relabelings": []any{map[string]any{
+				"sourceLabels": []any{"__meta_kubernetes_pod_label_storage_simplyblock_io_cluster_id"},
+				"targetLabel":  "cluster",
+			}},
 		}},
 	})
 }

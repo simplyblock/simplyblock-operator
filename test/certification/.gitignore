@@ -3,10 +3,13 @@
 
 # Run directories of the level runners: logs, JUnit files, reports, and tool
 # output of a certification run, kept locally or archived elsewhere, never
-# committed.
+# committed. results/ holds the runs collected for a submission and the
+# packages package-submission.sh builds from them.
+results/
 level1/results/
 level2/results/
 level3/results/
+bench/results/
 # AWS clusters: the installer's state (kubeconfig, credentials, the metadata
 # destroy needs), the downloaded tools, and the logs of every step.
 aws/clusters/

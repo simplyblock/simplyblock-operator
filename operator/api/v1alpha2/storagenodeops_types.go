@@ -127,6 +127,15 @@ type MigrateSpec struct {
 	// one. The StorageNodeOps webhook refuses the spelling the cluster's class is
 	// not, a kernel name (sdb, /dev/sdb) on a logical block cluster, and a device
 	// a node of another cluster on the target worker already lists.
+	//
+	// A device the node names by its identity, a /dev/disk link other than
+	// by-path such as by-id or by-partuuid, is named by what the disk carries,
+	// and the target has it only if the disk moved there or a disk of its own
+	// carries the same name. It is carried onto the target only when this list
+	// names it again, and the devices listed here take the place of the rest.
+	// On a logical block cluster the webhook refuses a migration of a node
+	// naming such a device when this list names no device path. A by-path link
+	// names a slot, which the target has as well, and is carried over as it is.
 	// +kubebuilder:validation:items:Pattern=`^([0-9a-fA-F]{4}:[0-9a-fA-F]{2}:[0-9a-fA-F]{2}\.[0-9a-fA-F]|/dev/[a-zA-Z0-9._:/-]+|[a-zA-Z0-9._-]+)$`
 	// +optional
 	NewSsdPcie []string `json:"newSsdPcie,omitempty"`
@@ -189,9 +198,12 @@ type StorageNodeOpsSpec struct {
 	// storage devices, from the instance it ran on to the instance it restarts
 	// on, and bind them to SPDK there. It takes effect only when the restart
 	// moves the node to another host, which is Migrate; Restart and
-	// HostMaintenance bring the node back where it was and pass it on unused. The
-	// control plane ignores it for a node with partitioned devices and fails the
-	// restart of a node on logical block devices.
+	// HostMaintenance bring the node back where it was and pass it on unused.
+	//
+	// The control plane ignores it for a node with partitioned devices, which
+	// every NVMe node has unless enableJournalDevice is set. It fails the restart
+	// of a node on logical block devices, and of one whose old instance has no
+	// EBS volume with `simplyblock-jm` or `simplyblock-storage` in a tag value.
 	// +optional
 	ReattachVolume *bool `json:"reattachVolume,omitempty"`
 
@@ -315,6 +327,36 @@ type RemovalStatus struct {
 	LastPrepareTime *metav1.Time `json:"lastPrepareTime,omitempty"`
 }
 
+// RestartCallStatus is what a Restart records at each call of the control
+// plane's restart. The control plane answers a restart it does not carry out on
+// the node, with a time on its own clock, and records only the latest answer
+// from any caller. The time read just before a call is what tells an answer to
+// that call from one recorded before it.
+type RestartCallStatus struct {
+	// AnswerBefore is the node's last_restart_refusal_at as read just before
+	// the latest call, empty when the node had none. Only an answer with
+	// another time answers this operation.
+	// +optional
+	AnswerBefore string `json:"answerBefore,omitempty"`
+
+	// CalledAt is when the latest call was made.
+	// +optional
+	CalledAt *metav1.Time `json:"calledAt,omitempty"`
+
+	// Reissues is how many times the restart was asked for again after the
+	// control plane answered `not now`.
+	// +kubebuilder:validation:Minimum=0
+	// +optional
+	Reissues int32 `json:"reissues,omitempty"`
+
+	// SpdkImage and SpdkProxyImage are the images the latest call asked the
+	// node to start on, empty for one it named none for.
+	// +optional
+	SpdkImage string `json:"spdkImage,omitempty"`
+	// +optional
+	SpdkProxyImage string `json:"spdkProxyImage,omitempty"`
+}
+
 // StorageNodeOpsStatus is the observed state of one node operation.
 type StorageNodeOpsStatus struct {
 	// Phase is the operation's own progress.
@@ -325,6 +367,11 @@ type StorageNodeOpsStatus struct {
 	// a Remove while it waits in AwaitingRemoval.
 	// +optional
 	Removal *RemovalStatus `json:"removal,omitempty"`
+
+	// RestartCall is what a Restart's latest call of the control plane's
+	// restart left to read the answer by, written with the call.
+	// +optional
+	RestartCall *RestartCallStatus `json:"restartCall,omitempty"`
 
 	// Step is the position of the running action's state machine. The value is
 	// one of the steps the running action declares.

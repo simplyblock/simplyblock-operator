@@ -74,6 +74,11 @@ const (
 	// delete, or no stack in the core.
 	SpdkCoreAnalysisFailed = "SpdkCoreAnalysisFailed"
 
+	// SpdkCoreMissing says a crashed SPDK left no core to read, and why: the
+	// host's core_pattern keeps it where the SPDK container cannot read it,
+	// or none came. The CoreDumpsNotKept problem says so before any crash.
+	SpdkCoreMissing = "SpdkCoreMissing"
+
 	// PodSchedulingFailed says the node's storage pod cannot be placed, which is
 	// the one Kubernetes-side failure a node's own status cannot show.
 	PodSchedulingFailed = "PodSchedulingFailed"
@@ -123,6 +128,20 @@ const (
 	// RelocationNotLanded says the node of a relocation is not on the target:
 	// its restart failed, or something else brought it back where it was.
 	RelocationNotLanded = "RelocationNotLanded"
+
+	// RestartNotLanded says a Restart's node is not back and the operation no
+	// longer acts on it: the node is offline after the restart with no answer
+	// from the control plane, or the control plane kept answering `not now` after
+	// the restart was asked for again as often as it is. The operation waits
+	// until its deadline, and the message says that spec.abort or a delete stops
+	// the wait.
+	RestartNotLanded = "RestartNotLanded"
+
+	// ActionLeftRunning says a Restart or a Shutdown ended, by an abort, a
+	// delete, or its deadline, after its call, so the control plane may still
+	// carry out the action, which nothing watches any more. For a Restart that
+	// adds devices it names the devices that are not listed on the node.
+	ActionLeftRunning = "ActionLeftRunning"
 
 	// StepDeadlineExceeded distinguishes an operation still working from one
 	// that stopped, which is the distinction status.message cannot express.

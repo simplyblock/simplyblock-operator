@@ -67,6 +67,39 @@ func TestLatestReplicatedGenerationNotFoundWhenNothingReplicated(t *testing.T) {
 	}
 }
 
+func TestLatestGroupReplicatedGenerationReadsTheGroup(t *testing.T) {
+	c := routingServer(t, map[string]string{
+		"/api/v2/clusters/C/consistency-groups/G/replication/latest-generation": `{
+			"group_seq": 4,
+			"members": [{"snapshot_id":"s1","cluster_id":"B","pool_id":"pb","lvol_id":"t1","group_seq":4}]
+		}`,
+	})
+	seq, members, found, err := c.LatestGroupReplicatedGeneration(context.Background(), "C", "G", "P")
+	if err != nil {
+		t.Fatalf("LatestGroupReplicatedGeneration: %v", err)
+	}
+	if !found || seq != 4 || len(members) != 1 || members[0].SnapshotID != "s1" {
+		t.Errorf("got seq=%d found=%v members=%+v, want generation 4 with s1", seq, found, members)
+	}
+}
+
+func TestLatestGroupReplicatedGenerationFallsBackToThePolicy(t *testing.T) {
+	// A control plane without the group endpoint answers 404 for it.
+	c := routingServer(t, map[string]string{
+		"/api/v2/clusters/C/replication/policies/P/latest-generation": `{
+			"group_seq": 3,
+			"members": [{"snapshot_id":"s1","cluster_id":"B","pool_id":"pb","lvol_id":"t1","group_seq":3}]
+		}`,
+	})
+	seq, _, found, err := c.LatestGroupReplicatedGeneration(context.Background(), "C", "G", "P")
+	if err != nil {
+		t.Fatalf("LatestGroupReplicatedGeneration: %v", err)
+	}
+	if !found || seq != 3 {
+		t.Errorf("got seq=%d found=%v, want the policy's generation 3", seq, found)
+	}
+}
+
 func TestResolveMemberVolumesMapsLvolIDsToPVCNames(t *testing.T) {
 	// Two pools; the two members live in different pools. Resolution must find
 	// both and carry their pvc name, namespace, pool, and size.

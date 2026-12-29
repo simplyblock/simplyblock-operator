@@ -337,11 +337,12 @@ func splitDeviceNames(devices []string) (addresses, names []string) {
 	return addresses, names
 }
 
-// mergeAllowedIntoEntry rewrites one entry's device lists to include the devices
-// a migration is binding on the target host: a PCI address joins PCI_ALLOWED and
-// a device path joins BLK_NAMES, the variable renderNodeConfig writes that
-// spelling to. A path in the PCI allow list binds nothing, and the target would
-// start without the drive.
+// mergeAllowedIntoEntry rewrites one entry's device lists to the ones the target
+// host of a migration is handed: a PCI address joins PCI_ALLOWED, and a device
+// path joins BLK_NAMES, the variable renderNodeConfig writes that spelling to,
+// in place of the disks BLK_NAMES names by identity (RelocatedDevices), which
+// are on the worker the node leaves. A path in the PCI allow list binds
+// nothing, and the target would start without the drive.
 //
 // An entry the render marked array-only (a multi-attach node whose journal is a
 // LUN on the array) gets no names: the render hands that node no device, and
@@ -352,21 +353,27 @@ func splitDeviceNames(devices []string) (addresses, names []string) {
 // the promote, and this runs before the relocation.
 func mergeAllowedIntoEntry(entry string, added []string) string {
 	addresses, names := splitDeviceNames(added)
-	entry = mergeIntoEntryList(entry, "PCI_ALLOWED", addresses)
+	entry = rewriteEntryList(entry, "PCI_ALLOWED", addresses, func(existing []string) []string {
+		return mergePCIAddresses(existing, addresses)
+	})
 	if slices.Contains(strings.Split(entry, "\n"), "LBLK_ARRAY_ONLY=true") {
 		return entry
 	}
-	return mergeIntoEntryList(entry, "BLK_NAMES", names)
+	return rewriteEntryList(entry, "BLK_NAMES", names, func(existing []string) []string {
+		relocated, _ := RelocatedDevices(existing, names)
+		return relocated
+	})
 }
 
-// mergeIntoEntryList adds devices to one comma-separated list of an entry.
+// rewriteEntryList rewrites one comma-separated list of an entry with the
+// devices a migration adds to it, as rewrite has them join it.
 //
 // A list that is empty, or absent from an entry that predates it, is no filter:
 // the configure is passed no --pci-allowed or --blk-names and takes every
 // eligible device, the added ones among them. Writing them into it would turn
 // "every device" into "these devices" and leave the node one drive, so it is
 // left as it is.
-func mergeIntoEntryList(entry, variable string, added []string) string {
+func rewriteEntryList(entry, variable string, added []string, rewrite func(existing []string) []string) string {
 	if len(added) == 0 {
 		return entry
 	}
@@ -380,8 +387,7 @@ func mergeIntoEntryList(entry, variable string, added []string) string {
 		if len(existing) == 0 {
 			return entry
 		}
-		merged := mergePCIAddresses(existing, added)
-		lines[i] = prefix + utils.ShellQuote(strings.Join(merged, ","))
+		lines[i] = prefix + utils.ShellQuote(strings.Join(rewrite(existing), ","))
 		return strings.Join(lines, "\n")
 	}
 	return entry

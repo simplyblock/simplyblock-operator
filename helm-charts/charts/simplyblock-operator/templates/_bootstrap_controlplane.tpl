@@ -118,6 +118,54 @@ spec:
         tolerations:
           {{- toYaml . | nindent 10 }}
         {{- end }}
+      {{- with .Values.controlplane.localStorage }}
+      # Free space the control plane's own storage driver keeps on each node,
+      # used only where the operator chooses that driver for the volumes.
+      localStorage:
+        {{- /* default would read 0, a legal reserve, as unset. */}}
+        reservePercent: {{ if kindIs "invalid" .reservePercent }}15{{ else }}{{ .reservePercent | int }}{{ end }}
+        {{- with .encryption }}
+        {{- if and .recoveryKey (not .keyStore) }}
+        {{- fail "controlplane.localStorage.encryption.recoveryKey needs controlplane.localStorage.encryption.keyStore" }}
+        {{- end }}
+        {{- if and .recoveryKey (ne (len .recoveryKey) 1624) }}
+        {{- fail "controlplane.localStorage.encryption.recoveryKey is the 1624 characters that simplyblock-recovery keygen prints" }}
+        {{- end }}
+        {{- $kmip := .kmip | default dict }}
+        {{- $kmipSecret := ($kmip.credentialsSecretRef | default dict).name }}
+        {{- $hasKMIP := or $kmip.endpoint $kmipSecret }}
+        {{- if and $hasKMIP (not .keyStore) }}
+        {{- fail "controlplane.localStorage.encryption.kmip needs controlplane.localStorage.encryption.keyStore" }}
+        {{- end }}
+        {{- if and (eq (.keyStore | toString) "KMIP") (not $hasKMIP) }}
+        {{- fail "controlplane.localStorage.encryption.keyStore KMIP needs kmip.endpoint and kmip.credentialsSecretRef.name" }}
+        {{- end }}
+        {{- if and $hasKMIP (not (and $kmip.endpoint $kmipSecret)) }}
+        {{- fail "controlplane.localStorage.encryption.kmip needs both kmip.endpoint and kmip.credentialsSecretRef.name" }}
+        {{- end }}
+        {{- if .keyStore }}
+        # Volumes created from now on are encrypted, under a key-encryption
+        # key kept in this store.
+        encryption:
+          keyStore: {{ .keyStore | quote }}
+          {{- with .recoveryKey }}
+          recoveryKey: {{ . | quote }}
+          {{- end }}
+          {{- if $hasKMIP }}
+          kmip:
+            endpoint: {{ $kmip.endpoint | quote }}
+            {{- with $kmip.keyName }}
+            keyName: {{ . | quote }}
+            {{- end }}
+            credentialsSecretRef:
+              name: {{ $kmipSecret | quote }}
+            {{- with $kmip.keyExchange }}
+            keyExchange: {{ . | quote }}
+            {{- end }}
+          {{- end }}
+        {{- end }}
+        {{- end }}
+      {{- end }}
       # The chart states both halves explicitly rather than leaving the CR's
       # defaults to decide. The CR defaults to serving TLS, and the chart's
       # tls.enabled defaults to off, and a release that said nothing would get
@@ -188,6 +236,16 @@ spec:
       {{- if .Values.controlplane.local.adminTokenSecretRef }}
       adminTokenSecretRef:
         name: {{ .Values.controlplane.local.adminTokenSecretRef | quote }}
+      {{- end }}
+      {{- with .Values.controlplane.local.peerAPI }}
+      {{- if .expose }}
+      peerAPI:
+        expose: {{ .expose | quote }}
+        port: {{ .port | default 15000 }}
+        {{- if .advertisedAddress }}
+        advertisedAddress: {{ .advertisedAddress | quote }}
+        {{- end }}
+      {{- end }}
       {{- end }}
       {{- if .Values.controlplane.local.eksRoleARN }}
       eksRoleARN: {{ .Values.controlplane.local.eksRoleARN | quote }}

@@ -248,7 +248,7 @@ func (r *SimplyblockDriverReconciler) Reconcile(ctx context.Context, req ctrl.Re
 			r.setStatus(ctx, &d, simplyblockv1alpha2.SimplyblockDriverPhaseInstalling, err.Error())
 	}
 
-	met, err := r.apply(ctx, effective)
+	met, changed, err := r.apply(ctx, effective)
 	if err != nil {
 		return ctrl.Result{}, err
 	}
@@ -261,7 +261,9 @@ func (r *SimplyblockDriverReconciler) Reconcile(ctx context.Context, req ctrl.Re
 	if err := r.reconcileSnapshotMetadata(ctx, effective); err != nil {
 		return ctrl.Result{}, err
 	}
-	logger.V(1).Info("applied the driver deployment", "driver", names(&d).csiDriver, "adopted", met)
+	if changed {
+		logger.V(1).Info("applied the driver deployment", "driver", names(&d).csiDriver, "adopted", met)
+	}
 
 	mdsRetry, err := r.refreshMDS(ctx, &d)
 	if err != nil {
@@ -554,24 +556,25 @@ func (r *SimplyblockDriverReconciler) desired(
 // leaving the object owned by nobody.
 
 // apply writes every object of the set and reports whether any of them was
-// already there. The apply is a server-side apply under a stable field manager,
-// which is what lets the same call create an object that is absent and take the
-// fields of one a Helm release left behind.
+// already there, and whether the pass changed anything in the cluster. The
+// apply is a server-side apply under a stable field manager, which is what lets
+// the same call create an object that is absent and take the fields of one a
+// Helm release left behind.
 func (r *SimplyblockDriverReconciler) apply(
 	ctx context.Context, d *simplyblockv1alpha2.SimplyblockDriver,
-) (metExisting bool, err error) {
+) (metExisting, changed bool, err error) {
 	image, err := driverImage(d)
 	if err != nil {
-		return false, err
+		return false, false, err
 	}
 	objects, err := r.desired(ctx, d, image)
 	if err != nil {
-		return false, err
+		return false, false, err
 	}
 	for _, obj := range objects {
-		fromHelm, existed, err := r.inspectExisting(ctx, obj)
+		fromHelm, existed, before, err := r.inspectExisting(ctx, obj)
 		if err != nil {
-			return false, err
+			return false, false, err
 		}
 		metExisting = metExisting || existed
 
@@ -583,44 +586,59 @@ func (r *SimplyblockDriverReconciler) apply(
 		}
 
 		if err := setOwnership(d, obj, r.Scheme); err != nil {
-			return false, fmt.Errorf("set ownership on %T %s: %w", obj, obj.GetName(), err)
+			return false, false, fmt.Errorf("set ownership on %T %s: %w", obj, obj.GetName(), err)
 		}
 		cfg, err := r.applyConfiguration(obj)
 		if err != nil {
-			return false, fmt.Errorf("encode %T %s for apply: %w", obj, obj.GetName(), err)
+			return false, false, fmt.Errorf("encode %T %s for apply: %w", obj, obj.GetName(), err)
 		}
 		if err := r.Apply(ctx, cfg, fieldOwner, client.ForceOwnership); err != nil {
-			return false, fmt.Errorf("apply %T %s: %w", obj, obj.GetName(), err)
+			return false, false, fmt.Errorf("apply %T %s: %w", obj, obj.GetName(), err)
 		}
+		// A server-side apply that changes nothing leaves the resourceVersion
+		// where it was, so a new one in the response is a write.
+		changed = changed || !existed || appliedResourceVersion(cfg) != before
 
 		// Only once the apply has landed, so that an object is never left
 		// carrying neither the release's claim nor this controller's.
 		if fromHelm {
 			patch := client.RawPatch(types.MergePatchType, helmMetadataRemovalPatch())
 			if err := r.Patch(ctx, obj, patch); err != nil {
-				return false, fmt.Errorf("remove Helm metadata from %T %s: %w", obj, obj.GetName(), err)
+				return false, false, fmt.Errorf("remove Helm metadata from %T %s: %w", obj, obj.GetName(), err)
 			}
+			changed = true
 		}
 	}
-	return metExisting, nil
+	return metExisting, changed, nil
+}
+
+// appliedResourceVersion is the resourceVersion the apiserver answered an apply
+// with, which the client decodes back into the configuration it sent. It is
+// empty for a configuration that does not carry one.
+func appliedResourceVersion(cfg runtime.ApplyConfiguration) string {
+	if o, ok := cfg.(interface{ GetResourceVersion() string }); ok {
+		return o.GetResourceVersion()
+	}
+	return ""
 }
 
 // inspectExisting reads back what is already in the cluster under an object's
-// name, without disturbing the object about to be applied.
+// name, without disturbing the object about to be applied. resourceVersion is
+// the live object's, against which apply tells whether it wrote anything.
 func (r *SimplyblockDriverReconciler) inspectExisting(
 	ctx context.Context, obj client.Object,
-) (fromHelm, existed bool, err error) {
+) (fromHelm, existed bool, resourceVersion string, err error) {
 	current, ok := obj.DeepCopyObject().(client.Object)
 	if !ok {
-		return false, false, fmt.Errorf("%T is not a client.Object", obj)
+		return false, false, "", fmt.Errorf("%T is not a client.Object", obj)
 	}
 	if err := r.Get(ctx, client.ObjectKeyFromObject(obj), current); err != nil {
 		if errors.IsNotFound(err) {
-			return false, false, nil
+			return false, false, "", nil
 		}
-		return false, false, fmt.Errorf("read %T %s: %w", obj, obj.GetName(), err)
+		return false, false, "", fmt.Errorf("read %T %s: %w", obj, obj.GetName(), err)
 	}
-	return carriesHelmMetadata(current), true, nil
+	return carriesHelmMetadata(current), true, current.GetResourceVersion(), nil
 }
 
 // TODO(simplyblockdriver): decide who seeds a SimplyblockDriver's spec from a

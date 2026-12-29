@@ -39,12 +39,17 @@ func (ns *Server) NodePublishVolume(
 		return nil, status.Error(codes.Internal, err.Error())
 	}
 
-	// A pNFS volume is bound straight from its staging mount: it has no volume
-	// stack, so the plan below cannot be built for one.
+	// A pNFS volume is bound from its staging mount, and its stack is only the
+	// backing namespace, so the plan below is not the one built for it.
 	if isPNFSVolume(volumeContext) {
 		if err := ns.publishPNFSVolume(ctx, req, getStagingTargetPath(req)); err != nil {
 			klog.Errorf("failed to publish pNFS volume %s: %v", volumeID, err)
 			return nil, status.Error(codes.Internal, err.Error())
+		}
+		// Tracked like a block volume, so a loss of every path of its namespace
+		// restarts an opted-in pod, whose publish heals it.
+		if ns.guardian != nil {
+			ns.registerPNFSPublish(volumeID, volumeContext, req.GetTargetPath())
 		}
 		return &csi.NodePublishVolumeResponse{}, nil
 	}

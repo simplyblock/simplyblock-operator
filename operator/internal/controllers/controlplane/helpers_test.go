@@ -26,6 +26,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
 	"github.com/simplyblock/atlas/ptr"
+	simplyblockv1alpha1 "github.com/simplyblock/simplyblock-operator/api/v1alpha1"
 	simplyblockv1alpha2 "github.com/simplyblock/simplyblock-operator/api/v1alpha2"
 )
 
@@ -42,6 +43,8 @@ func testScheme(t *testing.T) *runtime.Scheme {
 	for _, add := range []func(*runtime.Scheme) error{
 		clientgoscheme.AddToScheme,
 		simplyblockv1alpha2.AddToScheme,
+		// The peer trust bundle is built from ReplicationPairs, a v1alpha1 kind.
+		simplyblockv1alpha1.AddToScheme,
 	} {
 		if err := add(scheme); err != nil {
 			t.Fatalf("build the scheme: %v", err)

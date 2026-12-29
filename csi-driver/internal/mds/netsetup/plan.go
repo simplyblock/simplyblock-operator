@@ -34,6 +34,10 @@ const NFSPort = 2049
 // It is not forwarded: only the runner reaches it, across the bridge.
 const AgentPort = 7070
 
+// AgentMetricsPort is where the guest agent serves /metrics, reached like
+// AgentPort. The runner serves it on the pod.
+const AgentMetricsPort = 7072
+
 const (
 	bridgeName = "mds-br0"
 	tapName    = "mds-tap0"

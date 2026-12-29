@@ -568,6 +568,7 @@ spec:
                           enum:
                             - Analyzed
                             - Failed
+                            - Missing
                           type: string
                       required:
                         - state

@@ -53,12 +53,13 @@ type NodeConfig struct {
 	Filesystem layers.FilesystemOps
 
 	// PriorFormat answers what a volume is recorded as carrying, from a record
-	// kept away from the device itself, and is consulted only when the device
-	// reads blank. It is what stands between a probe that failed and a volume
+	// kept away from the device itself, and which volume the record was written
+	// for (layers.RecordOwner). It is consulted only when the device reads
+	// blank. It is what stands between a probe that failed and a volume
 	// that gets reformatted, so a consumer holding such a record should pass it:
 	// the CSI driver reads the volume's claim. A consumer that keeps none leaves
 	// it nil, and the reading decides alone.
-	PriorFormat func(ctx context.Context, volume Volume) (string, error)
+	PriorFormat func(ctx context.Context, volume Volume) (layers.PriorRecord, error)
 
 	// Mapper runs the device-mapper commands of the dmLinear indirection, and
 	// defaults to the host's dmsetup.
@@ -163,11 +164,11 @@ func (n *Node) filesystem(volume Volume) volstack.Layer {
 // A node keeping no record contributes nothing, rather than a function that
 // answers with an empty string, so that the layer can tell a consumer without a
 // record from one whose record is empty.
-func (n *Node) priorFormat(volume Volume) func(context.Context) (string, error) {
+func (n *Node) priorFormat(volume Volume) func(context.Context) (layers.PriorRecord, error) {
 	if n.cfg.PriorFormat == nil {
 		return nil
 	}
-	return func(ctx context.Context) (string, error) {
+	return func(ctx context.Context) (layers.PriorRecord, error) {
 		return n.cfg.PriorFormat(ctx, volume)
 	}
 }

@@ -30,6 +30,7 @@ import (
 
 	"github.com/simplyblock/atlas/ptr"
 	simplyblockv1alpha2 "github.com/simplyblock/simplyblock-operator/api/v1alpha2"
+	"github.com/simplyblock/simplyblock-operator/internal/csisidecars"
 )
 
 func withSnapshotMetadata(d *simplyblockv1alpha2.SimplyblockDriver) *simplyblockv1alpha2.SimplyblockDriver {
@@ -104,8 +105,8 @@ func TestSnapshotMetadataSidecarIsAddressedToThisDriverOverTLS(t *testing.T) {
 		t.Fatal("no snapshot-metadata sidecar")
 	}
 
-	if got.sidecar.Image != defaultSnapshotMetadataImage {
-		t.Errorf("image = %q, want the pinned %q", got.sidecar.Image, defaultSnapshotMetadataImage)
+	if got.sidecar.Image != csisidecars.SnapshotMetadata {
+		t.Errorf("image = %q, want the pinned %q", got.sidecar.Image, csisidecars.SnapshotMetadata)
 	}
 	for flag, want := range map[string]string{
 		"--csi-address": controllerSocketPath,

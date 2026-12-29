@@ -201,6 +201,10 @@ func (c *StorageDeviceCollector) publishPhase(
 			WithLabelValues(cluster, device.Spec.NodeRef, device.Name, string(phase)).
 			Set(value)
 	}
+	// Which backend device the object is (deviceInfo).
+	if device.Spec.DeviceID != "" {
+		deviceInfo.WithLabelValues(cluster, device.Spec.NodeRef, device.Name, device.Spec.DeviceID).Set(1)
+	}
 }
 
 // publishOccupancy reads what each device holds and publishes it, warning about
