@@ -41,7 +41,9 @@ const (
 	// another node of its worker has one already: one add covers every socket
 	// of a worker, so the add of that node is taken to be producing this one
 	// too. For a node that replaces a removed one it is not, and the message
-	// says what the node then does, so that the wait is not a silent one.
+	// says what the node then does, so that the wait is not a silent one. It
+	// is emitted only when no add is in flight: while one is, the node is an
+	// ordinary socket of a worker being added.
 	WorkerAlreadyAdded = "WorkerAlreadyAdded"
 
 	// WorkerAway is the machine this node is being added to being not Ready or

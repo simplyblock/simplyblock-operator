@@ -681,7 +681,7 @@ func (r *StorageNodeReconciler) awaitSlot(
 
 	// One POST adds every socket of the worker, so a sibling at Posting or beyond
 	// means the worker has been claimed.
-	if r.workerClaimedBySibling(node, siblings) {
+	if r.workerClaimedBySibling(node, cluster, siblings) {
 		return stepResolving, true, nil
 	}
 
@@ -793,8 +793,14 @@ func (r *StorageNodeReconciler) awaitSlot(
 // runs beside a node that replaces a removed one. The second gets no node from
 // the sibling's add, and Resolving asks for one once no add is in flight, with
 // nothing on the node to say why it waited.
+//
+// The two are told apart by the add: while one is in flight the sibling's add
+// may still be producing this node, which is every multi-socket add, and
+// nothing is said. With none in flight the add that gave the sibling its node
+// is over, and that is the wait the event explains.
 func (r *StorageNodeReconciler) workerClaimedBySibling(
-	node *simplyblockv1alpha2.StorageNode, siblings []simplyblockv1alpha2.StorageNode,
+	node *simplyblockv1alpha2.StorageNode, cluster *simplyblockv1alpha2.StorageCluster,
+	siblings []simplyblockv1alpha2.StorageNode,
 ) bool {
 	for i := range siblings {
 		sibling := &siblings[i]
@@ -802,10 +808,11 @@ func (r *StorageNodeReconciler) workerClaimedBySibling(
 			!claimedWorker(sibling) {
 			continue
 		}
-		if sibling.Status.UUID != "" {
+		if sibling.Status.UUID != "" && !addInFlight(cluster) {
 			r.emit(node, corev1.EventTypeNormal, WorkerAlreadyAdded, fmt.Sprintf(
-				"worker %s already has StorageNode %s, whose add covered every socket of the worker; "+
-					"this node waits for its own node from that add, and asks for one when no add is in flight",
+				"worker %s already has StorageNode %s, whose add covered every socket of the worker, "+
+					"and no add is in flight. This node looks for its own node from that add, "+
+					"and asks for one if there is none",
 				node.Spec.WorkerNode, sibling.Name))
 		}
 		return true

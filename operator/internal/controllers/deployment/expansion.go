@@ -859,6 +859,14 @@ func builtFor(
 
 // fillsSlot reports whether node is the cluster's node in this slot of worker.
 // A removed node fills nothing: its object stays, and the worker is free.
+//
+// A node that is being deleted still fills its slot. Its backend node is on
+// the worker until the deletion is through, and a replacement created beside
+// it would post an add against a worker that still runs the node it replaces.
+// The slot is owed again once the object is gone (builtFor). The device claims
+// skip a node being deleted (deviceclaim.Conflicts), which is a different
+// question: whether its devices may be named by another node, not whether its
+// place may be taken.
 func fillsSlot(node *simplyblockv1alpha2.StorageNode, cluster, worker string, slot int32) bool {
 	return node.Spec.ClusterRef == cluster &&
 		node.Spec.WorkerNode == worker &&

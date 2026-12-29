@@ -74,3 +74,37 @@ func TestAReplacementBesideARunningNodeOfItsWorkerSaysWhatItWaitsFor(t *testing.
 		t.Error("nothing says that the node waits on the add of its worker's other node, which is over")
 	}
 }
+
+// While an add is in flight, a node behind another socket of the worker is the
+// ordinary case: the add that gave its sibling a node is still producing this
+// one. It is sent to wait as before and says nothing, so that the event stays
+// what it is for, the node that waits on an add that is over.
+func TestANodeBesideARunningNodeSaysNothingWhileAnAddIsInFlight(t *testing.T) {
+	r, node, cluster := aQueueWithABackendNode(t, nil)
+	cluster.Status.Tasks = []simplyblockv1alpha2.ClusterTask{
+		{ID: "task-1", Type: nodeAddTask, Status: "running"},
+	}
+	sibling := addedNode("w1", "")
+	sibling.Name = "c-w1-1"
+	sibling.Spec.Slot = ptr.To(int32(1))
+	sibling.Status.Phase = simplyblockv1alpha2.StorageNodePhaseOnline
+	if err := r.Create(context.Background(), sibling); err != nil {
+		t.Fatalf("creating the other node of the worker: %v", err)
+	}
+
+	next, done, err := r.awaitSlot(context.Background(), node, cluster)
+	if err != nil {
+		t.Fatalf("awaitSlot: %v", err)
+	}
+	if !done || next != stepResolving {
+		t.Fatalf("the node was sent to %s, want %s as before", next, stepResolving)
+	}
+
+	select {
+	case event := <-r.Recorder.(*events.FakeRecorder).Events:
+		if strings.Contains(event, WorkerAlreadyAdded) {
+			t.Errorf("a node of an add still in flight announced %q", event)
+		}
+	default:
+	}
+}
