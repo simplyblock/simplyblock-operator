@@ -194,6 +194,21 @@ func TestAMarkArrivingInTheCacheWakesTheClustersPass(t *testing.T) {
 	}
 }
 
+// The release finds the marked workers among those the cache shows labeled. A
+// worker whose label was removed and whose mark stayed (the release of the
+// worker a node left, or a label removed by hand) is labeled again under the
+// same mark, and that write woke no pass: a Migrate that ended before it
+// reached the cache left the worker labeled until something else happened.
+func TestALabelArrivingOnAMarkedWorkerWakesTheClustersPass(t *testing.T) {
+	wakes := markedAsPreparedNow()
+	unlabeled, labeled := aPreparedTarget(), aPreparedTarget()
+	unlabeled.Labels = nil
+
+	if !wakes.Update(event.UpdateEvent{ObjectOld: unlabeled, ObjectNew: labeled}) {
+		t.Error("a marked worker that was just labeled did not wake the pass")
+	}
+}
+
 // Every kubelet rewrites its Node every few minutes, and none of that is a
 // reason to run the pass: only the mark being written is.
 func TestAWorkerChangingWithoutANewMarkWakesNoPass(t *testing.T) {

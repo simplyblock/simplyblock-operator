@@ -766,6 +766,13 @@ func (r *StorageNodeWorkloadReconciler) migrationTargets(
 // the mark of a Migrate's preparation, which is every marked worker when the
 // operator starts, or one whose mark was just written or changed.
 //
+// So is a marked worker whose storage-plane label was just written or changed.
+// The release looks for the mark among the workers the cache shows labeled,
+// and a mark can be on a worker without the label: the release of a worker a
+// node left removes the label alone, and so does an administrator. Labeled
+// again by a Migrate, the worker gets the mark it already has, and it is the
+// label arriving that makes it one the release can find.
+//
 // Nothing else about a worker wakes the pass. A kubelet rewrites its Node's
 // status every few minutes on every machine of the Kubernetes cluster, and a
 // mark that is going or gone leaves nothing to release.
@@ -776,11 +783,20 @@ func markedAsPreparedNow() predicate.Predicate {
 		}
 		return object.GetAnnotations()[AnnotationPreparedByMigrate]
 	}
+	plane := func(object client.Object) string {
+		if object == nil {
+			return ""
+		}
+		return object.GetLabels()[atlaskube.LabelStorageNodeSet]
+	}
 	return predicate.Funcs{
 		CreateFunc: func(e event.CreateEvent) bool { return mark(e.Object) != "" },
 		UpdateFunc: func(e event.UpdateEvent) bool {
 			now := mark(e.ObjectNew)
-			return now != "" && now != mark(e.ObjectOld)
+			if now == "" {
+				return false
+			}
+			return now != mark(e.ObjectOld) || plane(e.ObjectNew) != plane(e.ObjectOld)
 		},
 		DeleteFunc:  func(event.DeleteEvent) bool { return false },
 		GenericFunc: func(event.GenericEvent) bool { return false },
