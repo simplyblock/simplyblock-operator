@@ -8,16 +8,20 @@ package deployment
 
 import (
 	"context"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
+	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/client-go/tools/events"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
 	simplyblockv1alpha2 "github.com/simplyblock/simplyblock-operator/api/v1alpha2"
 	discoverypkg "github.com/simplyblock/simplyblock-operator/internal/discovery"
+	"github.com/simplyblock/simplyblock-operator/internal/nodeprobe"
 )
 
 func storageClusterNamed(namespace, name string) *simplyblockv1alpha2.StorageCluster {
@@ -43,7 +47,7 @@ func draftFindings(t *testing.T, spec *simplyblockv1alpha2.DiscoverSpec, existin
 	if finding == nil {
 		return nil
 	}
-	return []discoverypkg.Finding{*finding}
+	return []discoverypkg.Finding{finding.finding()}
 }
 
 // A run that names no cluster drafts a new one. Beside a cluster that already
@@ -99,5 +103,180 @@ func TestAClusterBeingDeletedIsNotReported(t *testing.T) {
 
 	if found := draftFindings(t, &simplyblockv1alpha2.DiscoverSpec{}, leaving); len(found) != 0 {
 		t.Errorf("a cluster that is being deleted was reported: %v", found)
+	}
+}
+
+// aRunThatWrites is the fleet-02 run, about to write its draft into a namespace
+// that holds whatever existing lists.
+func aRunThatWrites(
+	t *testing.T, existing ...client.Object,
+) (*OperatorOpsReconciler, *simplyblockv1alpha2.OperatorOps, *events.FakeRecorder) {
+	t.Helper()
+	var fleet *discoveryCase
+	for _, c := range loadDiscoveryCases(t) {
+		// The name is a path, and it is read with the separators of the
+		// machine the tests run on.
+		if strings.HasSuffix(filepath.ToSlash(c.Name), "fleet/fleet-02-three-uniform-workers") {
+			fleet = &c
+		}
+	}
+	if fleet == nil {
+		t.Fatal("the fleet-02 case is missing")
+	}
+	scheme := opsScheme(t)
+	ops := fleet.Ops.DeepCopy()
+	for _, object := range existing {
+		object.SetNamespace(ops.Namespace)
+	}
+	recorder := events.NewFakeRecorder(1024)
+	objects := append(append(fleet.Objects, ops), existing...)
+	return &OperatorOpsReconciler{
+		Client: fake.NewClientBuilder().WithScheme(scheme).WithObjects(objects...).
+			WithStatusSubresource(ops).Build(),
+		Scheme: scheme, Recorder: recorder, ProbeImage: opsImage,
+	}, ops, recorder
+}
+
+func warnedBeside(recorder *events.FakeRecorder) bool {
+	for len(recorder.Events) > 0 {
+		line := <-recorder.Events
+		if strings.HasPrefix(line, corev1.EventTypeWarning) && strings.Contains(line, NewClusterBesideExisting) {
+			return true
+		}
+	}
+	return false
+}
+
+// The finding is on the run where a reviewer reads it: in status.message, which
+// stays, and as a Warning event, which is gone within the hour.
+func TestTheRunsMessageCarriesTheWarningBesideAnExistingCluster(t *testing.T) {
+	r, ops, recorder := aRunThatWrites(t, storageClusterNamed("", "cluster-a"))
+
+	if _, err := r.write(context.Background(), ops); err != nil {
+		t.Fatalf("write: %v", err)
+	}
+	for _, want := range []string{"WARNING", "cluster-a", "spec.discover.clusterRef"} {
+		if !strings.Contains(ops.Status.Message, want) {
+			t.Errorf("status.message is %q, and it does not carry %q", ops.Status.Message, want)
+		}
+	}
+	if strings.Contains(ops.Status.Message, ". the draft") {
+		t.Errorf("status.message carries the event's sentence: %q", ops.Status.Message)
+	}
+	if !warnedBeside(recorder) {
+		t.Error("no Warning event carried the finding")
+	}
+}
+
+// Regression: review of simplyblock-operator#1317. The usual way to find the
+// document already there is this same run: it created the draft, its status
+// update failed, and write ran again. The second pass dropped the warning, so
+// status.message never carried it.
+func TestTheWarningSurvivesAPassThatFindsTheRunsOwnDraft(t *testing.T) {
+	r, ops, recorder := aRunThatWrites(t, storageClusterNamed("", "cluster-a"))
+	again := ops.DeepCopy()
+
+	if _, err := r.write(context.Background(), ops); err != nil {
+		t.Fatalf("write: %v", err)
+	}
+	for len(recorder.Events) > 0 {
+		<-recorder.Events
+	}
+	// The pass after a status update that failed: the run as it was read
+	// before, and the draft in place.
+	if _, err := r.write(context.Background(), again); err != nil {
+		t.Fatalf("write again: %v", err)
+	}
+	if !strings.Contains(again.Status.Message, "WARNING") || !strings.Contains(again.Status.Message, "cluster-a") {
+		t.Errorf("status.message after the second pass is %q, and the warning is gone", again.Status.Message)
+	}
+	if !warnedBeside(recorder) {
+		t.Error("the second pass raised no Warning event for the finding")
+	}
+}
+
+// A document under the run's name that is not its unapproved draft of a new
+// cluster is another matter: it may be approved, and the cluster it made may be
+// the one the finding would name.
+func TestADocumentThatIsNotTheRunsDraftCarriesNoWarning(t *testing.T) {
+	for name, change := range map[string]func(*simplyblockv1alpha2.ClusterDeploymentConfig){
+		"approved":            func(c *simplyblockv1alpha2.ClusterDeploymentConfig) { c.Spec.Approved = true },
+		"another run's":       func(c *simplyblockv1alpha2.ClusterDeploymentConfig) { c.Labels[nodeprobe.LabelRun] = "another-run" },
+		"a growth document's": func(c *simplyblockv1alpha2.ClusterDeploymentConfig) { c.Spec.ClusterRef = "cluster-a" },
+	} {
+		t.Run(name, func(t *testing.T) {
+			r, ops, recorder := aRunThatWrites(t, storageClusterNamed("", "cluster-a"))
+			standing := &simplyblockv1alpha2.ClusterDeploymentConfig{ObjectMeta: metav1.ObjectMeta{
+				Name: configNamePrefix + ops.Name, Namespace: ops.Namespace,
+				Labels: map[string]string{nodeprobe.LabelRun: ops.Name},
+			}}
+			change(standing)
+			if err := r.Create(context.Background(), standing); err != nil {
+				t.Fatalf("write the standing document: %v", err)
+			}
+
+			if _, err := r.write(context.Background(), ops); err != nil {
+				t.Fatalf("write: %v", err)
+			}
+			if strings.Contains(ops.Status.Message, "WARNING") {
+				t.Errorf("status.message warns about a document the run did not draft: %q", ops.Status.Message)
+			}
+			if warnedBeside(recorder) {
+				t.Error("a Warning event was raised for a document the run did not draft")
+			}
+		})
+	}
+}
+
+// An approved document of a new cluster whose StorageCluster does not exist yet
+// is a cluster on its way. A growth run started right after the approval is
+// when the missing clusterRef is most likely.
+func TestAnApprovedDocumentWhoseClusterIsNotThereYetIsReported(t *testing.T) {
+	approved := &simplyblockv1alpha2.ClusterDeploymentConfig{
+		ObjectMeta: metav1.ObjectMeta{Namespace: opsNamespace, Name: "discovered-first"},
+		Spec:       simplyblockv1alpha2.ClusterDeploymentConfigSpec{Approved: true},
+	}
+	draft := &simplyblockv1alpha2.ClusterDeploymentConfig{
+		ObjectMeta: metav1.ObjectMeta{Namespace: opsNamespace, Name: "discovered-draft"},
+	}
+	growth := &simplyblockv1alpha2.ClusterDeploymentConfig{
+		ObjectMeta: metav1.ObjectMeta{Namespace: opsNamespace, Name: "discovered-growth"},
+		Spec:       simplyblockv1alpha2.ClusterDeploymentConfigSpec{Approved: true, ClusterRef: "cluster-a"},
+	}
+	built := &simplyblockv1alpha2.ClusterDeploymentConfig{
+		ObjectMeta: metav1.ObjectMeta{Namespace: opsNamespace, Name: "discovered-built"},
+		Spec:       simplyblockv1alpha2.ClusterDeploymentConfigSpec{Approved: true},
+		Status:     simplyblockv1alpha2.ClusterDeploymentConfigStatus{ClusterRef: "cluster-gone"},
+	}
+
+	found := draftFindings(t, &simplyblockv1alpha2.DiscoverSpec{}, approved, draft, growth, built)
+
+	if len(found) != 1 {
+		t.Fatalf("findings = %+v, want one naming the approved document", found)
+	}
+	if !strings.Contains(found[0].Message, "discovered-first") {
+		t.Errorf("the finding is %q, and it does not name the approved document", found[0].Message)
+	}
+	for _, other := range []string{"discovered-draft", "discovered-growth", "discovered-built"} {
+		if strings.Contains(found[0].Message, other) {
+			t.Errorf("the finding names %s, which is no cluster on its way: %q", other, found[0].Message)
+		}
+	}
+}
+
+// The message of a run is one line in a column, so a long list is cut.
+func TestALongListOfClustersIsCut(t *testing.T) {
+	var existing []client.Object
+	for _, name := range []string{"a", "b", "c", "d", "e", "f", "g", "h"} {
+		existing = append(existing, storageClusterNamed(opsNamespace, "cluster-"+name))
+	}
+
+	found := draftFindings(t, &simplyblockv1alpha2.DiscoverSpec{}, existing...)
+
+	if len(found) != 1 {
+		t.Fatalf("findings = %+v, want one", found)
+	}
+	if !strings.Contains(found[0].Message, "cluster-e, and 3 more") || strings.Contains(found[0].Message, "cluster-f") {
+		t.Errorf("the finding is %q, want the first five names and a count of the rest", found[0].Message)
 	}
 }
