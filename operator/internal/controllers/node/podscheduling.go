@@ -22,6 +22,8 @@ package node
 import (
 	"context"
 	"slices"
+	"strconv"
+	"strings"
 
 	corev1 "k8s.io/api/core/v1"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -55,72 +57,179 @@ const objectNameField = "metadata.name"
 // An unreadable pod list says nothing, because the alternative is announcing a
 // scheduling failure on the strength of not having looked.
 func (r *StorageNodeReconciler) reportPodScheduling(
-	ctx context.Context, node *simplyblockv1alpha2.StorageNode,
+	ctx context.Context,
+	node *simplyblockv1alpha2.StorageNode,
+	cluster *simplyblockv1alpha2.StorageCluster,
 ) {
-	kinds := []struct {
-		name   string
-		labels client.MatchingLabels
-	}{
-		{"storage-node pod", client.MatchingLabels{
-			kube.LabelApp:                kube.AppStorageNode,
-			kube.LabelSimplyblockCluster: node.Spec.ClusterRef,
-		}},
+	// The agent's pod is a DaemonSet's, which names its worker by the Node's
+	// name and by nothing else.
+	agents := client.MatchingLabels{
+		kube.LabelApp:                kube.AppStorageNode,
+		kube.LabelSimplyblockCluster: node.Spec.ClusterRef,
 	}
-	// An SPDK pod is selected by its role alone, because its cluster label
-	// carries the backend's UUID, which a node that is still being added may
-	// not be able to name. Nothing on it says which node of a worker it is for
-	// either, and a worker can carry several. So only a node that can be
-	// waiting for a pod of its own reads it (awaitsItsSpdkPod).
-	if awaitsItsSpdkPod(node.Status.Phase) {
-		kinds = append(kinds, struct {
-			name   string
-			labels client.MatchingLabels
-		}{"SPDK pod", client.MatchingLabels{utils.LabelRole: utils.LabelSpdkProxyRole}})
+	if r.announceRefusedPod(ctx, node, "storage-node pod", agents,
+		[]string{node.Spec.WorkerNode}, nil) {
+		return
 	}
-	workers := r.workerNames(ctx, node.Spec.WorkerNode)
-	for _, kind := range kinds {
-		var pods corev1.PodList
-		if err := r.List(ctx, &pods, client.InNamespace(node.Namespace), kind.labels); err != nil {
-			continue
-		}
-		for i := range pods.Items {
-			pod := &pods.Items[i]
-			// A pod on its way out keeps the condition it had, and says nothing
-			// about the one that replaces it.
-			if !pod.DeletionTimestamp.IsZero() || !slices.Contains(workers, podWorker(pod)) {
-				continue
-			}
-			message, refused := podSchedulingRefusal(pod)
-			if !refused {
-				continue
-			}
-			r.emit(node, corev1.EventTypeWarning, PodSchedulingFailed,
-				"the "+kind.name+" "+pod.Name+" cannot be placed on "+
-					node.Spec.WorkerNode+": "+message)
-			return
-		}
+
+	// An SPDK pod exists only for a cluster the control plane has created: the
+	// operator posts a node add with the cluster's UUID, and the control plane
+	// labels the pod with it. Until there is one, no SPDK pod is this cluster's.
+	if cluster == nil || cluster.Status.UUID == "" {
+		return
 	}
+	mine, read := r.spdkPodOfNode(ctx, node, cluster)
+	if !read {
+		return
+	}
+	r.announceRefusedPod(ctx, node, "SPDK pod",
+		client.MatchingLabels{utils.LabelRole: utils.LabelSpdkProxyRole},
+		r.workerNames(ctx, node.Spec.WorkerNode), mine)
 }
 
-// awaitsItsSpdkPod reports whether a node in this phase can be waiting for an
-// SPDK pod of its own: before the operator has set a phase, while the node is
-// added or restarted (Pending, Provisioning), and Failed, which is also a
-// provisioning that does not complete.
+// announceRefusedPod announces the first pod of the selection that is pinned to
+// one of the worker's names, passes mine where one is given, and has been
+// refused by the scheduler. It reports whether it announced one.
+func (r *StorageNodeReconciler) announceRefusedPod(
+	ctx context.Context,
+	node *simplyblockv1alpha2.StorageNode,
+	kind string,
+	labels client.MatchingLabels,
+	workers []string,
+	mine func(*corev1.Pod) bool,
+) bool {
+	var pods corev1.PodList
+	if err := r.List(ctx, &pods, client.InNamespace(node.Namespace), labels); err != nil {
+		return false
+	}
+	for i := range pods.Items {
+		pod := &pods.Items[i]
+		// A pod on its way out keeps the condition it had, and says nothing
+		// about the one that replaces it.
+		if !pod.DeletionTimestamp.IsZero() || !slices.Contains(workers, podWorker(pod)) {
+			continue
+		}
+		if mine != nil && !mine(pod) {
+			continue
+		}
+		message, refused := podSchedulingRefusal(pod)
+		if !refused {
+			continue
+		}
+		r.emit(node, corev1.EventTypeWarning, PodSchedulingFailed,
+			"the "+kind+" "+pod.Name+" cannot be placed on "+
+				node.Spec.WorkerNode+": "+message)
+		return true
+	}
+	return false
+}
+
+// spdkPodOfNode is the test an SPDK pod on this node's worker has to pass to be
+// taken for this node's own. The second result is false when the node's
+// siblings could not be read, in which case nothing is said.
 //
-// The phases are listed rather than the serving ones excluded. Online and
-// Degraded both serve I/O, so they have their pod and a refused one on their
-// worker is a sibling's; Removing and Removed wait for none. Offline waits for
-// none either: it is the reading of suspended, offline, and a shutdown in
-// progress (phaseOf), and a restart is read as Provisioning from the moment
-// the control plane claims it, which is before it creates the pod. A node that
-// was shut down would otherwise carry its sibling's warning for as long as it
-// is down (second review of simplyblock-operator#1319). A phase added
+// A worker can carry several nodes, and the pod names its node only by the RPC
+// port in its app label. So the test has three parts.
+//
+// The cluster. Two clusters can share a namespace, and every pod carries the
+// UUID of its own (spdkPodCarriesCluster).
+//
+// The port, where the node knows its own: the pod of that port is the node's,
+// whatever its phase, and no other pod is. A node that is leaving is the
+// exception. Its port is free for the node that replaces it, so it announces
+// nothing.
+//
+// The phase, where the node does not know its port yet, which is a node being
+// added for the first time. It can only be waiting for a pod in the phases of
+// awaitsItsSpdkPod, and the pods of siblings that do know their port are theirs.
+// Two nodes of one worker that are both being added for the first time each
+// announce the other's pod: nothing tells those apart from here.
+func (r *StorageNodeReconciler) spdkPodOfNode(
+	ctx context.Context,
+	node *simplyblockv1alpha2.StorageNode,
+	cluster *simplyblockv1alpha2.StorageCluster,
+) (func(*corev1.Pod) bool, bool) {
+	nobodys := func(*corev1.Pod) bool { return false }
+	if isLeaving(node.Status.Phase) {
+		return nobodys, true
+	}
+	if port, known := rpcPortOf(node); known {
+		return func(pod *corev1.Pod) bool {
+			return spdkPodCarriesCluster(pod, cluster) && spdkPodPort(pod) == port
+		}, true
+	}
+	if !awaitsItsSpdkPod(node.Status.Phase) {
+		return nobodys, true
+	}
+	siblings, err := r.clusterNodeObjects(ctx, node)
+	if err != nil {
+		return nil, false
+	}
+	var taken []string
+	for i := range siblings {
+		sibling := &siblings[i]
+		if sibling.Name == node.Name || sibling.Spec.WorkerNode != node.Spec.WorkerNode ||
+			isLeaving(sibling.Status.Phase) {
+			continue
+		}
+		if port, known := rpcPortOf(sibling); known {
+			taken = append(taken, port)
+		}
+	}
+	return func(pod *corev1.Pod) bool {
+		return spdkPodCarriesCluster(pod, cluster) && !slices.Contains(taken, spdkPodPort(pod))
+	}, true
+}
+
+// isLeaving reports whether the node is being removed or has been. Such a node
+// waits for no pod, and the port it had may already be another node's.
+func isLeaving(phase simplyblockv1alpha2.StorageNodePhase) bool {
+	return phase == simplyblockv1alpha2.StorageNodePhaseRemoving ||
+		phase == simplyblockv1alpha2.StorageNodePhaseRemoved
+}
+
+// rpcPortOf is the node's RPC port as an SPDK pod's app label writes it. The
+// status carries it once the control plane has reported the node, so a restart
+// and a node that failed after it was online both know theirs.
+func rpcPortOf(node *simplyblockv1alpha2.StorageNode) (string, bool) {
+	if node.Status.Ports == nil || node.Status.Ports.Rpc == nil {
+		return "", false
+	}
+	return strconv.Itoa(int(*node.Status.Ports.Rpc)), true
+}
+
+// spdkPodPort is the RPC port an SPDK pod serves, read from its app label, and
+// empty for a pod that carries none.
+func spdkPodPort(pod *corev1.Pod) string {
+	port, _ := strings.CutPrefix(pod.Labels[spdkPodAppLabel], spdkPodAppPrefix)
+	return port
+}
+
+// spdkPodCarriesCluster reports whether the control plane created this SPDK pod
+// for the cluster.
+//
+// The pod's cluster label carries the full UUID. A control plane from before
+// the label wrote the cluster only into the pod's name, so a pod without the
+// label goes by its name, as it does where its address is published
+// (spdkPodOfCluster).
+func spdkPodCarriesCluster(pod *corev1.Pod, cluster *simplyblockv1alpha2.StorageCluster) bool {
+	if labeled, found := pod.Labels[clusterLabel]; found {
+		return labeled == cluster.Status.UUID
+	}
+	return spdkPodOfCluster(pod, cluster)
+}
+
+// awaitsItsSpdkPod reports whether a node that does not know its RPC port yet
+// can be waiting for an SPDK pod of its own: before the operator has set a
+// phase, while the node is added (Pending, Provisioning), and Failed, which is
+// also a provisioning that does not complete.
+//
+// The phases are listed rather than the serving ones excluded. A phase added
 // later is silent until it is listed here, which is the safe side: a warning on
 // the wrong node sends the administrator to a node that has nothing wrong.
-//
-// Two nodes of one worker that are both in a listed phase each announce the
-// other's pod. Nothing on the StorageNode names the RPC port the pod's name
-// carries, so the two cannot be told apart from here.
+// Online and Degraded serve I/O and Offline was shut down, and each of them
+// knows its port in practice, so this list is what remains for an object whose
+// status has lost it.
 func awaitsItsSpdkPod(phase simplyblockv1alpha2.StorageNodePhase) bool {
 	switch phase {
 	case "",
@@ -133,10 +242,10 @@ func awaitsItsSpdkPod(phase simplyblockv1alpha2.StorageNodePhase) bool {
 	}
 }
 
-// workerNames is what a pod may call the worker: the Node's name, and its
+// workerNames is what an SPDK pod may call the worker: the Node's name, and its
 // hostname label where the two differ, as they do on fleets whose nodes are
-// named by their FQDN. The SPDK pod is pinned by the label. A Node that cannot
-// be read leaves the name alone.
+// named by their FQDN. The control plane pins the SPDK pod by the label. A Node
+// that cannot be read leaves the name alone.
 func (r *StorageNodeReconciler) workerNames(ctx context.Context, worker string) []string {
 	names := []string{worker}
 	var object corev1.Node

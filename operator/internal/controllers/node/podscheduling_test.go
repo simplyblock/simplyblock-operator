@@ -12,6 +12,7 @@ package node
 
 import (
 	"context"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -112,6 +113,10 @@ func aSchedulingReporter(
 	apiClient := fake.NewClientBuilder().WithScheme(scheme).
 		WithObjects(objects...).
 		WithStatusSubresource(&simplyblockv1alpha2.StorageNode{}).
+		WithIndex(&simplyblockv1alpha2.StorageNode{}, clusterRefField,
+			func(o client.Object) []string {
+				return []string{o.(*simplyblockv1alpha2.StorageNode).Spec.ClusterRef}
+			}).
 		Build()
 
 	return &StorageNodeReconciler{
@@ -119,6 +124,24 @@ func aSchedulingReporter(
 		Scheme:   scheme,
 		Recorder: events.NewFakeRecorder(64),
 	}
+}
+
+// aCreatedCluster is the cluster of aHeldNode once the control plane has
+// created it. An SPDK pod exists only for such a cluster, and carries its UUID:
+// in full in its cluster label, and the first six characters in its name.
+func aCreatedCluster() *simplyblockv1alpha2.StorageCluster {
+	return &simplyblockv1alpha2.StorageCluster{
+		ObjectMeta: metav1.ObjectMeta{Name: "a-cluster", Namespace: "simplyblock"},
+		Status:     simplyblockv1alpha2.StorageClusterStatus{UUID: aClusterUUID},
+	}
+}
+
+const aClusterUUID = "b42229c1-7d0e-4c55-9a3f-0e6d5a1f2b3c"
+
+// reportScheduling runs the report as the reconcile of a node of a created
+// cluster does. The reconcile itself would go on to a node add.
+func reportScheduling(r *StorageNodeReconciler, node *simplyblockv1alpha2.StorageNode) {
+	r.reportPodScheduling(context.Background(), node, aCreatedCluster())
 }
 
 func reconcileNode(t *testing.T, r *StorageNodeReconciler,
@@ -214,6 +237,7 @@ func aPendingSpdkPod(worker, message string) *corev1.Pod {
 			Labels: map[string]string{
 				"app":           "spdk-app-4436",
 				utils.LabelRole: utils.LabelSpdkProxyRole,
+				clusterLabel:    aClusterUUID,
 			},
 		},
 		Spec: corev1.PodSpec{NodeSelector: map[string]string{corev1.LabelHostname: worker}},
@@ -238,7 +262,7 @@ func TestAnUnplaceableSpdkPodIsAnnouncedOnItsNode(t *testing.T) {
 	r := aSchedulingReporter(t, node, aStoragePod("worker-1"), aPendingSpdkPod("worker-1",
 		"0/7 nodes are available: 1 Insufficient memory, 6 node(s) didn't match Pod's node affinity/selector."))
 
-	reconcileNode(t, r, node)
+	reportScheduling(r, node)
 
 	var announcement string
 	for _, event := range drainReasons(r.Recorder.(*events.FakeRecorder)) {
@@ -263,7 +287,7 @@ func TestAnotherWorkersSpdkPodIsNotThisNodes(t *testing.T) {
 	r := aSchedulingReporter(t, node, aStoragePod("worker-1"),
 		aPendingSpdkPod("worker-2", "0/7 nodes are available: 1 Insufficient memory."))
 
-	reconcileNode(t, r, node)
+	reportScheduling(r, node)
 
 	if announced(r.Recorder.(*events.FakeRecorder), PodSchedulingFailed) {
 		t.Error("another worker's unplaceable SPDK pod was announced on this node")
@@ -280,7 +304,7 @@ func TestAPlacedSpdkPodIsAnnouncedNowhere(t *testing.T) {
 	}}}
 	r := aSchedulingReporter(t, node, aStoragePod("worker-1"), pod)
 
-	reconcileNode(t, r, node)
+	reportScheduling(r, node)
 
 	if announced(r.Recorder.(*events.FakeRecorder), PodSchedulingFailed) {
 		t.Error("a placed SPDK pod was announced as a scheduling failure")
@@ -308,7 +332,7 @@ func TestANodeThatWaitsForNoSpdkPodIsNotToldOfASiblings(t *testing.T) {
 			r := aSchedulingReporter(t, node, aStoragePod("worker-1"),
 				aPendingSpdkPod("worker-1", "0/7 nodes are available: 1 Insufficient memory."))
 
-			r.reportPodScheduling(context.Background(), node)
+			reportScheduling(r, node)
 
 			if announced(r.Recorder.(*events.FakeRecorder), PodSchedulingFailed) {
 				t.Errorf("a %s node was told of an unplaceable SPDK pod that cannot be its own", phase)
@@ -333,7 +357,7 @@ func TestANodeThatMayWaitForItsSpdkPodIsToldOfAnUnplaceableOne(t *testing.T) {
 			r := aSchedulingReporter(t, node, aStoragePod("worker-1"),
 				aPendingSpdkPod("worker-1", "0/7 nodes are available: 1 Insufficient memory."))
 
-			r.reportPodScheduling(context.Background(), node)
+			reportScheduling(r, node)
 
 			if !announced(r.Recorder.(*events.FakeRecorder), PodSchedulingFailed) {
 				t.Errorf("a node in phase %q was not told of its unplaceable SPDK pod", phase)
@@ -351,7 +375,7 @@ func TestAnSpdkPodOnItsWayOutIsAnnouncedNowhere(t *testing.T) {
 	pod.Finalizers = []string{"test.simplyblock.io/held"}
 	r := aSchedulingReporter(t, node, aStoragePod("worker-1"), pod)
 
-	reconcileNode(t, r, node)
+	reportScheduling(r, node)
 
 	if announced(r.Recorder.(*events.FakeRecorder), PodSchedulingFailed) {
 		t.Error("an SPDK pod that is being deleted was announced as a scheduling failure")
@@ -370,9 +394,186 @@ func TestAnSpdkPodPinnedByAHostnameLabelThatIsNotTheNodeNameIsAnnounced(t *testi
 	r := aSchedulingReporter(t, node, worker,
 		aPendingSpdkPod("worker-1", "0/7 nodes are available: 1 Insufficient memory."))
 
-	reconcileNode(t, r, node)
+	reportScheduling(r, node)
 
 	if !announced(r.Recorder.(*events.FakeRecorder), PodSchedulingFailed) {
 		t.Error("nothing announced the SPDK pod pinned by the worker's hostname label")
+	}
+}
+
+// Two clusters can share a namespace, and their SPDK pods share the role label.
+// The pod of the other cluster on a worker both use is not this node's.
+func TestAnSpdkPodOfAnotherClusterIsNotThisNodes(t *testing.T) {
+	node := aHeldNode()
+	pod := aPendingSpdkPod("worker-1", "0/7 nodes are available: 1 Insufficient memory.")
+	pod.Name = "snode-spdk-pod-4436-0c1d2e"
+	pod.Labels[clusterLabel] = "0c1d2e3f-1111-4222-8333-444455556666"
+	r := aSchedulingReporter(t, node, aStoragePod("worker-1"), pod)
+
+	reportScheduling(r, node)
+
+	if announced(r.Recorder.(*events.FakeRecorder), PodSchedulingFailed) {
+		t.Error("another cluster's unplaceable SPDK pod was announced on this node")
+	}
+}
+
+// A control plane from before the cluster label wrote the cluster only into
+// the pod's name, which ends in the first six characters of its UUID.
+func TestAnSpdkPodWithoutAClusterLabelGoesByItsName(t *testing.T) {
+	for name, announces := range map[string]bool{
+		"snode-spdk-pod-4436-b42229": true,
+		"snode-spdk-pod-4436-0c1d2e": false,
+	} {
+		t.Run(name, func(t *testing.T) {
+			node := aHeldNode()
+			pod := aPendingSpdkPod("worker-1", "0/7 nodes are available: 1 Insufficient memory.")
+			pod.Name = name
+			delete(pod.Labels, clusterLabel)
+			r := aSchedulingReporter(t, node, aStoragePod("worker-1"), pod)
+
+			reportScheduling(r, node)
+
+			if got := announced(r.Recorder.(*events.FakeRecorder), PodSchedulingFailed); got != announces {
+				t.Errorf("the unlabeled pod %s was announced: %v, want %v", name, got, announces)
+			}
+		})
+	}
+}
+
+// A cluster the control plane has not created has no SPDK pod, so one on the
+// worker is another cluster's whatever it is called.
+func TestAClusterWithoutAUUIDHasNoSpdkPodToAnnounce(t *testing.T) {
+	node := aHeldNode()
+	r := aSchedulingReporter(t, node, aStoragePod("worker-1"),
+		aPendingSpdkPod("worker-1", "0/7 nodes are available: 1 Insufficient memory."))
+
+	reconcileNode(t, r, node)
+
+	if announced(r.Recorder.(*events.FakeRecorder), PodSchedulingFailed) {
+		t.Error("an SPDK pod was announced for a cluster that has no UUID yet")
+	}
+}
+
+// aNodeOnPort is a second node of worker-1 that the control plane has reported,
+// so its status carries the RPC port its SPDK pod is named by.
+func aNodeOnPort(name string, port int32,
+	phase simplyblockv1alpha2.StorageNodePhase) *simplyblockv1alpha2.StorageNode {
+	node := aHeldNode()
+	node.Name = name
+	node.Status.Phase = phase
+	node.Status.Ports = &simplyblockv1alpha2.StorageNodePorts{Rpc: &port}
+	return node
+}
+
+// A node that knows its RPC port is told of the pod of that port and of no
+// other, whatever its phase: a restart's pod is refused while the node reads
+// Offline or Provisioning, and a sibling's pod is the sibling's.
+func TestANodeThatKnowsItsPortIsToldOfThatPodOnly(t *testing.T) {
+	for _, phase := range []simplyblockv1alpha2.StorageNodePhase{
+		simplyblockv1alpha2.StorageNodePhaseProvisioning,
+		simplyblockv1alpha2.StorageNodePhaseFailed,
+		simplyblockv1alpha2.StorageNodePhaseOffline,
+		simplyblockv1alpha2.StorageNodePhaseOnline,
+	} {
+		for port, announces := range map[int32]bool{4436: true, 4437: false} {
+			t.Run(string(phase)+"/"+strconv.Itoa(int(port)), func(t *testing.T) {
+				node := aNodeOnPort("a-cluster-worker-1-0", port, phase)
+				r := aSchedulingReporter(t, node, aStoragePod("worker-1"),
+					aPendingSpdkPod("worker-1", "0/7 nodes are available: 1 Insufficient memory."))
+
+				reportScheduling(r, node)
+
+				if got := announced(r.Recorder.(*events.FakeRecorder), PodSchedulingFailed); got != announces {
+					t.Errorf("a %s node on port %d was told of the pod of port 4436: %v, want %v",
+						phase, port, got, announces)
+				}
+			})
+		}
+	}
+}
+
+// A node that is added for the first time does not know its port. The pod of a
+// sibling on its worker that does know its port is the sibling's.
+func TestANodeWithoutAPortIsNotToldOfThePodOfASiblingsPort(t *testing.T) {
+	node := aHeldNode()
+	sibling := aNodeOnPort("a-cluster-worker-1-1", 4436,
+		simplyblockv1alpha2.StorageNodePhaseProvisioning)
+	r := aSchedulingReporter(t, node, sibling, aStoragePod("worker-1"),
+		aPendingSpdkPod("worker-1", "0/7 nodes are available: 1 Insufficient memory."))
+
+	reportScheduling(r, node)
+	if announced(r.Recorder.(*events.FakeRecorder), PodSchedulingFailed) {
+		t.Error("a node without a port was told of the pod of its sibling's port")
+	}
+
+	reportScheduling(r, sibling)
+	if !announced(r.Recorder.(*events.FakeRecorder), PodSchedulingFailed) {
+		t.Error("the sibling was not told of the pod of its own port")
+	}
+}
+
+// A sibling on another worker, or one that was removed, holds no port of this
+// worker: every worker uses the same first port, and a removed node's port is
+// free for the node that replaces it.
+func TestAPortOfAnotherWorkerOrOfARemovedSiblingIsFree(t *testing.T) {
+	elsewhere := aNodeOnPort("a-cluster-worker-2-0", 4436,
+		simplyblockv1alpha2.StorageNodePhaseOnline)
+	elsewhere.Spec.WorkerNode = "worker-2"
+	removed := aNodeOnPort("a-cluster-worker-1-1", 4436,
+		simplyblockv1alpha2.StorageNodePhaseRemoved)
+	for name, sibling := range map[string]*simplyblockv1alpha2.StorageNode{
+		"another worker": elsewhere, "removed": removed,
+	} {
+		t.Run(name, func(t *testing.T) {
+			node := aHeldNode()
+			r := aSchedulingReporter(t, node, sibling, aStoragePod("worker-1"),
+				aPendingSpdkPod("worker-1", "0/7 nodes are available: 1 Insufficient memory."))
+
+			reportScheduling(r, node)
+
+			if !announced(r.Recorder.(*events.FakeRecorder), PodSchedulingFailed) {
+				t.Error("the node was not told of its unplaceable SPDK pod")
+			}
+		})
+	}
+}
+
+// A removed node keeps its port in its status, and the node that replaces it on
+// the worker may be given the same one.
+func TestANodeThatIsLeavingIsNotToldOfThePodOfItsOldPort(t *testing.T) {
+	for _, phase := range []simplyblockv1alpha2.StorageNodePhase{
+		simplyblockv1alpha2.StorageNodePhaseRemoving,
+		simplyblockv1alpha2.StorageNodePhaseRemoved,
+	} {
+		t.Run(string(phase), func(t *testing.T) {
+			node := aNodeOnPort("a-cluster-worker-1-0", 4436, phase)
+			r := aSchedulingReporter(t, node, aStoragePod("worker-1"),
+				aPendingSpdkPod("worker-1", "0/7 nodes are available: 1 Insufficient memory."))
+
+			reportScheduling(r, node)
+
+			if announced(r.Recorder.(*events.FakeRecorder), PodSchedulingFailed) {
+				t.Errorf("a %s node was told of the pod of the port it had", phase)
+			}
+		})
+	}
+}
+
+// The agent's pod is pinned by the Node's name. A worker whose hostname label
+// is another worker's Node name does not take that worker's agent pod for its
+// own.
+func TestAnAgentPodIsNotMatchedByTheHostnameLabel(t *testing.T) {
+	node := aHeldNode()
+	worker := &corev1.Node{ObjectMeta: metav1.ObjectMeta{
+		Name:   "worker-1",
+		Labels: map[string]string{corev1.LabelHostname: "worker-2"},
+	}}
+	r := aSchedulingReporter(t, node, worker, aPendingStoragePod("worker-2",
+		corev1.PodReasonUnschedulable, "0/7 nodes are available: 1 Insufficient memory."))
+
+	reconcileNode(t, r, node)
+
+	if announced(r.Recorder.(*events.FakeRecorder), PodSchedulingFailed) {
+		t.Error("another worker's agent pod was announced by way of the hostname label")
 	}
 }
