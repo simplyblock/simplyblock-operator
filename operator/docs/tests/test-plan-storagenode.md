@@ -542,6 +542,7 @@ Files: `operator/internal/controllers/node/actions_test.go`, `stuck_wait_test.go
 | U-753     | A node already online on the target takes the mark off the worker                                                                                                                                 | Regression | `TestANodeAlreadyOnlineOnTheTargetTakesTheMarkOff`                                              |
 | U-754     | A worker changing without a new mark wakes no workload pass                                                                                                                                       | Boundary   | `TestAWorkerChangingWithoutANewMarkWakesNoPass`                                                 |
 | U-755     | A mark only the cache still shows releases nothing                                                                                                                                                | Negative   | `TestAMarkOnlyTheCacheStillShowsReleasesNothing`                                                |
+| U-756     | A label arriving on a worker that is already marked wakes the pass of the cluster                                                                                                                 | Regression | `TestALabelArrivingOnAMarkedWorkerWakesTheClustersPass`                                         |
 
 ### Operation: Volume Classification (design §8.1)
 
