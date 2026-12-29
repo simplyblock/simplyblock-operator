@@ -47,8 +47,9 @@
 #                           too, and Level 3 asks for 8 vCPU and 32 GB
 #   CONTROL_PLANE_REPLICAS  default 3
 #   WORKER_TYPE             default c6id.metal (64 cores, 256 GB, 4 NVMe drives); m6id.metal has 512 GB
-#   LBLK                    true builds storage on two EBS disks per worker instead of NVMe drives, on
-#                           m6i.4xlarge VMs (default false); set it for install-simplyblock too
+#   LBLK                    true builds storage on EBS disks instead of NVMe drives, on m6i.4xlarge
+#                           VMs (default false); set it for install-simplyblock too
+#   DATA_DISKS              EBS disks per worker with LBLK=true, 200 GiB each (default 2)
 #   WORKER_REPLICAS         default 3
 #   WORKER_OS               rhel9 or rhel10, the RHCOS stream of the workers (default rhel9); a full
 #                           certification runs every level on both. The control plane stays on rhel9
@@ -81,6 +82,9 @@
 #   STORAGE_SOCKETS         the NUMA sockets that run a storage node, one each, comma-separated,
 #                           or all (default all: on a c6id.metal two nodes per worker, each
 #                           with its socket's two drives; the draft proposes socket 0 alone)
+#   STRIPE                  data+parity chunks, such as 2+2 (default: what the draft proposes)
+#   FAILURE_DOMAINS         number of failure domains to spread the workers over evenly (default: none)
+#   PARALLEL_NODE_ADDS      workers added to the storage cluster at once (default 1)
 #   VCPUS_PER_STORAGE_NODE  vCPUs SPDK gets per storage node (default 12; the draft's 6 per
 #                           worker held Level 3's latency test to about 35,000 IOPS per worker)
 set -euo pipefail
@@ -96,6 +100,7 @@ ZONE="${ZONE:-us-east-1a}"
 CONTROL_PLANE_TYPE="${CONTROL_PLANE_TYPE:-m6i.4xlarge}"
 CONTROL_PLANE_REPLICAS="${CONTROL_PLANE_REPLICAS:-3}"
 LBLK="${LBLK:-false}"
+DATA_DISKS="${DATA_DISKS:-2}"
 [[ "$LBLK" == true ]] && WORKER_TYPE="${WORKER_TYPE:-m6i.4xlarge}"
 WORKER_TYPE="${WORKER_TYPE:-c6id.metal}"
 WORKER_REPLICAS="${WORKER_REPLICAS:-3}"
@@ -106,6 +111,9 @@ VIRT_CHANNEL="${VIRT_CHANNEL:-stable}"
 APPROVE_DRAFT="${APPROVE_DRAFT:-true}"
 STORAGE_WAIT="${STORAGE_WAIT:-7200}"
 MAX_SUBSYSTEM_COUNT="${MAX_SUBSYSTEM_COUNT:-128}"
+STRIPE="${STRIPE:-}"
+FAILURE_DOMAINS="${FAILURE_DOMAINS:-0}"
+PARALLEL_NODE_ADDS="${PARALLEL_NODE_ADDS:-1}"
 MAX_ATTACHED_VOLUMES_PER_WORKER="${MAX_ATTACHED_VOLUMES_PER_WORKER:-256}"
 STORAGE_SOCKETS="${STORAGE_SOCKETS:-all}"
 VCPUS_PER_STORAGE_NODE="${VCPUS_PER_STORAGE_NODE:-12}"
@@ -397,13 +405,14 @@ EOF
   fi
 }
 
-# Adds two EBS disks to the worker MachineSet, beside the root disk.
+# Adds DATA_DISKS EBS disks to the worker MachineSet, beside the root disk.
 add_data_disks() {
-  python3 -I - "$INSTALL_DIR"/openshift/99_openshift-cluster-api_worker-machineset-*.yaml <<'EOF'
-import re, sys
-for path in sys.argv[1:]:
+  python3 -I - "$DATA_DISKS" "$INSTALL_DIR"/openshift/99_openshift-cluster-api_worker-machineset-*.yaml <<'EOF'
+import re, string, sys
+letters = string.ascii_lowercase[1:int(sys.argv[1]) + 1]
+for path in sys.argv[2:]:
     text, n = re.subn(r"(blockDevices:\n)( *)- ", lambda m: m[1] + "".join(
-        f"{m[2]}- {{deviceName: /dev/xvd{d}, ebs: {{volumeSize: 200, volumeType: gp3}}}}\n" for d in "bc")
+        f"{m[2]}- {{deviceName: /dev/xvd{d}, ebs: {{volumeSize: 200, volumeType: gp3}}}}\n" for d in letters)
         + m[2] + "- ", open(path).read())
     assert n == 1, f"{path}: {n} blockDevices lists"
     open(path, "w").write(text)
@@ -892,13 +901,42 @@ print(json.dumps(ops))
 '
 }
 
+# Prints the merge patch that approves the draft with the cluster settings above.
+# Failure domains are set per worker, because groups can hold several.
+approval_patch() {
+  oc_ get -n simplyblock "$1" -o json |
+    python3 -I -c '
+import json, sys
+nodesets = json.load(sys.stdin)["spec"]["nodeSets"]
+subsystems, adds, domains = map(int, sys.argv[1:4])
+cluster = {"maxSubsystemCount": subsystems, "nodeProvisioningBudget": adds}
+spec = {"approved": True, "cluster": cluster}
+if sys.argv[4]:
+    data, parity = map(int, sys.argv[4].split("+"))
+    cluster["stripe"] = {"dataChunks": data, "parityChunks": parity}
+if domains:
+    cluster["enableFailureDomains"] = True
+    spec["nodeSets"] = nodesets
+    n = 0
+    for nodeset in nodesets:
+        groups = []
+        for group in nodeset["groups"]:
+            for worker in group["workers"]:
+                groups.append({**group, "name": "worker-%d" % n, "workers": [worker],
+                               "failureDomain": "fd-%d" % (n % domains)})
+                n += 1
+        nodeset["groups"] = groups
+print(json.dumps({"spec": spec}))
+' "$MAX_SUBSYSTEM_COUNT" "$PARALLEL_NODE_ADDS" "$FAILURE_DOMAINS" "$STRIPE"
+}
+
 # The storage cluster a standalone install builds: the chart's discovery run
 # writes a draft ClusterDeploymentConfig, approving it creates the cluster and
 # one storage node per worker, and the cluster is activated once every node is
 # online. On OpenShift every worker reboots into the storage MachineConfig on
-# the way, one at a time, so this takes most of an hour.
+# the way, PARALLEL_NODE_ADDS at a time, so this takes most of an hour.
 build_storage_cluster() {
-  local draft cluster phase step active layout
+  local draft cluster phase step active layout approval
   # A rerun of the step, to upgrade the chart, finds the cluster built.
   active="$(oc_ get storagecluster -n simplyblock \
     -o jsonpath='{range .items[?(@.status.status=="active")]}{.metadata.name}{"\n"}{end}' 2>/dev/null)"
@@ -932,8 +970,8 @@ build_storage_cluster() {
       layout="$(storage_layout_patch "$draft")"
       oc_ patch -n simplyblock "$draft" --type json -p "$layout" >/dev/null
     fi
-    oc_ patch -n simplyblock "$draft" --type merge \
-      -p "{\"spec\":{\"approved\":true,\"cluster\":{\"maxSubsystemCount\":$MAX_SUBSYSTEM_COUNT}}}" >/dev/null
+    approval="$(approval_patch "$draft")"
+    oc_ patch -n simplyblock "$draft" --type merge -p "$approval" >/dev/null
   fi
   # The draft creates the storage cluster once the control plane answers, and
   # a control plane installed together with it first builds the database's
