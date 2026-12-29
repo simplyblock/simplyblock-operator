@@ -667,6 +667,29 @@ reconcile until the operation finishes, and the operation is named after the
 document rather than generated, so a second pass finds the one that exists rather
 than raising another.
 
+**The request is the document's own: `<document>-<cluster>-activate`.** Every
+document of a cluster raises one, the document that created it and each that
+adds workers to it. Named for the cluster alone, the documents shared one
+request, and only one of them could own it. The others found it, raised none,
+and could not tell a request that had failed from one that had done what they
+needed, so a cluster could stay not activated behind a document reporting
+`Expanded`. A request for a cluster that is active, or being activated, makes
+no call to the control plane
+([`design-storagecluster.md`](design-storagecluster.md)), so the second
+request of a cluster costs nothing. A name too long for an object is cut and
+ends in a hash of the document and the cluster.
+
+A request the document raised under the old name, `<cluster>-activate`, is still
+the document's and is not raised again. An object under the document's request
+name that the document does not control holds the step, with the Warning event
+`ActivationRequestTaken`, until it is deleted.
+
+**A serving cluster is not held for a node add.** The hold on the control plane's
+running `node_add` exists because an activation asked for in the tail of an add
+fails. A cluster whose object reports `Online`, `Degraded`, `Rebalancing`, or
+`Shrinking` is activated already and the request makes no call, so a document
+that adds workers to it does not wait on the adds of every other document.
+
 ### 4.3 Deletion
 
 **There is no finalizer, and that is deliberate.** Deleting a
