@@ -560,20 +560,23 @@ func TestAHolderThePluginReachesAnywayDoesNotHoldThePassBack(t *testing.T) {
 	}
 }
 
-// podClaiming is a pod on a node that names a claim.
-func podClaiming(name, node, claim string) *corev1.Pod {
+// heldClaim is the claim the pods of these tests name.
+const heldClaim = "data"
+
+// podClaiming is a pod on a node that names heldClaim.
+func podClaiming(name, node string) *corev1.Pod {
 	return &corev1.Pod{
 		ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: testNamespace},
 		Spec: corev1.PodSpec{
 			NodeName: node,
 			Volumes: []corev1.Volume{{Name: "data", VolumeSource: corev1.VolumeSource{
-				PersistentVolumeClaim: &corev1.PersistentVolumeClaimVolumeSource{ClaimName: claim},
+				PersistentVolumeClaim: &corev1.PersistentVolumeClaimVolumeSource{ClaimName: heldClaim},
 			}}},
 		},
 	}
 }
 
-func claimOfClass(name, class string) *corev1.PersistentVolumeClaim {
+func claimOfClass(class string) *corev1.PersistentVolumeClaim {
 	return &corev1.PersistentVolumeClaim{
 		ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: testNamespace},
 		Spec:       corev1.PersistentVolumeClaimSpec{StorageClassName: &class},
@@ -591,12 +594,12 @@ func TestTheHolderLabelStaysWhileAPodStillUsesAVolume(t *testing.T) {
 		want bool
 	}{
 		"a pod on a claim of the class": {[]client.Object{
-			podClaiming("prometheus-0", "old-worker", "data"), claimOfClass("data", LocalStorageClassName)}, true},
-		"a pod on a claim that is gone": {[]client.Object{podClaiming("prometheus-0", "old-worker", "data")}, true},
+			podClaiming("prometheus-0", "old-worker"), claimOfClass(LocalStorageClassName)}, true},
+		"a pod on a claim that is gone": {[]client.Object{podClaiming("prometheus-0", "old-worker")}, true},
 		"a pod on another class's claim": {[]client.Object{
-			podClaiming("other-0", "old-worker", "data"), claimOfClass("data", "gp3")}, false},
+			podClaiming("other-0", "old-worker"), claimOfClass("gp3")}, false},
 		"a pod on another node": {[]client.Object{
-			podClaiming("prometheus-0", "spare", "data"), claimOfClass("data", LocalStorageClassName)}, false},
+			podClaiming("prometheus-0", "spare"), claimOfClass(LocalStorageClassName)}, false},
 		"no pod": {nil, false},
 	} {
 		t.Run(name, func(t *testing.T) {
