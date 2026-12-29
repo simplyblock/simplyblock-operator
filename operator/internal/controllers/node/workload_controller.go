@@ -55,6 +55,11 @@ import (
 	"github.com/simplyblock/simplyblock-operator/internal/utils"
 )
 
+// preparedTargetPoll is how often a cluster with a worker a Migrate prepared,
+// and a Migrate still aimed at it, is looked at again. The end of that Migrate
+// wakes the pass, and this is for the event that was missed.
+const preparedTargetPoll = time.Minute
+
 // memberServicesPoll is how often a member looks again for its supercluster's
 // Services, which are not its own objects and so send it no event.
 const memberServicesPoll = 10 * time.Second
@@ -308,6 +313,17 @@ func (r *StorageNodeWorkloadReconciler) Reconcile(
 		if err := step.run(ctx, &cluster); err != nil {
 			return ctrl.Result{}, fmt.Errorf("reconcile %s: %w", step.what, err)
 		}
+	}
+
+	// Last, and after the enrollment: a worker a Migrate labeled ahead of its
+	// node, and that no node came to, leaves the storage plane again once no
+	// Migrate is aimed at it (simplyblock-operator#1321).
+	waiting, err := r.Workload.ReleasePreparedWorkers(ctx, cluster.Namespace, cluster.Name)
+	if err != nil {
+		return ctrl.Result{}, fmt.Errorf("reconcile the workers prepared by a migration: %w", err)
+	}
+	if waiting > 0 {
+		return ctrl.Result{RequeueAfter: preparedTargetPoll}, nil
 	}
 	return ctrl.Result{}, nil
 }
@@ -750,7 +766,10 @@ func (r *StorageNodeWorkloadReconciler) clusterOfOperation(
 	var node simplyblockv1alpha2.StorageNode
 	key := types.NamespacedName{Namespace: op.Namespace, Name: op.Spec.NodeRef}
 	if err := r.Get(ctx, key, &node); err != nil {
-		return nil
+		// The node is gone, and the worker its Migrate prepared may still be
+		// labeled: that is released by the pass of the cluster, which the
+		// operation no longer leads to. Every cluster of the namespace is asked.
+		return r.clustersInNamespace(ctx, op)
 	}
 	return r.clusterOf(ctx, &node)
 }

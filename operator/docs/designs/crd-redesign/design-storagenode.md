@@ -2294,33 +2294,45 @@ not on OpenShift and is not waited on. A target that is not `Ready` is refused
 before it has been labeled and waited on after, because the reboot is the
 preparation.
 
-**A Migrate that ends in `Preparing` takes its target out of the storage plane
+**A target that was prepared and that no node came to leaves the storage plane
 again.** `Preparing` labels the target, and the label is what starts the agent
 pod there. An operation that is aborted, fails, or is deleted in that step has
-moved no node, so the label is removed when it ends. Three conditions keep it:
+moved no node, so the label is removed once it has ended.
 
-- The operation did not write it. An operation that labels a worker which
-  carried no storage-plane label records that first, in the annotation
-  `storage.simplyblock.io/migrate-labeled-target` on itself, and only a label
-  recorded there is removed. A worker that was in the storage plane before is
-  there for a reason of its own, and on OpenShift taking it out reboots it.
-- A `StorageNode` of the cluster names the worker.
-- Another Migrate that has started and not ended is aimed at it. One that is
-  still queued does not keep the label, because it labels the worker itself
-  when it starts.
+The label a Migrate writes is marked on the worker `Node`, with the annotation
+`storage.simplyblock.io/prepared-by-migrate` naming the cluster as
+`namespace/name`. The mark is written by the same update that adds the label,
+so it exists exactly when a Migrate put the worker into the storage plane. A
+worker that carried the label before is not marked, and is never taken out: it
+is there for a reason of its own, and on OpenShift taking it out reboots it.
 
-A label kept for another Migrate is handed to it. That operation found the
-worker labeled and recorded nothing, so the operation that ends writes the
-annotation on it, and the label is removed when the last of them ends in
-`Preparing`. Of several, the one that started first receives it
-(`status.startedAt`, then the name). A label no operation recorded is handed to
-nobody.
+The workload pass of the cluster removes the label, and not the operation that
+ends. Whether a worker still needs the label is a question about the cluster,
+and the passes of one cluster run one at a time. The pass runs when a Migrate
+appears, changes phase, or is deleted, and again after one minute while a marked
+worker is still waited on. For each marked worker it reads the cluster's nodes
+and the operations from the API server, and:
 
-The configuration entry written for the target stays. The label is removed by a
-patch that names only it, and the slot labels of other clusters on the worker
-are not touched. A label that cannot be removed is announced as
-`TargetNotReleased` and does not hold the operation. From `Relocating` on
-nothing is removed, because a restart aimed at the target may be on its way.
+- keeps the label and the mark while a Migrate that has not ended is aimed at
+  the worker, started or still queued,
+- keeps the label and removes the mark when a `StorageNode` of the cluster names
+  the worker, a node that is being deleted included, because the label is that
+  node's from then on,
+- otherwise removes the label and the mark in one update of the worker, which is
+  refused if the worker changed since it was read and is then tried again.
+
+The mark is also removed when `Preparing` is through. From `Relocating` on
+nothing is removed, because a restart aimed at the target may be on its way. Of
+two Migrates aimed at one worker, the first to leave `Preparing` therefore ends
+the mark for both, and the label then stays if neither moves a node there.
+
+The configuration entry written for the target stays. Only the selector label is
+removed, and the slot labels of other clusters on the worker are not touched.
+
+On OpenShift the label moves the worker into the storage nodes' machine-config
+pool, which reboots it. An abort while `Preparing` waits on that first reboot
+removes a label the Migrate wrote, which moves the worker back and starts a
+second rollout and reboot of it.
 
 **`AwaitingNode` completes on where the node is, and not only on its status.** A
 relocation restart that fails leaves the node `offline`, and the control plane's
@@ -2734,7 +2746,6 @@ The phase-change events (`NodeOnline` to `BackendNodeMissing`) are raised once, 
 | The operation failed                                                                                | `Warning` | `OperationFailed`             | `StorageNodeOps` |
 | The operation was canceled                                                                          | `Normal`  | `OperationAborted`            | `StorageNodeOps` |
 | `spec.abort` arrived at a step that cannot be stopped                                               | `Warning` | `AbortRefused`                | `StorageNodeOps` |
-| A Migrate that ended in `Preparing` could not take the label off its target                         | `Warning` | `TargetNotReleased`           | `StorageNodeOps` |
 | A step's deadline expired                                                                           | `Warning` | `StepDeadlineExceeded`        | `StorageNodeOps` |
 | A drain is blocked by pinned volumes                                                                | `Warning` | `DrainBlocked`                | `StorageNodeOps` |
 | A drain is blocked by unmanaged volumes                                                             | `Warning` | `DrainBlocked`                | `StorageNodeOps` |
