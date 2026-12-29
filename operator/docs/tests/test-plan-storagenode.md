@@ -884,15 +884,19 @@ File: `operator/internal/controllers/node/podscheduling_test.go`
 A pod the scheduler refused is the one Kubernetes-side failure the control plane
 cannot see, and the scheduler has already written down why.
 
-| #     | Scenario                                                                                                                                               | Type       | Test                                           |
-|-------|--------------------------------------------------------------------------------------------------------------------------------------------------------|------------|------------------------------------------------|
-| U-376 | An unplaceable pod is announced on the node it belongs to                                                                                              | Positive   | `TestAnUnplaceablePodIsAnnouncedOnItsNode`     |
-| U-377 | A placed pod is announced nowhere                                                                                                                      | Negative   | `TestAPlacedPodIsAnnouncedNowhere`             |
-| U-378 | Another worker's scheduling failure is not this node's                                                                                                 | Negative   | `TestAnotherWorkersFailureIsNotThisNodes`      |
-| U-379 | A gated pod is a wait rather than a failure                                                                                                            | Boundary   | `TestAGatedPodIsAWaitRatherThanAFailure`       |
-| U-709 | Regression (simplyblock-operator#1315): an unplaceable SPDK pod is announced on the node of its worker, with the scheduler's reason and the pod's name | Regression | `TestAnUnplaceableSpdkPodIsAnnouncedOnItsNode` |
-| U-710 | An unplaceable SPDK pod of another worker is not this node's                                                                                           | Negative   | `TestAnotherWorkersSpdkPodIsNotThisNodes`      |
-| U-711 | A placed SPDK pod is announced nowhere                                                                                                                 | Negative   | `TestAPlacedSpdkPodIsAnnouncedNowhere`         |
+| #     | Scenario                                                                                                                                               | Type       | Test                                                                 |
+|-------|--------------------------------------------------------------------------------------------------------------------------------------------------------|------------|----------------------------------------------------------------------|
+| U-376 | An unplaceable pod is announced on the node it belongs to                                                                                              | Positive   | `TestAnUnplaceablePodIsAnnouncedOnItsNode`                           |
+| U-377 | A placed pod is announced nowhere                                                                                                                      | Negative   | `TestAPlacedPodIsAnnouncedNowhere`                                   |
+| U-378 | Another worker's scheduling failure is not this node's                                                                                                 | Negative   | `TestAnotherWorkersFailureIsNotThisNodes`                            |
+| U-379 | A gated pod is a wait rather than a failure                                                                                                            | Boundary   | `TestAGatedPodIsAWaitRatherThanAFailure`                             |
+| U-709 | Regression (simplyblock-operator#1315): an unplaceable SPDK pod is announced on the node of its worker, with the scheduler's reason and the pod's name | Regression | `TestAnUnplaceableSpdkPodIsAnnouncedOnItsNode`                       |
+| U-710 | An unplaceable SPDK pod of another worker is not this node's                                                                                           | Negative   | `TestAnotherWorkersSpdkPodIsNotThisNodes`                            |
+| U-711 | A placed SPDK pod is announced nowhere                                                                                                                 | Negative   | `TestAPlacedSpdkPodIsAnnouncedNowhere`                               |
+| U-748 | A node that serves (Online, Degraded) or is leaving (Removing, Removed) is not told of an unplaceable SPDK pod on its worker                           | Negative   | `TestANodeThatWaitsForNoSpdkPodIsNotToldOfASiblings`                 |
+| U-749 | A node that may be waiting for its SPDK pod (no phase yet, Pending, Provisioning, Offline, Failed) is told of an unplaceable one                       | Positive   | `TestANodeThatMayWaitForItsSpdkPodIsToldOfAnUnplaceableOne`          |
+| U-750 | An SPDK pod that is being deleted is announced nowhere                                                                                                 | Negative   | `TestAnSpdkPodOnItsWayOutIsAnnouncedNowhere`                         |
+| U-751 | An SPDK pod pinned by a hostname label that differs from the Node's name is announced on that worker's node                                            | Boundary   | `TestAnSpdkPodPinnedByAHostnameLabelThatIsNotTheNodeNameIsAnnounced` |
 
 ### Workload: Device Partitioning (design §5.3)
 

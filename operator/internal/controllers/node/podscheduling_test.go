@@ -288,19 +288,54 @@ func TestAPlacedSpdkPodIsAnnouncedNowhere(t *testing.T) {
 }
 
 // A worker can carry several nodes, and nothing on an SPDK pod says which one
-// it is for. A node that is Online has its pod, so a refused one on its worker
-// is a sibling's, and a warning on the node serving I/O would name the wrong
-// one.
-func TestAnOnlineNodeIsNotToldOfASiblingsSpdkPod(t *testing.T) {
-	node := aHeldNode()
-	node.Status.Phase = simplyblockv1alpha2.StorageNodePhaseOnline
-	r := aSchedulingReporter(t, node, aStoragePod("worker-1"),
-		aPendingSpdkPod("worker-1", "0/7 nodes are available: 1 Insufficient memory."))
+// it is for. A node that serves has its pod, so a refused one on its worker is
+// a sibling's, and a warning on the node serving I/O would name the wrong one.
+// Degraded serves too. A node being removed, or removed, waits for no pod.
+func TestANodeThatWaitsForNoSpdkPodIsNotToldOfASiblings(t *testing.T) {
+	for _, phase := range []simplyblockv1alpha2.StorageNodePhase{
+		simplyblockv1alpha2.StorageNodePhaseOnline,
+		simplyblockv1alpha2.StorageNodePhaseDegraded,
+		simplyblockv1alpha2.StorageNodePhaseRemoving,
+		simplyblockv1alpha2.StorageNodePhaseRemoved,
+	} {
+		t.Run(string(phase), func(t *testing.T) {
+			node := aHeldNode()
+			node.Status.Phase = phase
+			r := aSchedulingReporter(t, node, aStoragePod("worker-1"),
+				aPendingSpdkPod("worker-1", "0/7 nodes are available: 1 Insufficient memory."))
 
-	reconcileNode(t, r, node)
+			r.reportPodScheduling(context.Background(), node)
 
-	if announced(r.Recorder.(*events.FakeRecorder), PodSchedulingFailed) {
-		t.Error("an Online node was told of an unplaceable SPDK pod that cannot be its own")
+			if announced(r.Recorder.(*events.FakeRecorder), PodSchedulingFailed) {
+				t.Errorf("a %s node was told of an unplaceable SPDK pod that cannot be its own", phase)
+			}
+		})
+	}
+}
+
+// The phases in which a node can be waiting for its own SPDK pod: before the
+// operator has set one, while it is added, and while it is out of service or
+// failed, where a restart creates the pod anew.
+func TestANodeThatMayWaitForItsSpdkPodIsToldOfAnUnplaceableOne(t *testing.T) {
+	for _, phase := range []simplyblockv1alpha2.StorageNodePhase{
+		"",
+		simplyblockv1alpha2.StorageNodePhasePending,
+		simplyblockv1alpha2.StorageNodePhaseProvisioning,
+		simplyblockv1alpha2.StorageNodePhaseOffline,
+		simplyblockv1alpha2.StorageNodePhaseFailed,
+	} {
+		t.Run("phase "+string(phase), func(t *testing.T) {
+			node := aHeldNode()
+			node.Status.Phase = phase
+			r := aSchedulingReporter(t, node, aStoragePod("worker-1"),
+				aPendingSpdkPod("worker-1", "0/7 nodes are available: 1 Insufficient memory."))
+
+			r.reportPodScheduling(context.Background(), node)
+
+			if !announced(r.Recorder.(*events.FakeRecorder), PodSchedulingFailed) {
+				t.Errorf("a node in phase %q was not told of its unplaceable SPDK pod", phase)
+			}
+		})
 	}
 }
 

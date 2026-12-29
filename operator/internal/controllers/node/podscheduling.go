@@ -69,10 +69,9 @@ func (r *StorageNodeReconciler) reportPodScheduling(
 	// An SPDK pod is selected by its role alone, because its cluster label
 	// carries the backend's UUID, which a node that is still being added may
 	// not be able to name. Nothing on it says which node of a worker it is for
-	// either, and a worker can carry several. So only a node that is not Online
-	// reads it: a node serving I/O has its pod, and a refused one on its worker
-	// is a sibling's.
-	if node.Status.Phase != simplyblockv1alpha2.StorageNodePhaseOnline {
+	// either, and a worker can carry several. So only a node that can be
+	// waiting for a pod of its own reads it (awaitsItsSpdkPod).
+	if awaitsItsSpdkPod(node.Status.Phase) {
 		kinds = append(kinds, struct {
 			name   string
 			labels client.MatchingLabels
@@ -103,6 +102,33 @@ func (r *StorageNodeReconciler) reportPodScheduling(
 	}
 }
 
+// awaitsItsSpdkPod reports whether a node in this phase can be waiting for an
+// SPDK pod of its own: before the operator has set a phase, while the node is
+// added (Pending, Provisioning), and while it is out of service or failed,
+// where a restart creates the pod anew (Offline, Failed).
+//
+// The phases are listed rather than the serving ones excluded. Online and
+// Degraded both serve I/O, so they have their pod and a refused one on their
+// worker is a sibling's; Removing and Removed wait for none. A phase added
+// later is silent until it is listed here, which is the safe side: a warning on
+// the wrong node sends the administrator to a node that has nothing wrong.
+//
+// Two nodes of one worker that are both in a listed phase each announce the
+// other's pod. Nothing on the StorageNode names the RPC port the pod's name
+// carries, so the two cannot be told apart from here.
+func awaitsItsSpdkPod(phase simplyblockv1alpha2.StorageNodePhase) bool {
+	switch phase {
+	case "",
+		simplyblockv1alpha2.StorageNodePhasePending,
+		simplyblockv1alpha2.StorageNodePhaseProvisioning,
+		simplyblockv1alpha2.StorageNodePhaseOffline,
+		simplyblockv1alpha2.StorageNodePhaseFailed:
+		return true
+	default:
+		return false
+	}
+}
+
 // workerNames is what a pod may call the worker: the Node's name, and its
 // hostname label where the two differ, as they do on fleets whose nodes are
 // named by their FQDN. The SPDK pod is pinned by the label. A Node that cannot
@@ -129,7 +155,9 @@ func (r *StorageNodeReconciler) workerNames(ctx context.Context, worker string) 
 //
 // The SPDK pod is no DaemonSet's. The control plane pins it with a node selector
 // on the hostname label, which the caller compares with the worker's own label
-// as well as with its name.
+// as well as with its name. The selector is read before the affinity, so the
+// agent's pod would go by it too: the agent DaemonSet sets no hostname node
+// selector, and one that did would name the same worker.
 func podWorker(pod *corev1.Pod) string {
 	if pod.Spec.NodeName != "" {
 		return pod.Spec.NodeName
