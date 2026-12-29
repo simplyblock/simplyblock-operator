@@ -578,7 +578,7 @@ func podClaiming(name, node string) *corev1.Pod {
 
 func claimOfClass(class string) *corev1.PersistentVolumeClaim {
 	return &corev1.PersistentVolumeClaim{
-		ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: testNamespace},
+		ObjectMeta: metav1.ObjectMeta{Name: heldClaim, Namespace: testNamespace},
 		Spec:       corev1.PersistentVolumeClaimSpec{StorageClassName: &class},
 	}
 }
