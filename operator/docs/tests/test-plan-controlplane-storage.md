@@ -126,6 +126,10 @@ File: `operator/internal/controllers/controlplane/controlplane_storage_test.go` 
 | U-115     | The objects are applied namespace first, the operator's grant before the DaemonSet, and the policy before the class                                                | Positive            | `TestThePolicyIsAppliedBeforeTheClass`                                              |
 | U-116     | The steady state re-applies the driver's objects while its class is in use, and neither reads its volumes nor writes its objects for another class or none         | Positive + Negative | `TestSteadyStateReappliesTheDriverOnlyForItsClass`                                  |
 | U-117     | A node holding a volume of the driver keeps the plugin after the placement stops naming it, read from the PV's node affinity                                       | Positive            | `TestTheDriversVolumesPlaceThePlugin`                                               |
+| U-229     | A holder that a placement already selects gets no term of its own. A holder that neither selects keeps one                                                         | Positive + Negative | `TestAHolderThePlacementSelectsAddsNoTerm`                                          |
+| U-230     | A selector asking for an empty-valued label does not select a holder without the label, which keeps its term                                                       | Boundary            | `TestAHolderWithoutAnEmptyValuedLabelKeepsItsTerm`                                  |
+| U-231     | A holder whose Node cannot be read keeps its term, and the pass logs the node and the error at verbosity 1                                                         | Negative            | `TestAHolderWhoseNodeCannotBeReadKeepsItsTermAndSaysWhy`                            |
+| U-232     | With either placement unconstrained, no holder's Node is read                                                                                                      | Boundary            | `TestAnUnconstrainedPlacementReadsNoHolderNodes`                                    |
 | ~~U-118~~ | Objects in the plugin's namespace carry no cross-namespace owner reference. Withdrawn: superseded by U-132                                                         | —                   | —                                                                                   |
 | U-119     | The steady state publishes `status.localStorage` and the `controlplane-storage` component while the driver's class is in use, and neither for another class        | Positive + Negative | `TestSteadyStatePublishesLocalStorage`                                              |
 | U-120     | The three `simplyblock_controlplane_storage_*` metrics carry the labels of design §9 and the counts of the pass                                                    | Positive            | `TestTheDriversMetricsCarryTheirLabels`                                             |
@@ -486,6 +490,15 @@ The ControlPlane reconcile loop runs against `envtest`, whose API server enforce
 | I-17 | `encryption.keyStore: Secret` is admitted, and an `encryption` block without `keyStore` or with any other value is rejected by the API server                                                                                                                                                                                                                                                                                                                                                                | Negative | `TestControlPlaneCELValidatesTheKeyStore`     |
 | I-18 | `encryption.recoveryKey` admits exactly 1624 base64 characters, and rejects shorter base64, a longer value, and one that is not base64                                                                                                                                                                                                                                                                                                                                                                       | Negative | `TestControlPlaneCELValidatesTheRecoveryKey`  |
 | I-19 | `keyStore: KMIP` is rejected without `kmip`, `kmip` is admitted beside `keyStore: Secret`, a host name, an IPv4 address, and a bracketed IPv6 address with a port from 1 to 65535 are admitted, `keyName` defaults to `simplyblock-controlplane-storage` and `keyExchange` to `PostQuantumPreferred`, and an endpoint without a port, with a port of 0, above 65535, or zero-padded, or with an unbracketed IPv6 address, an empty `credentialsSecretRef` name, and another `keyExchange` value are rejected | Negative | `TestControlPlaneCELValidatesTheKMIPKeyStore` |
+
+### Plugin Placement (design §6.2)
+
+File: `operator/internal/controllers/controlplane/controlplane_storage_admission_test.go`
+
+| #    | Scenario                                                                                                                                                                      | Type                | Test                                                      |
+|------|-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|---------------------|-----------------------------------------------------------|
+| I-20 | The DaemonSet rendered for three volume holders outside both placements is admitted by the API server, which rejects one whose `metadata.name` requirement carries two values | Positive + Negative | `TestTheAPIServerAdmitsThePluginWithSeveralVolumeHolders` |
+
 ---
 
 ## 4. E2E Tests
@@ -612,9 +625,9 @@ Run against a live cluster with the operator installed from this branch. Data-pa
 
 | Class       | Scenarios | Covered | Not covered              |
 |-------------|-----------|---------|--------------------------|
-| Unit (`U-`) | 223       | 223     | none                     |
+| Unit (`U-`) | 227       | 227     | none                     |
 | Unit (`L-`) | 18        | 18      | none                     |
-| Integration | 18        | 18      | none                     |
+| Integration | 19        | 19      | none                     |
 | E2E         | 19        | 0       | E-01 … E-09, E-11 … E-20 |
 | Manual      | 4         | 0       | M-01 … M-04              |
 
