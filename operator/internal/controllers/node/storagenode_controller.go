@@ -681,27 +681,8 @@ func (r *StorageNodeReconciler) awaitSlot(
 
 	// One POST adds every socket of the worker, so a sibling at Posting or beyond
 	// means the worker has been claimed.
-	for i := range siblings {
-		sibling := &siblings[i]
-		if sibling.Name == node.Name || sibling.Spec.WorkerNode != node.Spec.WorkerNode {
-			continue
-		}
-		if claimedWorker(sibling) {
-			if sibling.Status.UUID != "" {
-				// The add this node is sent to wait on is over: the sibling has
-				// its node. That is every node behind another socket of a
-				// worker being added, for a pass or two, and it is also a node
-				// that replaces a removed one beside a socket that still runs.
-				// The second gets no node from that add, and Resolving asks
-				// for one once no add is in flight, with nothing on the node
-				// to say why it waited.
-				r.emit(node, corev1.EventTypeNormal, WorkerAlreadyAdded, fmt.Sprintf(
-					"worker %s already has StorageNode %s, whose add covered every socket of the worker; "+
-						"this node waits for its own node from that add, and asks for one when no add is in flight",
-					node.Spec.WorkerNode, sibling.Name))
-			}
-			return stepResolving, true, nil
-		}
+	if r.workerClaimedBySibling(node, siblings) {
+		return stepResolving, true, nil
 	}
 
 	limit := int32(1)
@@ -801,6 +782,35 @@ func (r *StorageNodeReconciler) awaitSlot(
 			"another node took the last free node-add slot first")
 	}
 	return stepPosting, true, nil
+}
+
+// workerClaimedBySibling reports whether another node of this node's worker
+// has claimed the worker, and says so on the node where that claim is an add
+// that is over.
+//
+// A sibling that has its backend node is every node behind another socket of a
+// worker being added, for a pass or two, and it is also the socket that still
+// runs beside a node that replaces a removed one. The second gets no node from
+// the sibling's add, and Resolving asks for one once no add is in flight, with
+// nothing on the node to say why it waited.
+func (r *StorageNodeReconciler) workerClaimedBySibling(
+	node *simplyblockv1alpha2.StorageNode, siblings []simplyblockv1alpha2.StorageNode,
+) bool {
+	for i := range siblings {
+		sibling := &siblings[i]
+		if sibling.Name == node.Name || sibling.Spec.WorkerNode != node.Spec.WorkerNode ||
+			!claimedWorker(sibling) {
+			continue
+		}
+		if sibling.Status.UUID != "" {
+			r.emit(node, corev1.EventTypeNormal, WorkerAlreadyAdded, fmt.Sprintf(
+				"worker %s already has StorageNode %s, whose add covered every socket of the worker; "+
+					"this node waits for its own node from that add, and asks for one when no add is in flight",
+				node.Spec.WorkerNode, sibling.Name))
+		}
+		return true
+	}
+	return false
 }
 
 // claimedWorker reports// claimedWorker reports whether an object has claimed its worker, which is the

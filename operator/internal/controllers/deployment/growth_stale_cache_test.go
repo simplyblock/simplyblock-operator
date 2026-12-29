@@ -14,6 +14,7 @@ package deployment
 
 import (
 	"context"
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -210,7 +211,7 @@ func TestTheLaterNamesOfASlotAreValidAndDistinct(t *testing.T) {
 			}
 			for slot := int32(0); slot < 4; slot++ {
 				for attempt := 0; attempt < nodeNameAttempts; attempt++ {
-					note("slot "+string(rune('0'+slot))+" attempt "+string(rune('a'+attempt)),
+					note(fmt.Sprintf("slot %d attempt %d", slot, attempt),
 						nodeNameAt(cluster, worker, slot, attempt))
 				}
 			}
