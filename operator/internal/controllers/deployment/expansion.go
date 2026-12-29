@@ -492,6 +492,17 @@ func (r *ClusterDeploymentConfigReconciler) activateTarget(
 		// finished by the nodes of the other members.
 		return true, false, nil
 	}
+	if online == 0 {
+		// The document records no node for this cluster: none online, none
+		// removed, none unread. "Every node is online" would be true of
+		// nothing, and the activation would be of a cluster this document is
+		// not known to have put a node into. It is not finished either, since
+		// nothing says its nodes were removed. The step waits and says so, as
+		// it does for a node it cannot read, and its deadline ends the wait.
+		r.emit(config, corev1.EventTypeNormal, AwaitingNodes, fmt.Sprintf(
+			"the document records no node for cluster %s, so its activation is not asked for", cluster))
+		return false, false, nil
+	}
 	if held, err := r.nodeAddInFlight(ctx, config, cluster); err != nil || held {
 		return false, false, err
 	}

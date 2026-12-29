@@ -617,9 +617,12 @@ func TestAMemberIsNotHeldByAnotherMembersNodeThatCannotBeRead(t *testing.T) {
 }
 
 // A member the document records no node for is not finished by the nodes of
-// the other members. The check for "every node was removed" counted the whole
-// record, so such a member ended without an activation.
-func TestAMemberWithNoNodeOnRecordIsNotTakenForRemoved(t *testing.T) {
+// the other members, and is not activated on their account either. The check
+// for "every node was removed" counted the whole record, so such a member ended
+// without an activation and without a word. Nothing of the document is known
+// to be in that cluster, so the member waits and says so, and the step's
+// deadline ends the wait.
+func TestAMemberWithNoNodeOnRecordWaitsAndSaysSo(t *testing.T) {
 	ctx := context.Background()
 	config, r := membersWithNodes(t)
 	setNodePhase(t, r.Client, "worker-2", simplyblockv1alpha2.StorageNodePhaseOnline)
@@ -634,17 +637,29 @@ func TestAMemberWithNoNodeOnRecordIsNotTakenForRemoved(t *testing.T) {
 		}
 	}
 	config.Status.NodeRefs = kept
+	for emitted(r, "") { // drain what the node creation emitted
+	}
 
 	done, err := r.activateCluster(ctx, config)
 	if err != nil {
 		t.Fatalf("activateCluster: %v", err)
 	}
-	if !done {
-		t.Error("the step waits although every node on record is online")
+	if done {
+		t.Error("the step finished although the document records no node for one member")
 	}
-	if n := activationsAsked(t, r); n != 2 {
-		t.Errorf("%d activations asked for, want one for each member: "+
-			"the member without a node on record is not one whose nodes were removed", n)
+	if n := activationsAsked(t, r); n != 1 {
+		t.Errorf("%d activations asked for, want the one of the member whose node is online", n)
+	}
+	waits := 0
+	recorder := r.Recorder.(*events.FakeRecorder)
+	for len(recorder.Events) > 0 {
+		if e := <-recorder.Events; strings.Contains(e, AwaitingNodes) &&
+			strings.Contains(e, config.Status.Members[1].Cluster) {
+			waits++
+		}
+	}
+	if waits != 1 {
+		t.Errorf("%d events say that the member has no node on record, want one", waits)
 	}
 }
 

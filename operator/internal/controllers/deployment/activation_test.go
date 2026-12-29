@@ -1175,3 +1175,23 @@ func TestALateActivationSaysItAskedBeforeTheCacheHoldsItsRequest(t *testing.T) {
 		t.Errorf("the document asked for the activation and its event says otherwise: %s", late)
 	}
 }
+
+// A document that records no node at all has nothing it can call online. The
+// CRD asks for a worker in every group, so the record is missing rather than
+// empty by design, and the step waits where it asked for the activation of a
+// cluster it is not known to have put a node into.
+func TestADocumentWithNoNodeOnRecordAsksForNoActivation(t *testing.T) {
+	config, r := anExpandedDocument(t, simplyblockv1alpha2.StorageNodePhaseOnline)
+	config.Status.NodeRefs = nil
+
+	done, err := r.activateCluster(context.Background(), config)
+	if err != nil {
+		t.Fatalf("activate: %v", err)
+	}
+	if done {
+		t.Error("the step finished for a document with no node on record")
+	}
+	if n := activationsAsked(t, r); n != 0 {
+		t.Errorf("%d activations asked for by a document with no node on record, want none", n)
+	}
+}
