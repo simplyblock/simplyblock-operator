@@ -146,6 +146,7 @@ const RESOURCES = {
   StatefulSet:           {plural: "statefulsets",           core: "apps/v1", namespaced: true},
   Service:               {plural: "services",               core: "v1", namespaced: true},
   ConfigMap:             {plural: "configmaps",             core: "v1", namespaced: true},
+  ServiceAccount:        {plural: "serviceaccounts",        core: "v1", namespaced: true},
   Ingress:               {plural: "ingresses",              core: "networking.k8s.io/v1", namespaced: true},
   VirtualMachine:        {plural: "virtualmachines",        core: "kubevirt.io/v1", namespaced: true},
   Recipe:                {plural: "recipes",                core: RAMEN_API_GROUP, namespaced: true}

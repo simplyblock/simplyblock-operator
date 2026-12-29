@@ -552,6 +552,11 @@ const RESOURCES = {
     core: "v1",
     namespaced: true
   },
+  ServiceAccount: {
+    plural: "serviceaccounts",
+    core: "v1",
+    namespaced: true
+  },
   Ingress: {
     plural: "ingresses",
     core: "networking.k8s.io/v1",
@@ -5441,6 +5446,7 @@ function normPPlan(o) {
   const sites = (sp.sites || []).map(s => Object.assign({
     name: s.name,
     cluster: s.cluster,
+    storageHost: s.storageHost || "",
     zone: s.zone || "",
     region: s.region || "",
     veleroNamespace: s.veleroNamespace || ""
@@ -6131,6 +6137,27 @@ const drhub = {
   drPolicies: () => k8s.list("DRPolicy").catch(() => []),
   drClusters: () => k8s.list("DRCluster").catch(() => []),
   managedClusters: () => k8s.list("ManagedCluster").catch(() => []),
+  // A token a cluster joins the stack with: a TokenRequest for OCM's bootstrap
+  // ServiceAccount, as dr-bootstrap token makes it.
+  joinToken: seconds => k8s.create("ServiceAccount", {
+    apiVersion: "authentication.k8s.io/v1",
+    kind: "TokenRequest",
+    spec: {
+      expirationSeconds: seconds
+    }
+  }, {
+    namespace: "open-cluster-management",
+    name: "agent-registration-bootstrap",
+    subresource: "token"
+  }).then(r => ((r || {}).status || {}).token || ""),
+  // The stack's API server CA, base64 as a kubeconfig carries it; "" when it
+  // cannot be read.
+  stackCA: () => k8s.get("ConfigMap", "kube-root-ca.crt", {
+    namespace: "open-cluster-management"
+  }).then(cm => {
+    const pem = ((cm || {}).data || {})["ca.crt"] || "";
+    return pem ? btoa(pem) : "";
+  }).catch(() => ""),
   events: (ns, name) => k8s.list("Event", {
     namespace: ns,
     fieldSelector: `involvedObject.name=${name}`
@@ -6605,6 +6632,10 @@ function discoveredCluster(name, mc, profile, st) {
     nodes,
     vms: st && st.virtualMachines || [],
     dhcpServers: st && st.dhcpServers || [],
+    // the storage clusters the cluster runs, and on a guest the one its CSI
+    // credentials name
+    storageClusters: st && st.storageClusters || [],
+    storageHostID: st && st.storageHost && st.storageHost.clusterID || "",
     profile: profile || null
   };
 }
@@ -6654,6 +6685,130 @@ const siteRowError = (disc, r) => {
   if (r.zone && c.zones.length && !c.zones.includes(r.zone)) return `${r.cluster} has no nodes in zone ${r.zone} (zones: ${c.zones.join(", ")}).`;
   return null;
 };
+
+// ---- storage host -------------------------------------------------------------------
+const SIMPLYBLOCK_DRIVER = "csi.simplyblock.io";
+// Where a cluster's volumes live. A cluster that runs a storage cluster is its
+// own host. A guest runs only the CSI driver: its host is the cluster that
+// reports the storage cluster the guest's CSI credentials name, or failing
+// those the one its simplyblock StorageClasses name. host is "" when that
+// cannot be told, and reason says why.
+function storageHostOf(disc, cluster) {
+  const none = reason => ({
+    host: "",
+    clusterID: "",
+    own: false,
+    reason
+  });
+  const c = discOf(disc, cluster);
+  if (!c) return none(`${cluster} is not a managed cluster of this hub.`);
+  if (c.storageClusters.length) return {
+    host: c.name,
+    clusterID: c.storageClusters[0].uuid || "",
+    own: true,
+    reason: ""
+  };
+  const fromClasses = uniqSorted(c.storageClasses.filter(s => s.driver === SIMPLYBLOCK_DRIVER).map(s => s.clusterID));
+  const id = c.storageHostID || (fromClasses.length === 1 ? fromClasses[0] : "");
+  if (!id) return none(fromClasses.length > 1 ? `${cluster} has simplyblock StorageClasses on more than one storage cluster (${fromClasses.join(", ")}).` : `${cluster} reports no simplyblock storage: no CSI credentials and no simplyblock StorageClass.`);
+  const hosts = disc.clusters.filter(h => h.storageClusters.some(sc => sc.uuid === id)).map(h => h.name);
+  if (hosts.length !== 1) return none(hosts.length ? `Storage cluster ${id} is reported by more than one cluster (${hosts.join(", ")}).` : `No managed cluster reports storage cluster ${id}, which ${cluster} uses.`);
+  return {
+    host: hosts[0],
+    clusterID: id,
+    own: false,
+    reason: ""
+  };
+}
+
+// A plan site's storage host as declared (spec.sites[].storageHost; unset is
+// the site's own cluster), checked against the one found: state is "ok",
+// "mismatch", or "unknown" when the host cannot be told, and message says what
+// was found.
+function siteStorageCheck(disc, site) {
+  const host = site.storageHost || site.cluster;
+  const found = storageHostOf(disc, site.cluster);
+  if (!found.host) return {
+    host,
+    state: "unknown",
+    message: found.reason
+  };
+  if (found.host === host) return {
+    host,
+    state: "ok",
+    message: found.own ? `Storage runs in ${host}.` : `Storage cluster ${found.clusterID} on ${host}.`
+  };
+  return {
+    host,
+    state: "mismatch",
+    message: site.storageHost ? `${site.cluster}'s storage is on ${found.host}, not ${host}.` : `${site.cluster}'s storage is on ${found.host}: set it as the site's storage host.`
+  };
+}
+
+// ---- joining a cluster --------------------------------------------------------------
+// The site stack components a simplyblock cluster already runs, which the DR
+// stack must not deliver to it again.
+const JOIN_STACK_OMIT = "{snapshotter,csi-addons-crds,csi-addons-controller}";
+// The dr-simplyblock-spoke install that joins a cluster to the active DR
+// stack, run against the joining cluster. Without a CA, the stack's API
+// server certificate must be publicly trusted.
+function joinCommand({
+  cluster,
+  apiserver,
+  token,
+  caData
+}) {
+  return ["helm install dr-simplyblock-spoke simplyblock/dr-simplyblock-spoke", "  --namespace dr-simplyblock --create-namespace", `  --set clusterName=${cluster}`, `  --set hub.apiserver=${apiserver}`, `  --set hub.token='${token}'`, caData ? `  --set hub.caData='${caData}'` : "  --set hub.publiclyTrustedCA=true", `  --set 'stackOmit=${JOIN_STACK_OMIT}'`].join(" \\\n");
+}
+const joinNameError = (name, taken) => !DNS_LABEL_RE.test(name || "") ? "A DNS label: lower-case letters, digits and \"-\"." : (taken || []).includes(name) ? `A managed cluster named ${name} is already joined.` : null;
+const joinServerError = url => {
+  let u = null;
+  try {
+    u = new URL(url);
+  } catch (e) {/* not a URL: reported below */}
+  return u && u.protocol === "https:" && u.hostname ? null : "An https URL the joining cluster reaches, for example https://dr.example.com:6443.";
+};
+// The commands that point a joined cluster's klusterlet at this stack after a
+// takeover, run against that cluster (dr-hub activate -join-kubeconfig): a
+// new bootstrap kubeconfig, and the credential for the old stack deleted, so
+// the cluster registers again under its name.
+function rejoinCommands({
+  apiserver,
+  token,
+  caData
+}) {
+  const cluster = caData ? [`        server: ${apiserver}`, `        certificate-authority-data: ${caData}`] : [`        server: ${apiserver}`];
+  return ["kubectl apply -f - <<'EOF'", "apiVersion: v1", "kind: Secret", "metadata:", "  name: bootstrap-hub-kubeconfig", "  namespace: open-cluster-management-agent", "  annotations: {dr.simplyblock.io/joined-by: activation}", "stringData:", "  kubeconfig: |", "    apiVersion: v1", "    kind: Config", "    clusters:", "    - name: hub", "      cluster:", ...cluster, "    users:", "    - name: bootstrap", "      user:", `        token: ${token}`, "    contexts:", "    - name: bootstrap", "      context: {cluster: hub, user: bootstrap}", "    current-context: bootstrap", "EOF", "kubectl -n open-cluster-management-agent delete secret hub-kubeconfig-secret --ignore-not-found"].join("\n");
+}
+// The clusters the plans name, as sites or storage hosts, that are not
+// available on this stack: after a takeover, those still to re-join.
+function rejoinCandidates(disc, plans) {
+  const named = {};
+  (plans || []).filter(p => !p.sync).forEach(p => p.sites.forEach(s => [s.cluster, s.storageHost].filter(Boolean).forEach(c => {
+    (named[c] = named[c] || []).includes(p.name) || named[c].push(p.name);
+  })));
+  return Object.keys(named).sort().filter(c => {
+    const d = discOf(disc, c);
+    return !(d && d.managed && d.available === true);
+  }).map(c => ({
+    cluster: c,
+    plans: named[c]
+  }));
+}
+// How far a joining cluster has come: registered with the stack, its dr-agent
+// reporting, and its storage placed on a host.
+function joinProgress(disc, name) {
+  const c = discOf(disc, name);
+  const registered = !!(c && c.managed && c.available === true);
+  const reporting = !!(c && c.reported);
+  const storage = reporting ? storageHostOf(disc, name).host : "";
+  return {
+    registered,
+    reporting,
+    storage,
+    done: registered && reporting && !!storage
+  };
+}
 
 // ---- Velero ------------------------------------------------------------------------
 // The namespace the sites' agents found Velero in: the plan's value when they
@@ -7517,7 +7672,16 @@ Object.assign(window, {
   QUANTITY_RE,
   agentStatusOf,
   loadDiscovery,
+  discoveredCluster,
   discOf,
+  storageHostOf,
+  siteStorageCheck,
+  joinCommand,
+  joinNameError,
+  joinServerError,
+  joinProgress,
+  rejoinCommands,
+  rejoinCandidates,
   clusterOptions,
   zoneOptions,
   regionOptions,
@@ -28990,10 +29154,10 @@ Object.assign(window, {
 })();
 // ---- deploy.jsx ----
 (function(){
+function _extends() { return _extends = Object.assign ? Object.assign.bind() : function (n) { for (var e = 1; e < arguments.length; e++) { var t = arguments[e]; for (var r in t) ({}).hasOwnProperty.call(t, r) && (n[r] = t[r]); } return n; }, _extends.apply(null, arguments); }
 // SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
 // SPDX-License-Identifier: Apache-2.0
 
-function _extends() { return _extends = Object.assign ? Object.assign.bind() : function (n) { for (var e = 1; e < arguments.length; e++) { var t = arguments[e]; for (var r in t) ({}).hasOwnProperty.call(t, r) && (n[r] = t[r]); } return n; }, _extends.apply(null, arguments); }
 // ---------------------------------------------------------------------------
 // DISCOVERY AND CLUSTER DEPLOYMENT — discovery panel and the wizard.
 // Control plane (Helm) and operator install happen outside this console.
@@ -33574,10 +33738,10 @@ Object.assign(window, {
 })();
 // ---- drhub.jsx ----
 (function(){
+function _extends() { return _extends = Object.assign ? Object.assign.bind() : function (n) { for (var e = 1; e < arguments.length; e++) { var t = arguments[e]; for (var r in t) ({}).hasOwnProperty.call(t, r) && (n[r] = t[r]); } return n; }, _extends.apply(null, arguments); }
 // SPDX-FileCopyrightText: 2023-2026 simplyblock GmbH
 // SPDX-License-Identifier: Apache-2.0
 
-function _extends() { return _extends = Object.assign ? Object.assign.bind() : function (n) { for (var e = 1; e < arguments.length; e++) { var t = arguments[e]; for (var r in t) ({}).hasOwnProperty.call(t, r) && (n[r] = t[r]); } return n; }, _extends.apply(null, arguments); }
 // ---------------------------------------------------------------------------
 // DR HUB VIEWS — the console side of dr-simplyblock.
 //
@@ -34602,13 +34766,19 @@ const SITE_COLS = [{
   k: "region",
   label: "Region",
   flex: 0.8
+}, {
+  k: "storageHost",
+  label: "Storage host",
+  note: "empty: the storage runs in the cluster.",
+  flex: 1
 }];
 const SITE_RE = /^[a-z0-9]([-a-z0-9]*[a-z0-9])?$/;
 const emptySite = () => ({
   name: "",
   cluster: "",
   zone: "",
-  region: ""
+  region: "",
+  storageHost: ""
 });
 const nb = s => String(s || "").replace(/\s+/g, "");
 const sitesSpec = rows => typeof rows === "string" ? parseSites(rows) : (rows || []).filter(r => nb(r.name) || nb(r.cluster)).map(r => Object.assign({
@@ -34618,6 +34788,8 @@ const sitesSpec = rows => typeof rows === "string" ? parseSites(rows) : (rows ||
   zone: nb(r.zone)
 } : {}, nb(r.region) ? {
   region: nb(r.region)
+} : {}, nb(r.storageHost) ? {
+  storageHost: nb(r.storageHost)
 } : {}));
 // Why the declared sites cannot be saved, or null.
 const sitesError = rows => {
@@ -35100,6 +35272,74 @@ const withSiteVelero = (sites, v, disc) => {
     veleroNamespace: pr.perCluster[s.cluster]
   }) : s);
 };
+
+// A plan's sites with their storage hosts. Discovered sites take the host
+// found for a guest cluster; sites typed by hand keep the host typed.
+const planSites = (disc, rows, override) => sitesSpec(rows).map(s => {
+  if (override || !disc) return s;
+  const h = storageHostOf(disc, s.cluster);
+  const out = Object.assign({}, s);
+  delete out.storageHost;
+  return h.host && !h.own ? Object.assign(out, {
+    storageHost: h.host
+  }) : out;
+});
+// Where each site's storage lives. A discovered site whose host cannot be
+// found blocks the plan; a host typed by hand is only checked.
+const planStorage = (disc, sites, override) => {
+  const rows = (sites || []).filter(s => s.cluster).map(s => Object.assign({
+    site: s.name,
+    cluster: s.cluster
+  }, siteStorageCheck(disc, s)));
+  const bad = override ? null : rows.find(r => r.state === "unknown");
+  return {
+    rows,
+    guests: rows.some(r => r.host !== r.cluster),
+    blocking: bad ? bad.message : ""
+  };
+};
+// ProtectionPlan spec.autoRestart from the dialog's values: null when off.
+const autoRestartSpec = v => !v.autoRestart ? null : Object.assign({
+  enabled: true
+}, nb(v.stableFor) ? {
+  stableFor: nb(v.stableFor)
+} : {});
+const stableForError = x => !nb(x) || DURATION_RE.test(nb(x)) ? null : "A duration such as 90s, 2m or 1h30m.";
+const autoRestartFields = (v, def) => [{
+  k: "autoRestart",
+  label: "Restart applications in place after a storage recovery",
+  desc: "When a site's storage cluster comes back from a suspension, its applications restart on the same site. No failover.",
+  type: "checkbox",
+  def: !!(def && def.enabled)
+}, v.autoRestart && {
+  k: "stableFor",
+  label: "Stable for",
+  desc: "How long the storage cluster must stay online before the restart. Empty: 2m.",
+  type: "text",
+  def: def && def.stableFor || "",
+  validate: stableForError
+}];
+const editAutoRestartDialog = p => ({
+  title: `Automatic restart of ${p.name}`,
+  confirm: "Save",
+  done: "ProtectionPlan updated",
+  desc: "Applications that opted out keep their opt-out.",
+  fields: v => autoRestartFields(Object.assign({
+    autoRestart: !!(p.autoRestart && p.autoRestart.enabled)
+  }, v), p.autoRestart).filter(Boolean),
+  run: v => {
+    const e = stableForError(v.stableFor);
+    if (e) throw new Error(e);
+    const stable = nb(v.stableFor) || p.autoRestart && p.autoRestart.stableFor || "";
+    return drhub.patchPlan(p, {
+      autoRestart: Object.assign({
+        enabled: !!v.autoRestart
+      }, stable ? {
+        stableFor: stable
+      } : {})
+    });
+  }
+});
 const newPlanDialog = () => ({
   title: "New protection plan",
   confirm: "Create plan",
@@ -35115,6 +35355,7 @@ const newPlanDialog = () => ({
     const siteNames = sites.map(s => s.name).filter(Boolean);
     const sel = scSelectorOf(v);
     const missing = scMissing(disc, sites, sel);
+    const storage = disc ? planStorage(disc, planSites(disc, v.sites, v.sitesOverride), v.sitesOverride) : null;
     return [{
       k: "name",
       label: "Name",
@@ -35141,6 +35382,16 @@ const newPlanDialog = () => ({
       rowsBlock: !v.sitesOverride,
       rowError: (r, i, rows) => v.sitesOverride ? null : siteRowError(disc, r) || (r.cluster && rows.filter(x => x.cluster === r.cluster && !x.zone).length > 1 && !r.zone ? `${r.cluster} is named twice without zones: a stretch (sync) plan names one zone per site.` : null),
       hint: "A cross-cluster plan names one cluster per site; a sync plan (stretch cluster) names the same cluster on every site, each with its own zone."
+    }, storage && storage.blocking && {
+      k: "nStorage",
+      type: "note",
+      icon: "alert",
+      label: storage.blocking
+    }, storage && !storage.blocking && (storage.guests || storage.rows.some(r => r.state !== "ok")) && {
+      k: "nStorage",
+      type: "note",
+      icon: storage.rows.some(r => r.state !== "ok") ? "alert" : "check",
+      label: `Storage: ${storage.rows.map(r => r.state === "ok" ? r.host === r.cluster ? `${r.site} runs its own` : `${r.site} on ${r.host}` : r.message).join(" · ")}`
     }, {
       k: "type",
       label: "Replication method",
@@ -35281,12 +35532,7 @@ const newPlanDialog = () => ({
       type: "text",
       required: true,
       validate: x => x && !/^[A-Za-z0-9][-A-Za-z0-9_.]*$/.test(x) ? "A profile name." : null
-    }, ...veleroFields(v, disc, sites.map(s => s.cluster).filter(Boolean), "velero"), {
-      k: "autoRestart",
-      label: "Restart applications in place after a storage recovery",
-      type: "checkbox",
-      def: false
-    }, {
+    }, ...veleroFields(v, disc, sites.map(s => s.cluster).filter(Boolean), "velero"), ...autoRestartFields(v, null), {
       k: "n2",
       type: "note",
       label: "Snapshot class selectors and replication parameters are taken from the storage class and the method; the spec stays editable afterwards except for the fields Ramen keys on (sites, methods)."
@@ -35308,7 +35554,10 @@ const newPlanDialog = () => ({
     const err = sitesError(v.sites);
     if (err) throw new Error(err);
     const disc = window.__lastDisc || null; // the prepare's discovery
-    const sites = withSiteVelero(sitesSpec(v.sites), v, disc);
+    const sites = withSiteVelero(planSites(disc, v.sites, v.sitesOverride), v, disc);
+    const storage = disc ? planStorage(disc, sites, v.sitesOverride) : null;
+    if (storage && storage.blocking) throw new Error(storage.blocking);
+    const restart = autoRestartSpec(v);
     const stores = storesOf(v, sites);
     if (v.s3Mode !== "profile") {
       if (!stores.length) throw new Error("Name the S3 store(s): every site needs one.");
@@ -35341,10 +35590,8 @@ const newPlanDialog = () => ({
       s3Profile: {
         name: v.s3Profile.trim()
       }
-    } : {}, v.autoRestart ? {
-      autoRestart: {
-        enabled: true
-      }
+    } : {}, restart ? {
+      autoRestart: restart
     } : {});
     return drhub.createPlan({
       name: v.name.trim(),
@@ -36302,22 +36549,48 @@ const QP_INTERVALS = ["1m", "2m", "5m", "10m", "15m", "30m", "1h"].map(x => ({
 const QP_FOUND = "found:";
 const qpPlans = (plans, src, dst) => (plans || []).filter(p => !p.sync && p.sites.some(s => s.cluster === src) && p.sites.some(s => s.cluster === dst));
 // The plan the form works with: an existing one of the two clusters, else
-// the one it creates (sites named after their clusters).
-const qpPlan = (plans, v) => {
+// the one it creates (sites named after their clusters, a guest's with the
+// storage host the agents report).
+const qpPlan = (plans, v, disc) => {
   const have = qpPlans(plans, v.src, v.dst);
   if (have.length) return have.find(p => p.name === v.plan) || have[0];
+  const site = c => {
+    const h = disc ? storageHostOf(disc, c) : null;
+    return h && h.host && !h.own ? {
+      name: c,
+      cluster: c,
+      storageHost: h.host
+    } : {
+      name: c,
+      cluster: c
+    };
+  };
   return v.src && v.dst ? {
     name: (v.planName || "").trim(),
-    sites: [{
-      name: v.src,
-      cluster: v.src
-    }, {
-      name: v.dst,
-      cluster: v.dst
-    }],
+    sites: [site(v.src), site(v.dst)],
     methods: [],
     created: true
   } : null;
+};
+// Whether either cluster of a pair runs KubeVirt VMs: their test failovers
+// need an isolated network, or the test VMs would come up on production
+// addresses. A target has no VMs before the first failover, so both count.
+const qpRunsVMs = (disc, clusters) => clusters.some(c => ((discOf(disc, c) || {}).vms || []).length > 0);
+// The actions of a Quick protect path between clusters: Test with a test
+// network, or without one between clusters that run no VMs.
+const qpPathActions = (disc, clusters, nad) => ["Failover", "Relocate"].concat(nad || !qpRunsVMs(disc, clusters) ? ["Test"] : []);
+// Where the two clusters' storage lives: a row per cluster, whether either is
+// a guest, and the reason a host cannot be told, which blocks the setup.
+const qpStorage = (disc, src, dst) => {
+  const rows = [src, dst].filter(Boolean).map(c => Object.assign({
+    cluster: c
+  }, storageHostOf(disc, c)));
+  const bad = rows.find(r => !r.host);
+  return {
+    rows,
+    guests: rows.some(r => r.host && !r.own),
+    blocking: bad ? bad.reason : ""
+  };
 };
 const qpSite = (plan, cluster) => (plan && plan.sites.find(s => s.cluster === cluster) || {}).name || cluster;
 const qpProfile = (profiles, cluster) => (profiles || []).find(p => p.name === cluster);
@@ -36472,7 +36745,10 @@ const quickSetupDialog = plans => {
       const nss = v.namespaces || [];
       const clusters = clusterOptions(disc);
       const have = qpPlans(plans, v.src, v.dst);
-      const plan = qpPlan(plans, v);
+      const plan = qpPlan(plans, v, disc);
+      const storage = disc && v.src && v.dst ? qpStorage(disc, v.src, v.dst) : null;
+      // the VM-only fields, for a pair that runs VMs (or not chosen yet)
+      const vms = !disc || !v.src || !v.dst || qpRunsVMs(disc, [v.src, v.dst]);
       const siteOf = c => qpSite(plan, c);
       const {
         fwd,
@@ -36502,7 +36778,7 @@ const quickSetupDialog = plans => {
         def: [],
         options: namespaceOptions(disc, v.src, v.src),
         addLabel: "— add a namespace —",
-        desc: "The networks of their VMs are mapped in this step; the application is protected in step 2.",
+        desc: vms ? "The networks of their VMs are mapped in this step; the application is protected in step 2." : "The application is protected in step 2.",
         empty: v.src ? `dr-agent on ${v.src} has not reported its namespaces` : "choose the source cluster first"
       }, {
         k: "sTo",
@@ -36516,6 +36792,16 @@ const quickSetupDialog = plans => {
         required: true,
         options: clusters.filter(o => o.v !== v.src),
         empty: "No other managed cluster reported."
+      }, storage && storage.blocking && {
+        k: "nStorage",
+        type: "note",
+        icon: "alert",
+        label: storage.blocking
+      }, storage && !storage.blocking && storage.guests && {
+        k: "nStorage",
+        type: "note",
+        icon: "check",
+        label: `Storage: ${storage.rows.map(r => r.own ? `${r.cluster} runs its own` : `${r.cluster} on ${r.host}, pool ${r.cluster}`).join(" · ")}.`
       }, have.length > 0 && {
         k: "plan",
         label: "Plan",
@@ -36563,12 +36849,12 @@ const quickSetupDialog = plans => {
         rowsBlock: true,
         rowError: r => !nb(r.bucket) ? "Bucket required." : !nb(r.endpoint) ? "Endpoint required." : !nb(r.region) ? "Region required." : null,
         hint: "One per site, for the application's Kubernetes objects."
-      }, plan && !fwd && v.dst && qpTestNad(disc, paths, v.dst, `Test failover network on ${v.dst}`, "testFwd"), plan && !rev && v.src && qpTestNad(disc, paths, v.src, `Test failover network on ${v.src}`, "testRev"), {
+      }, vms && plan && !fwd && v.dst && qpTestNad(disc, paths, v.dst, `Test failover network on ${v.dst}`, "testFwd"), vms && plan && !rev && v.src && qpTestNad(disc, paths, v.src, `Test failover network on ${v.src}`, "testRev"), vms && {
         k: "sNet",
         type: "section",
         label: "VM networks",
         summary: !nets.length ? "no VMs" : nets.map(n => n.bound ? `${n.role}: bound` : `${n.role}: ${(v[n.k] || []).map(r => r.nad || "?").join(" → ")}`).join(" · ")
-      }, !nets.length && {
+      }, vms && !nets.length && {
         k: "nNoVM",
         type: "note",
         icon: "check",
@@ -36659,17 +36945,21 @@ const quickSetupDialog = plans => {
         profiles = [],
         servers = []
       } = P;
-      const plan = qpPlan(plans, v);
+      const plan = qpPlan(plans, v, disc);
       if (!plan) throw new Error("Choose the source and target clusters.");
+      const storage = qpStorage(disc, v.src, v.dst);
+      if (storage.blocking) throw new Error(storage.blocking);
       const {
         step,
         done
       } = qpStepper();
       if (plan.created) {
-        const sites = plan.sites.map(s => ({
+        const sites = plan.sites.map(s => Object.assign({
           name: s.name,
           cluster: s.cluster
-        }));
+        }, s.storageHost ? {
+          storageHost: s.storageHost
+        } : {}));
         const vel = veleroProposal(disc, sites.map(s => s.cluster));
         const stores = s3Profiles(v.s3);
         checkStores(sites, stores);
@@ -36777,7 +37067,7 @@ const quickSetupDialog = plans => {
           spec: pathBody(plan, {
             from,
             to,
-            actions: ["Failover", "Relocate"].concat(nad ? ["Test"] : []),
+            actions: qpPathActions(disc, [v.src, v.dst], nad),
             nad,
             dhcp,
             recent: "720h"
@@ -37014,6 +37304,358 @@ function QuickProtectPage({
     },
     onClose: () => nav.dr()
   });
+}
+
+// ---- connecting a cluster -------------------------------------------------
+// A cluster joins the active DR stack with the dr-simplyblock-spoke chart:
+// the page mints the join token, reads the stack's CA, shows the command to
+// run against the joining cluster, and follows it until its storage is placed.
+const JOIN_SERVER_KEY = "sb.dr.joinServer";
+const JOIN_VALIDITY = [{
+  v: "3600",
+  l: "1 hour"
+}, {
+  v: "86400",
+  l: "24 hours"
+}];
+const connectClusterDialog = () => ({
+  title: "Connect a cluster",
+  confirm: "Create join command",
+  wide: true,
+  desc: "Joins a site or guest cluster to this DR stack. The stack then installs dr-agent and the site stack on it.",
+  prepare: () => drhub.discovery().then(disc => ({
+    disc
+  })),
+  fields: (v, prep) => {
+    const taken = ((prep || {}).disc ? prep.disc.clusters : []).filter(c => c.managed).map(c => c.name);
+    return [{
+      k: "sCluster",
+      type: "section",
+      label: "Cluster",
+      summary: v.name || "choose a name",
+      open: true
+    }, {
+      k: "name",
+      label: "Cluster name",
+      type: "text",
+      required: true,
+      validate: x => x ? joinNameError(x, taken) : null,
+      desc: "The name it registers under and every plan names it by. It cannot be changed later."
+    }, {
+      k: "apiserver",
+      label: "DR stack address",
+      type: "text",
+      required: true,
+      def: (() => {
+        try {
+          return localStorage.getItem(JOIN_SERVER_KEY) || "";
+        } catch (e) {
+          return "";
+        }
+      })(),
+      validate: x => x ? joinServerError(x) : null,
+      desc: "This stack's API server URL, as the joining cluster reaches it."
+    }, {
+      k: "validity",
+      label: "Token valid for",
+      type: "select",
+      required: true,
+      def: "86400",
+      options: JOIN_VALIDITY
+    }];
+  },
+  run: async v => {
+    try {
+      localStorage.setItem(JOIN_SERVER_KEY, v.apiserver);
+    } catch (e) {/* private mode: not remembered */}
+    const [token, caData] = await Promise.all([drhub.joinToken(Number(v.validity)).catch(e => {
+      if (e && e.status === 403) return "";
+      throw e;
+    }), drhub.stackCA()]);
+    return {
+      cluster: v.name,
+      apiserver: v.apiserver,
+      token,
+      caData
+    };
+  }
+});
+function ConnectClusterPage({
+  nav
+}) {
+  const spec = Object.assign(connectClusterDialog(), {
+    result: (s, close) => /*#__PURE__*/React.createElement(JoinProgress, _extends({}, s, {
+      onClose: close
+    }))
+  });
+  return /*#__PURE__*/React.createElement(Dialog, {
+    key: "connect",
+    page: true,
+    spec: spec,
+    obj: {
+      kind: "cluster",
+      id: "new"
+    },
+    onClose: () => nav.dr()
+  });
+}
+function JoinProgress({
+  cluster,
+  apiserver,
+  token,
+  caData,
+  onClose
+}) {
+  const disc = useResource("drhub.discovery.join", () => drhub.discovery(), 5000);
+  const p = disc.data ? joinProgress(disc.data, cluster) : {
+    registered: false,
+    reporting: false,
+    storage: "",
+    done: false
+  };
+  const mint = `TOKEN=$(kubectl -n dr-simplyblock exec deploy/dr-hub -- dr-bootstrap token --cluster ${cluster})`;
+  const cmd = joinCommand({
+    cluster,
+    apiserver,
+    token: token || "$TOKEN",
+    caData
+  });
+  const step = (ok, label) => /*#__PURE__*/React.createElement("div", {
+    style: {
+      display: "flex",
+      gap: 8,
+      alignItems: "center",
+      margin: "4px 0"
+    }
+  }, /*#__PURE__*/React.createElement(Icon, {
+    n: ok ? "check" : "clock",
+    s: 13,
+    c: ok ? "var(--ok)" : "var(--dim)"
+  }), /*#__PURE__*/React.createElement("span", {
+    style: {
+      color: ok ? null : "var(--dim)"
+    }
+  }, label));
+  return /*#__PURE__*/React.createElement("div", null, /*#__PURE__*/React.createElement("div", {
+    className: "sech"
+  }, /*#__PURE__*/React.createElement("h2", null, "Run against ", cluster), /*#__PURE__*/React.createElement("span", {
+    className: "ln"
+  })), !token && /*#__PURE__*/React.createElement("p", {
+    className: "mdesc"
+  }, "The console may not create join tokens; create one on this stack first:"), !token && /*#__PURE__*/React.createElement("div", {
+    className: "card"
+  }, /*#__PURE__*/React.createElement("div", {
+    className: "bd"
+  }, /*#__PURE__*/React.createElement("pre", {
+    className: "code",
+    style: {
+      margin: 0,
+      whiteSpace: "pre-wrap"
+    }
+  }, mint), /*#__PURE__*/React.createElement(CopyBtn, {
+    get: () => mint
+  }))), /*#__PURE__*/React.createElement("div", {
+    className: "card"
+  }, /*#__PURE__*/React.createElement("div", {
+    className: "bd"
+  }, /*#__PURE__*/React.createElement("pre", {
+    className: "code",
+    style: {
+      margin: 0,
+      whiteSpace: "pre-wrap",
+      wordBreak: "break-all"
+    }
+  }, cmd), /*#__PURE__*/React.createElement(CopyBtn, {
+    get: () => cmd
+  }))), token && /*#__PURE__*/React.createElement("p", {
+    className: "mdesc"
+  }, "The token is valid for the time chosen. Keep the command private until it has run."), /*#__PURE__*/React.createElement("div", {
+    className: "sech"
+  }, /*#__PURE__*/React.createElement("h2", null, "Progress"), /*#__PURE__*/React.createElement("span", {
+    className: "ln"
+  })), /*#__PURE__*/React.createElement("div", {
+    className: "card"
+  }, /*#__PURE__*/React.createElement("div", {
+    className: "bd"
+  }, step(p.registered, p.registered ? `${cluster} is registered` : `Waiting for ${cluster} to register`), step(p.reporting, p.reporting ? "dr-agent reports" : "Waiting for dr-agent"), step(!!p.storage, p.storage ? p.storage === cluster ? "Storage runs in the cluster" : `Storage on ${p.storage}` : "Waiting for its storage to be placed"))), /*#__PURE__*/React.createElement("div", {
+    style: {
+      marginTop: 12
+    }
+  }, /*#__PURE__*/React.createElement("button", {
+    className: "btn",
+    onClick: onClose
+  }, p.done ? "Done" : "Close")));
+}
+
+// ---- re-joining clusters after a takeover -----------------------------------
+// After this stack took over (dr-hub activate), the clusters the plans name
+// that are not registered with it are pointed at it by hand: the console
+// cannot reach them. One token serves them all.
+const rejoinDialog = () => ({
+  title: "Re-join clusters",
+  confirm: "Create re-join commands",
+  wide: true,
+  desc: "Points the plans' clusters at this DR stack after it took over. Run the commands against each cluster listed.",
+  prepare: () => Promise.all([drhub.discovery(), drhub.plans()]).then(([disc, plans]) => ({
+    disc,
+    plans
+  })),
+  fields: (v, prep) => {
+    const todo = prep ? rejoinCandidates(prep.disc, prep.plans) : [];
+    return [{
+      k: "sClusters",
+      type: "section",
+      label: "Clusters",
+      summary: todo.length ? `${todo.length} to re-join` : "all joined",
+      open: true
+    }, {
+      k: "nTodo",
+      type: "note",
+      icon: todo.length ? "alert" : "check",
+      label: todo.length ? `Not available on this stack: ${todo.map(x => x.cluster).join(", ")}.` : "Every cluster the plans name is available on this stack."
+    }, {
+      k: "apiserver",
+      label: "DR stack address",
+      type: "text",
+      required: true,
+      def: (() => {
+        try {
+          return localStorage.getItem(JOIN_SERVER_KEY) || "";
+        } catch (e) {
+          return "";
+        }
+      })(),
+      validate: x => x ? joinServerError(x) : null,
+      desc: "This stack's API server URL, as the clusters reach it."
+    }];
+  },
+  run: async v => {
+    try {
+      localStorage.setItem(JOIN_SERVER_KEY, v.apiserver);
+    } catch (e) {/* private mode: not remembered */}
+    const [token, caData] = await Promise.all([drhub.joinToken(86400).catch(e => {
+      if (e && e.status === 403) return "";
+      throw e;
+    }), drhub.stackCA()]);
+    return {
+      apiserver: v.apiserver,
+      token,
+      caData
+    };
+  }
+});
+function RejoinPage({
+  nav
+}) {
+  const spec = Object.assign(rejoinDialog(), {
+    result: (s, close) => /*#__PURE__*/React.createElement(RejoinProgress, _extends({}, s, {
+      onClose: close
+    }))
+  });
+  return /*#__PURE__*/React.createElement(Dialog, {
+    key: "rejoin",
+    page: true,
+    spec: spec,
+    obj: {
+      kind: "cluster",
+      id: "rejoin"
+    },
+    onClose: () => nav.dr()
+  });
+}
+function RejoinProgress({
+  apiserver,
+  token,
+  caData,
+  onClose
+}) {
+  const data = useResource("drhub.rejoin", () => Promise.all([drhub.discovery(), drhub.plans()]), 5000);
+  // the clusters listed when the commands were made stay listed until done
+  const [listed, setListed] = useState(null);
+  const [disc, plans] = data.data || [null, []];
+  useEffect(() => {
+    if (disc && listed === null) setListed(rejoinCandidates(disc, plans).map(x => x.cluster));
+  }, [disc]);
+  const mint = "TOKEN=$(kubectl -n dr-simplyblock exec deploy/dr-hub -- dr-bootstrap token)";
+  const cmd = rejoinCommands({
+    apiserver,
+    token: token || "$TOKEN",
+    caData
+  });
+  return /*#__PURE__*/React.createElement("div", null, /*#__PURE__*/React.createElement("div", {
+    className: "sech"
+  }, /*#__PURE__*/React.createElement("h2", null, "Run against each cluster"), /*#__PURE__*/React.createElement("span", {
+    className: "ln"
+  })), !token && /*#__PURE__*/React.createElement("p", {
+    className: "mdesc"
+  }, "The console may not create join tokens; create one on this stack first:"), !token && /*#__PURE__*/React.createElement("div", {
+    className: "card"
+  }, /*#__PURE__*/React.createElement("div", {
+    className: "bd"
+  }, /*#__PURE__*/React.createElement("pre", {
+    className: "code",
+    style: {
+      margin: 0,
+      whiteSpace: "pre-wrap"
+    }
+  }, mint), /*#__PURE__*/React.createElement(CopyBtn, {
+    get: () => mint
+  }))), /*#__PURE__*/React.createElement("div", {
+    className: "card"
+  }, /*#__PURE__*/React.createElement("div", {
+    className: "bd"
+  }, /*#__PURE__*/React.createElement("pre", {
+    className: "code",
+    style: {
+      margin: 0,
+      whiteSpace: "pre-wrap",
+      wordBreak: "break-all"
+    }
+  }, cmd), /*#__PURE__*/React.createElement(CopyBtn, {
+    get: () => cmd
+  }))), token && /*#__PURE__*/React.createElement("p", {
+    className: "mdesc"
+  }, "The token is valid for 24 hours. Keep the commands private until they have run."), /*#__PURE__*/React.createElement("div", {
+    className: "sech"
+  }, /*#__PURE__*/React.createElement("h2", null, "Clusters"), /*#__PURE__*/React.createElement("span", {
+    className: "ln"
+  })), /*#__PURE__*/React.createElement("div", {
+    className: "card"
+  }, /*#__PURE__*/React.createElement("div", {
+    className: "bd"
+  }, (listed || []).length === 0 && /*#__PURE__*/React.createElement("div", {
+    className: "nolim"
+  }, "Every cluster the plans name is available on this stack."), (listed || []).map(c => {
+    const p = disc ? joinProgress(disc, c) : {
+      registered: false
+    };
+    return /*#__PURE__*/React.createElement("div", {
+      key: c,
+      style: {
+        display: "flex",
+        gap: 8,
+        alignItems: "center",
+        margin: "4px 0"
+      }
+    }, /*#__PURE__*/React.createElement(Icon, {
+      n: p.registered ? "check" : "clock",
+      s: 13,
+      c: p.registered ? "var(--ok)" : "var(--dim)"
+    }), /*#__PURE__*/React.createElement("span", {
+      className: "mono"
+    }, c), /*#__PURE__*/React.createElement("span", {
+      style: {
+        color: p.registered ? "var(--ok)" : "var(--dim)"
+      }
+    }, p.registered ? "available" : "waiting"));
+  }))), /*#__PURE__*/React.createElement("div", {
+    style: {
+      marginTop: 12
+    }
+  }, /*#__PURE__*/React.createElement("button", {
+    className: "btn",
+    onClick: onClose
+  }, "Close")));
 }
 
 // What Quick protect created, read back until the application can move: the
@@ -38040,6 +38682,11 @@ Object.assign(ACTIONS, {
     icon: "cloud",
     op: "update",
     dialog: editPlanS3Dialog(p)
+  }, {
+    label: "Edit automatic restart",
+    icon: "power",
+    op: "update",
+    dialog: editAutoRestartDialog(p)
   }, {
     label: "Delete plan",
     icon: "trash",
@@ -39073,9 +39720,30 @@ function PPlanDetail({
 }) {
   const paths = useResource("pplan.paths|" + p.id, () => drhub.planPaths(p.id), 10000);
   const apps = useResource("pplan.apps|" + p.id, () => drhub.planApps(p.id), 10000);
+  const disc = useResource("drhub.discovery", () => drhub.discovery(), 30000);
   const ps = paths.data || [],
     as = apps.data || [];
   const sp = p.storageProfile || {};
+  // the site's storage host, checked against what the agents report
+  const storageCell = s => {
+    if (!disc.data) return /*#__PURE__*/React.createElement(Mono, {
+      dim: true
+    }, s.storageHost || s.cluster);
+    const r = siteStorageCheck(disc.data, s);
+    const color = r.state === "ok" ? null : r.state === "mismatch" ? "var(--warn)" : "var(--dim)";
+    return /*#__PURE__*/React.createElement("span", {
+      title: r.message
+    }, /*#__PURE__*/React.createElement(Mono, {
+      style: color ? {
+        color
+      } : null
+    }, r.host), r.state === "mismatch" && /*#__PURE__*/React.createElement("span", {
+      style: {
+        color: "var(--warn)",
+        marginLeft: 6
+      }
+    }, r.message));
+  };
   return /*#__PURE__*/React.createElement("div", null, /*#__PURE__*/React.createElement(DetailHead, {
     obj: p,
     title: p.name,
@@ -39151,8 +39819,8 @@ function PPlanDetail({
   }, /*#__PURE__*/React.createElement("div", {
     className: "bd"
   }, /*#__PURE__*/React.createElement(Table, {
-    cols: ["Site", "Cluster", "Zone", "Region", "DRCluster", "Classes applied", "dr-agent"],
-    rows: p.sites.map(s => [/*#__PURE__*/React.createElement("b", null, s.name), /*#__PURE__*/React.createElement(Mono, null, s.cluster), /*#__PURE__*/React.createElement(Mono, null, s.zone), /*#__PURE__*/React.createElement(Mono, null, s.region), /*#__PURE__*/React.createElement(Mono, {
+    cols: ["Site", "Cluster", "Storage host", "Zone", "Region", "DRCluster", "Classes applied", "dr-agent"],
+    rows: p.sites.map(s => [/*#__PURE__*/React.createElement("b", null, s.name), /*#__PURE__*/React.createElement(Mono, null, s.cluster), storageCell(s), /*#__PURE__*/React.createElement(Mono, null, s.zone), /*#__PURE__*/React.createElement(Mono, null, s.region), /*#__PURE__*/React.createElement(Mono, {
       dim: true
     }, s.drCluster), s.classesApplied ? /*#__PURE__*/React.createElement("span", {
       style: {
@@ -39180,7 +39848,7 @@ function PPlanDetail({
     style: {
       margin: "9px 0 0"
     }
-  }, p.sync ? "A sync plan is a stretch cluster: all sites name the same Kubernetes cluster split by zone. No Ramen DRCluster or DRPolicy is derived; dr-agent moves applications between zones and the achieved RPO is 0." : "Each site is an OCM ManagedCluster. The hub derives one DRCluster per site and one DRPolicy per pair a DR path uses; Ramen's peerClasses resolve from the storage IDs the hub stamps on the classes."))), /*#__PURE__*/React.createElement("div", {
+  }, p.sync ? "A sync plan is a stretch cluster: all sites name the same Kubernetes cluster split by zone. No Ramen DRCluster or DRPolicy is derived; dr-agent moves applications between zones and the achieved RPO is 0." : "Each site is an OCM ManagedCluster. The hub derives one DRCluster per site and one DRPolicy per pair a DR path uses; Ramen's peerClasses resolve from the storage IDs the hub stamps on the classes. The storage host is the cluster that runs the site's simplyblock storage: the site's own cluster, or for a guest cluster the host its CSI driver connects to, where the storage is paired and fenced."))), /*#__PURE__*/React.createElement("div", {
     className: "dcols"
   }, /*#__PURE__*/React.createElement("div", {
     className: "card"
@@ -40844,6 +41512,7 @@ function DrHubHome({
   const apps = useResource("drhub.apps", () => drhub.apps(), 6000);
   const runs = useResource("drhub.runs", () => Promise.all([drhub.actions(), drhub.tests()]), 6000);
   const cfg = useResource("drhub.cfg", () => drhub.config().catch(() => null), 15000);
+  const disc = useResource("drhub.discovery", () => drhub.discovery(), 30000);
   const acc = useAccess();
   const ps = plans.data || [],
     dp = paths.data || [],
@@ -40947,7 +41616,13 @@ function DrHubHome({
     s: 12
   }), "New plan"), acc.why("create", "drhub", {
     kind: "pplan"
-  })))), err && /*#__PURE__*/React.createElement("div", {
+  })), /*#__PURE__*/React.createElement("button", {
+    className: "btn",
+    onClick: () => nav.connectCluster()
+  }, /*#__PURE__*/React.createElement(Icon, {
+    n: "cluster",
+    s: 12
+  }), "Connect a cluster"))), err && /*#__PURE__*/React.createElement("div", {
     className: "banner"
   }, /*#__PURE__*/React.createElement(Icon, {
     n: "alert",
@@ -40962,7 +41637,21 @@ function DrHubHome({
   }, /*#__PURE__*/React.createElement(Icon, {
     n: "alert",
     s: 15
-  }), /*#__PURE__*/React.createElement("span", null, /*#__PURE__*/React.createElement("b", null, "This site's DR hub is held."), " It does not act until an Activate order makes it the active hub: plans, paths and protected applications are changed on the active hub.", act.message ? ` Status: ${act.message}.` : "")), c && c.recoveryMode && /*#__PURE__*/React.createElement("div", {
+  }), /*#__PURE__*/React.createElement("span", null, /*#__PURE__*/React.createElement("b", null, "This site's DR hub is held."), " It does not act until an Activate order makes it the active hub: plans, paths and protected applications are changed on the active hub.", act.message ? ` Status: ${act.message}.` : "")), (() => {
+    const todo = disc.data ? rejoinCandidates(disc.data, ps) : [];
+    return todo.length > 0 && /*#__PURE__*/React.createElement("div", {
+      className: "banner"
+    }, /*#__PURE__*/React.createElement(Icon, {
+      n: "alert",
+      s: 15
+    }), /*#__PURE__*/React.createElement("span", null, /*#__PURE__*/React.createElement("b", null, todo.length, " cluster", todo.length === 1 ? "" : "s", " of the plans not available on this stack:"), " ", todo.map(x => x.cluster).join(", "), ". After a takeover, they re-join it by hand."), /*#__PURE__*/React.createElement("button", {
+      className: "btn",
+      style: {
+        marginLeft: "auto"
+      },
+      onClick: () => nav.rejoin()
+    }, "Re-join clusters"));
+  })(), c && c.recoveryMode && /*#__PURE__*/React.createElement("div", {
     className: "banner",
     style: {
       color: "var(--warn)",
@@ -41233,6 +41922,19 @@ Object.assign(window, {
 });
 Object.assign(window, {
   QuickProtectPage,
+  ConnectClusterPage,
+  connectClusterDialog,
+  RejoinPage,
+  rejoinDialog,
+  qpPlan,
+  qpStorage,
+  qpRunsVMs,
+  qpPathActions,
+  planSites,
+  planStorage,
+  autoRestartSpec,
+  stableForError,
+  editAutoRestartDialog,
   DrHubHome,
   DRConfigView,
   PPlanTile,
@@ -44025,6 +44727,14 @@ const LAYER_META = {
     label: "Quick protect",
     icon: "shield"
   },
+  connectcluster: {
+    label: "Connect a cluster",
+    icon: "cluster"
+  },
+  rejoin: {
+    label: "Re-join clusters",
+    icon: "cluster"
+  },
   // DR hub (dr.simplyblock.io) — the detail layer name is the view-model kind
   plans: {
     label: "Protection plans",
@@ -46313,6 +47023,16 @@ function App() {
     }, {
       t: "quickprotect"
     }]),
+    connectCluster: () => go([{
+      t: "dr"
+    }, {
+      t: "connectcluster"
+    }]),
+    rejoin: () => go([{
+      t: "dr"
+    }, {
+      t: "rejoin"
+    }]),
     cp: () => go([{
       t: "cp"
     }]),
@@ -46659,6 +47379,12 @@ function App() {
     key: viewKey,
     nav: nav
   }) : cur.t === "quickprotect" ? /*#__PURE__*/React.createElement(QuickProtectPage, {
+    key: viewKey,
+    nav: nav
+  }) : cur.t === "connectcluster" ? /*#__PURE__*/React.createElement(ConnectClusterPage, {
+    key: viewKey,
+    nav: nav
+  }) : cur.t === "rejoin" ? /*#__PURE__*/React.createElement(RejoinPage, {
     key: viewKey,
     nav: nav
   }) : cur.t === "cp" ? /*#__PURE__*/React.createElement(ControlPlaneView, {
