@@ -83,8 +83,12 @@ const (
 	// ActivationRequested is the expansion having asked, which is the last thing
 	// a document does.
 	ActivationRequested = "ActivationRequested"
-	DeviceNotFound      = "DeviceNotFound"
-	DeviceClassMismatch = "DeviceClassMismatch"
+	// ActivationRequestTaken is an object under the name of the document's
+	// activation request that is not the document's, so the request cannot be
+	// raised until it is deleted.
+	ActivationRequestTaken = "ActivationRequestTaken"
+	DeviceNotFound         = "DeviceNotFound"
+	DeviceClassMismatch    = "DeviceClassMismatch"
 
 	// AwaitingApproval is the one that changes how the kind is used. A valid draft
 	// nobody has approved looks identical to a controller that has not noticed it,
