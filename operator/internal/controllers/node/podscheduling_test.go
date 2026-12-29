@@ -519,7 +519,7 @@ func TestANodeWithoutAPortIsNotToldOfThePodOfASiblingsPort(t *testing.T) {
 func TestAPortOfAnotherWorkerOrOfARemovedSiblingIsFree(t *testing.T) {
 	elsewhere := aNodeOnPort("a-cluster-worker-2-0", 4436,
 		simplyblockv1alpha2.StorageNodePhaseOnline)
-	elsewhere.Spec.WorkerNode = "worker-2"
+	elsewhere.Spec.WorkerNode = opsTarget
 	removed := aNodeOnPort("a-cluster-worker-1-1", 4436,
 		simplyblockv1alpha2.StorageNodePhaseRemoved)
 	for name, sibling := range map[string]*simplyblockv1alpha2.StorageNode{
@@ -567,9 +567,9 @@ func TestAnAgentPodIsNotMatchedByTheHostnameLabel(t *testing.T) {
 	node := aHeldNode()
 	worker := &corev1.Node{ObjectMeta: metav1.ObjectMeta{
 		Name:   "worker-1",
-		Labels: map[string]string{corev1.LabelHostname: "worker-2"},
+		Labels: map[string]string{corev1.LabelHostname: opsTarget},
 	}}
-	r := aSchedulingReporter(t, node, worker, aPendingStoragePod("worker-2",
+	r := aSchedulingReporter(t, node, worker, aPendingStoragePod(opsTarget,
 		corev1.PodReasonUnschedulable, "0/7 nodes are available: 1 Insufficient memory."))
 
 	reconcileNode(t, r, node)
