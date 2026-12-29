@@ -266,8 +266,9 @@ func TestAnApprovedDocumentWhoseClusterIsNotThereYetIsReported(t *testing.T) {
 
 // The message of a run is one line in a column, so a long list is cut.
 func TestALongListOfClustersIsCut(t *testing.T) {
-	var existing []client.Object
-	for _, name := range []string{"a", "b", "c", "d", "e", "f", "g", "h"} {
+	letters := []string{"a", "b", "c", "d", "e", "f", "g", "h"}
+	existing := make([]client.Object, 0, len(letters))
+	for _, name := range letters {
 		existing = append(existing, storageClusterNamed(opsNamespace, "cluster-"+name))
 	}
 
