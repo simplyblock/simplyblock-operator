@@ -128,22 +128,30 @@ func (r *StorageNodeReconciler) announceRefusedPod(
 // taken for this node's own. The second result is false when the node's
 // siblings could not be read, in which case nothing is said.
 //
-// A worker can carry several nodes, and the pod names its node only by the RPC
-// port in its app label. So the test has three parts.
+// A worker can carry several nodes. The test has four parts.
 //
 // The cluster. Two clusters can share a namespace, and every pod carries the
 // UUID of its own (spdkPodCarriesCluster).
 //
-// The port, where the node knows its own: the pod of that port is the node's,
-// whatever its phase, and no other pod is. A node that is leaving is the
-// exception. Its port is free for the node that replaces it, so it announces
-// nothing.
+// The node the pod names, where it names one (spdkPodNodeLabel). A node the
+// control plane reports is told of the pod that carries its UUID and of no
+// other that carries one. A node that is still being added has no UUID to
+// compare: a pod that names a node some object does carry is that node's, and
+// a pod that names a node no object carries is the pod of an add under way,
+// which the phase decides as it did before the label.
 //
-// The phase, where the node knows no port (rpcPortOf): one being added for the
-// first time, or one the control plane no longer reports. It can only be waiting for a pod in the phases of
-// awaitsItsSpdkPod, and the pods of siblings that do know their port are theirs.
-// Two nodes of one worker that are both being added for the first time each
-// announce the other's pod: nothing tells those apart from here.
+// The port, for a pod that names no node, where the node knows its own: the
+// pod of that port is the node's, whatever its phase, and no other pod is. A
+// node that is leaving is the exception throughout. Its port is free for the
+// node that replaces it, so it announces nothing.
+//
+// The phase, where neither decides (rpcPortOf): a node being added for the
+// first time, or one the control plane no longer reports. It can only be
+// waiting for a pod in the phases of awaitsItsSpdkPod, and the pods of siblings
+// that do know their port are theirs. Two nodes of one worker that are both
+// being added for the first time each announce the other's pod: the control
+// plane picks the UUID of a node as it starts the pod, and the operator learns
+// it only when the node is reported.
 func (r *StorageNodeReconciler) spdkPodOfNode(
 	ctx context.Context,
 	node *simplyblockv1alpha2.StorageNode,
@@ -153,32 +161,66 @@ func (r *StorageNodeReconciler) spdkPodOfNode(
 	if isLeaving(node.Status.Phase) {
 		return nobodys, true
 	}
-	if port, known := rpcPortOf(node); known {
-		return func(pod *corev1.Pod) bool {
-			return spdkPodCarriesCluster(pod, cluster) && spdkPodPort(pod) == port
-		}, true
-	}
-	if !awaitsItsSpdkPod(node.Status.Phase) {
-		return nobodys, true
-	}
-	siblings, err := r.clusterNodeObjects(ctx, node)
-	if err != nil {
+	named, unnamed, read := r.spdkPodRules(ctx, node)
+	if !read {
 		return nil, false
 	}
-	var taken []string
+	return func(pod *corev1.Pod) bool {
+		if !spdkPodCarriesCluster(pod, cluster) {
+			return false
+		}
+		if of := pod.Labels[spdkPodNodeLabel]; of != "" {
+			return named(of)
+		}
+		return unnamed(pod)
+	}, true
+}
+
+// spdkPodRules gives the two halves of spdkPodOfNode for a node that is not
+// leaving: whether a pod that names the node with this UUID is the node's, and
+// whether a pod that names none is. The last result is false when the siblings
+// were needed and could not be read.
+func (r *StorageNodeReconciler) spdkPodRules(
+	ctx context.Context, node *simplyblockv1alpha2.StorageNode,
+) (func(string) bool, func(*corev1.Pod) bool, bool) {
+	port, portKnown := rpcPortOf(node)
+	ofThisPort := func(pod *corev1.Pod) bool { return spdkPodPort(pod) == port }
+	if node.Status.UUID != "" && portKnown {
+		return func(of string) bool { return of == node.Status.UUID }, ofThisPort, true
+	}
+
+	// From here the phase decides something, and the siblings say which pods
+	// are spoken for: by UUID in any worker's name, by port on this worker.
+	awaits := awaitsItsSpdkPod(node.Status.Phase)
+	siblings, err := r.clusterNodeObjects(ctx, node)
+	if err != nil {
+		return nil, nil, false
+	}
+	var takenPorts, knownNodes []string
 	for i := range siblings {
 		sibling := &siblings[i]
-		if sibling.Name == node.Name || sibling.Spec.WorkerNode != node.Spec.WorkerNode ||
-			isLeaving(sibling.Status.Phase) {
+		if sibling.Name == node.Name {
 			continue
 		}
-		if port, known := rpcPortOf(sibling); known {
-			taken = append(taken, port)
+		if sibling.Status.UUID != "" {
+			knownNodes = append(knownNodes, sibling.Status.UUID)
+		}
+		if sibling.Spec.WorkerNode != node.Spec.WorkerNode || isLeaving(sibling.Status.Phase) {
+			continue
+		}
+		if taken, known := rpcPortOf(sibling); known {
+			takenPorts = append(takenPorts, taken)
 		}
 	}
-	return func(pod *corev1.Pod) bool {
-		return spdkPodCarriesCluster(pod, cluster) && !slices.Contains(taken, spdkPodPort(pod))
-	}, true
+	unnamed := func(pod *corev1.Pod) bool {
+		return awaits && !slices.Contains(takenPorts, spdkPodPort(pod))
+	}
+	if node.Status.UUID != "" {
+		return func(of string) bool { return of == node.Status.UUID }, unnamed, true
+	}
+	return func(of string) bool {
+		return awaits && !slices.Contains(knownNodes, of)
+	}, unnamed, true
 }
 
 // isLeaving reports whether the node is being removed or has been. Such a node

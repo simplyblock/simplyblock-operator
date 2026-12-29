@@ -908,6 +908,15 @@ cannot see, and the scheduler has already written down why.
 | U-760 | A port left in the status of a node the control plane no longer reports is not its port: the node goes by its phase                                    | Boundary   | `TestAPortLeftFromAForgottenNodeIsNotTheNodesPort`                   |
 | U-761 | A port left in the status of a forgotten sibling hides no pod                                                                                          | Boundary   | `TestAPortLeftFromAForgottenSiblingHidesNoPod`                       |
 | U-762 | A port of 0 or -1 is not a known port                                                                                                                  | Boundary   | `TestAPortThatIsNoneIsNotKnown`                                      |
+| U-763 | An SPDK pod that names its node is that node's, whatever port the node's status reads                                                                  | Happy path | `TestAPodThatNamesItsNodeIsThatNodesWhateverItsPort`                 |
+| U-764 | An SPDK pod of the node's port that names a sibling is the sibling's                                                                                   | Boundary   | `TestAPodThatNamesAnotherNodeIsNotThisNodes`                         |
+| U-765 | A node being added is not told of a pod that names a sibling the control plane reports                                                                 | Boundary   | `TestANodeBeingAddedIsNotToldOfAPodThatNamesAKnownSibling`           |
+| U-766 | A node being added is told of a pod that names a node no object carries yet                                                                            | Happy path | `TestANodeBeingAddedIsToldOfAPodThatNamesNoKnownNode`                |
+| U-767 | A serving node is not told of a pod that names a node no object carries                                                                                | Boundary   | `TestAServingNodeIsNotToldOfAPodThatNamesNoKnownNode`                |
+| U-768 | Only a new, changed, or ended refusal of a storage-node pod wakes a node; a deleted pod and other status changes do not                                | Boundary   | `TestOnlyAChangeOfTheRefusalWakesANode`                              |
+| U-769 | An SPDK pod that names its node wakes that node only                                                                                                   | Happy path | `TestAPodThatNamesItsNodeWakesThatNode`                              |
+| U-770 | A pod that names no known node, or none, wakes the nodes of its worker and no other worker's                                                           | Happy path | `TestAPodOfNoKnownNodeWakesTheNodesOfItsWorker`                      |
+| U-771 | An SPDK pod pinned by a hostname label that is not the Node's name wakes the nodes of that worker                                                      | Boundary   | `TestAnSpdkPodPinnedByAHostnameLabelWakesTheNodesOfThatWorker`       |
 
 ### Workload: Device Partitioning (design §5.3)
 
