@@ -922,7 +922,7 @@ func (r *ClusterDeploymentConfigReconciler) createNodesFor(
 		return nil, false, err
 	}
 
-	existing, err := r.nodesOfCluster(ctx, config.Namespace, cluster.Name)
+	existing, byName, err := r.nodesOfCluster(ctx, config.Namespace, cluster.Name)
 	if err != nil {
 		return nil, false, err
 	}
@@ -931,6 +931,12 @@ func (r *ClusterDeploymentConfigReconciler) createNodesFor(
 	skipped := false
 	err = eachNodeSlot(config, &cluster,
 		func(set simplyblockv1alpha2.NodeSet, group simplyblockv1alpha2.NodeGroup, worker string, slot int32) error {
+			// A node this document already built for the slot stays on its
+			// record, wherever it is now; asked before who fills the slot now.
+			if name := builtFor(config, byName, cluster.Name, worker, slot); name != "" {
+				created = append(created, name)
+				return nil
+			}
 			if name, there := existing[slotKey{worker: worker, slot: slot}]; there {
 				created = append(created, name)
 				return nil
@@ -940,18 +946,14 @@ func (r *ClusterDeploymentConfigReconciler) createNodesFor(
 				return nil
 			}
 			node := r.buildNode(config, &cluster, set, group, worker, slot)
-			if err := r.Create(ctx, node); err != nil {
-				if apierrors.IsAlreadyExists(err) {
-					created = append(created, node.Name)
-					return nil
-				}
+			wrote, err := r.createUnderAFreeName(ctx, config, node)
+			if err != nil {
 				return fmt.Errorf("creating StorageNode for worker %s slot %d: %w",
 					worker, slot, err)
 			}
-			// Counted here rather than from the length of the record,
-			// which is rebuilt every pass and holds the nodes that were
-			// already there as well.
-			countNodesCreated(config.Namespace, 1)
+			if wrote {
+				countNodesCreated(config.Namespace, 1)
+			}
 			created = append(created, node.Name)
 			return nil
 		})
@@ -961,6 +963,112 @@ func (r *ClusterDeploymentConfigReconciler) createNodesFor(
 	return created, skipped, nil
 }
 
+// nodeNameAttempts is how many names createUnderAFreeName tries for one slot.
+// A slot's first name is taken by at most the node that was built there and
+// moved or was removed, and each later name by a node that then went the same
+// way, so the bound is how often one worker's slot can have been vacated before
+// somebody deletes an object.
+const nodeNameAttempts = 16
+
+// createUnderAFreeName creates the node under the first name of its slot that
+// no other node holds, leaves that name on it, and reports whether it wrote.
+//
+// The name a slot derives is not the slot's alone. A node keeps its name when
+// it is migrated to another worker, and a removed node keeps its object, so the
+// name of a worker's slot can be held by a node that no longer fills it. Taking
+// AlreadyExists as "this slot's node is there" recorded that other node as the
+// one the document built, and the worker got nothing.
+//
+// A name that is held is read, from the API server (liveNodes), and the node
+// holding it either fills this slot, in which case there is nothing to create,
+// or does not, in which case the next name is tried and an event on the
+// document says whose the first name is. A holder that is gone by the time it
+// is read was deleted in between, and the pass fails so that the next one
+// starts from the nodes there are then.
+func (r *ClusterDeploymentConfigReconciler) createUnderAFreeName(
+	ctx context.Context,
+	config *simplyblockv1alpha2.ClusterDeploymentConfig,
+	node *simplyblockv1alpha2.StorageNode,
+) (bool, error) {
+	slot := ptr.FromOrZero(node.Spec.Slot)
+	taken := ""
+	for attempt := 0; attempt < nodeNameAttempts; attempt++ {
+		node.Name = nodeNameAt(node.Spec.ClusterRef, node.Spec.WorkerNode, slot, attempt)
+		err := r.Create(ctx, node)
+		if err == nil {
+			if taken != "" {
+				r.emit(config, corev1.EventTypeNormal, NodeNameTaken, fmt.Sprintf(
+					"%s, so the node of worker %s slot %d is created as %s",
+					taken, node.Spec.WorkerNode, slot, node.Name))
+			}
+			return true, nil
+		}
+		if !apierrors.IsAlreadyExists(err) {
+			return false, err
+		}
+		var holder simplyblockv1alpha2.StorageNode
+		if err := r.liveNodes().Get(ctx, client.ObjectKeyFromObject(node), &holder); err != nil {
+			if apierrors.IsNotFound(err) {
+				return false, fmt.Errorf("StorageNode %s was deleted while the slot was being named", node.Name)
+			}
+			return false, fmt.Errorf("reading StorageNode %s: %w", node.Name, err)
+		}
+		if fillsSlot(&holder, node.Spec.ClusterRef, node.Spec.WorkerNode, slot) {
+			return false, nil
+		}
+		if taken == "" {
+			taken = "the name " + holder.Name + " is held by a StorageNode " + whereItIs(&holder)
+		}
+	}
+	return false, fmt.Errorf("the first %d names of the slot are held by nodes that do not fill it",
+		nodeNameAttempts)
+}
+
+// whereItIs says, for an event, why a node does not fill the slot its name
+// was derived for.
+func whereItIs(node *simplyblockv1alpha2.StorageNode) string {
+	if node.Status.Phase == simplyblockv1alpha2.StorageNodePhaseRemoved {
+		return "that was removed"
+	}
+	return fmt.Sprintf("that runs on worker %s slot %d", node.Spec.WorkerNode, ptr.FromOrZero(node.Spec.Slot))
+}
+
+// builtFor names the node the document recorded for this slot, under any of the
+// slot's names, or is empty when it recorded none or the node it recorded has
+// no object any more. A recorded node that was deleted is a node the document
+// owes again, like any other of its nodes that is missing; one that moved or
+// was removed still has its object, and stays on the record.
+func builtFor(
+	config *simplyblockv1alpha2.ClusterDeploymentConfig,
+	byName map[string]struct{},
+	cluster, worker string, slot int32,
+) string {
+	for attempt := 0; attempt < nodeNameAttempts; attempt++ {
+		name := nodeNameAt(cluster, worker, slot, attempt)
+		if _, exists := byName[name]; exists && slices.Contains(config.Status.NodeRefs, name) {
+			return name
+		}
+	}
+	return ""
+}
+
+// fillsSlot reports whether node is the cluster's node in this slot of worker.
+// A removed node fills nothing: its object stays, and the worker is free.
+//
+// A node that is being deleted still fills its slot. Its backend node is on
+// the worker until the deletion is through, and a replacement created beside
+// it would post an add against a worker that still runs the node it replaces.
+// The slot is owed again once the object is gone (builtFor). The device claims
+// skip a node being deleted (deviceclaim.Conflicts), which is a different
+// question: whether its devices may be named by another node, not whether its
+// place may be taken.
+func fillsSlot(node *simplyblockv1alpha2.StorageNode, cluster, worker string, slot int32) bool {
+	return node.Spec.ClusterRef == cluster &&
+		node.Spec.WorkerNode == worker &&
+		ptr.FromOrZero(node.Spec.Slot) == slot &&
+		node.Status.Phase != simplyblockv1alpha2.StorageNodePhaseRemoved
+}
+
 // slotKey is the identity a StorageNode has within its cluster, which is what
 // makes the creation idempotent.
 type slotKey struct {
@@ -968,27 +1076,46 @@ type slotKey struct {
 	slot   int32
 }
 
-// nodesOfCluster indexes the cluster's existing nodes by the slot each fills.
+// liveNodes is the reader the step that creates nodes sees StorageNodes
+// through: the API server where the reconciler was given a reader of it, and
+// the cache otherwise.
+//
+// The step decides from the nodes that exist, and the cache is behind in the
+// two moments that matter. A node the pass before created is not in it yet, so
+// a pass that failed to record that node could not tell it from a slot that is
+// empty. A migration that has just re-pointed a node still shows it on the
+// worker it left, so a growth document for that worker counted the node and
+// built nothing. Both are one list read per pass of a step that runs for the
+// minutes an expansion takes, over the handful of nodes a namespace holds.
+func (r *ClusterDeploymentConfigReconciler) liveNodes() client.Reader {
+	if r.Uncached != nil {
+		return r.Uncached
+	}
+	return r.Client
+}
+
+// nodesOfCluster indexes the cluster's existing nodes by the slot each fills,
+// and names every StorageNode of the namespace that has an object, whatever it
+// fills. Read from the API server (liveNodes).
 func (r *ClusterDeploymentConfigReconciler) nodesOfCluster(
 	ctx context.Context, namespace, cluster string,
-) (map[slotKey]string, error) {
+) (map[slotKey]string, map[string]struct{}, error) {
 	var nodes simplyblockv1alpha2.StorageNodeList
-	if err := r.List(ctx, &nodes, client.InNamespace(namespace)); err != nil {
-		return nil, fmt.Errorf("listing the cluster's nodes: %w", err)
+	if err := r.liveNodes().List(ctx, &nodes, client.InNamespace(namespace)); err != nil {
+		return nil, nil, fmt.Errorf("listing the cluster's nodes: %w", err)
 	}
 	filled := map[slotKey]string{}
+	byName := make(map[string]struct{}, len(nodes.Items))
 	for i := range nodes.Items {
 		node := &nodes.Items[i]
-		if node.Spec.ClusterRef != cluster {
+		byName[node.Name] = struct{}{}
+		slot := ptr.FromOrZero(node.Spec.Slot)
+		if !fillsSlot(node, cluster, node.Spec.WorkerNode, slot) {
 			continue
-		}
-		slot := int32(0)
-		if node.Spec.Slot != nil {
-			slot = *node.Spec.Slot
 		}
 		filled[slotKey{worker: node.Spec.WorkerNode, slot: slot}] = node.Name
 	}
-	return filled, nil
+	return filled, byName, nil
 }
 
 // slotsPerWorker is how many storage nodes a worker runs, which is one per socket
@@ -1277,6 +1404,17 @@ var nodeNameFormula = kube.Formula{Limit: kube.MaxLabelValueLength}
 
 func nodeName(cluster, worker string, slot int32) string {
 	return nodeNameFormula.Derive(cluster, worker, fmt.Sprintf("%d", slot)).Value
+}
+
+// nodeNameAt is the name a slot's node takes on the given attempt. The first is
+// nodeName. The later ones are for a slot whose earlier names are held by nodes
+// that moved to another worker or were removed, and say which refill of the
+// slot the node is.
+func nodeNameAt(cluster, worker string, slot int32, attempt int) string {
+	if attempt == 0 {
+		return nodeName(cluster, worker, slot)
+	}
+	return nodeNameFormula.Derive(cluster, worker, fmt.Sprintf("%d", slot), fmt.Sprintf("r%d", attempt)).Value
 }
 
 // recordCluster writes which cluster the expansion produced or joined.

@@ -255,6 +255,27 @@ func TestANodeTheControlPlaneHasForgottenGoesBackToProvisioning(t *testing.T) {
 	}
 }
 
+// A removed node whose record is then deleted stays removed. Back in
+// provisioning it would match the node that replaced it on its worker.
+func TestARemovedNodeTheControlPlaneHasForgottenStaysRemoved(t *testing.T) {
+	api := aControlPlane()
+	delete(api.nodes, opsNodeID)
+	r, apiClient := aSteadyNode(t, api)
+	node := nodeRead(t, apiClient)
+	node.Status.Phase = simplyblockv1alpha2.StorageNodePhaseRemoved
+	if err := apiClient.Status().Update(context.Background(), node); err != nil {
+		t.Fatalf("marking the node removed: %v", err)
+	}
+
+	settle(t, r)
+
+	node = nodeRead(t, apiClient)
+	if node.Status.Phase != simplyblockv1alpha2.StorageNodePhaseRemoved || node.Status.UUID != opsNodeID {
+		t.Errorf("the object is %q with UUID %q, want it to stay Removed with the UUID it had",
+			node.Status.Phase, node.Status.UUID)
+	}
+}
+
 // The first sample is always worth writing: an object that says nothing about
 // its occupancy says nothing a reader can use.
 func TestAFirstCapacityReadingIsAlwaysWritten(t *testing.T) {

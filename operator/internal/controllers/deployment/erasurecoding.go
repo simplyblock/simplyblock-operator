@@ -691,7 +691,10 @@ func existingFootprint(
 	var own []simplyblockv1alpha2.StorageNode
 	for i := range nodes.Items {
 		node := &nodes.Items[i]
-		if node.Spec.ClusterRef != cluster {
+		// A removed node is not a node the cluster has, and its worker's
+		// devices are the document's to count again.
+		if node.Spec.ClusterRef != cluster ||
+			node.Status.Phase == simplyblockv1alpha2.StorageNodePhaseRemoved {
 			continue
 		}
 		slot := int32(0)

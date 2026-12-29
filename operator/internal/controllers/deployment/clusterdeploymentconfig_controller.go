@@ -95,6 +95,11 @@ type ClusterDeploymentConfigReconciler struct {
 	Scheme   *runtime.Scheme
 	Recorder events.EventRecorder
 
+	// Uncached reads StorageNodes straight from the API server, for the one
+	// step that creates them (liveNodes). It may be nil, in which case that
+	// step reads through the cache like everything else here.
+	Uncached client.Reader
+
 	// Namespace is where the operator runs, which is where the ControlPlane
 	// singleton the expansion waits on lives.
 	Namespace string

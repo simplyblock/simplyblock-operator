@@ -681,14 +681,8 @@ func (r *StorageNodeReconciler) awaitSlot(
 
 	// One POST adds every socket of the worker, so a sibling at Posting or beyond
 	// means the worker has been claimed.
-	for i := range siblings {
-		sibling := &siblings[i]
-		if sibling.Name == node.Name || sibling.Spec.WorkerNode != node.Spec.WorkerNode {
-			continue
-		}
-		if claimedWorker(sibling) {
-			return stepResolving, true, nil
-		}
+	if workerClaimedBySibling(node, siblings) != nil {
+		return stepResolving, true, nil
 	}
 
 	limit := int32(1)
@@ -790,9 +784,36 @@ func (r *StorageNodeReconciler) awaitSlot(
 	return stepPosting, true, nil
 }
 
-// claimedWorker reports// claimedWorker reports whether an object has claimed its worker, which is the
+// workerClaimedBySibling is another node of this node's worker that has
+// claimed the worker, or nil.
+//
+// A sibling that has its backend node is every node behind another socket of a
+// worker being added, for a pass or two, and it is also the socket that still
+// runs beside a node that replaces a removed one. The second gets no node from
+// the sibling's add, and Resolving asks for one once no add is in flight
+// (resolve), which is where the node says why it waited.
+func workerClaimedBySibling(
+	node *simplyblockv1alpha2.StorageNode, siblings []simplyblockv1alpha2.StorageNode,
+) *simplyblockv1alpha2.StorageNode {
+	for i := range siblings {
+		sibling := &siblings[i]
+		if sibling.Name == node.Name || sibling.Spec.WorkerNode != node.Spec.WorkerNode ||
+			!claimedWorker(sibling) {
+			continue
+		}
+		return sibling
+	}
+	return nil
+}
+
+// claimedWorker reports whether an object has claimed its worker, which is the
 // transition into Posting or anything past it.
 func claimedWorker(node *simplyblockv1alpha2.StorageNode) bool {
+	// A removed node keeps its UUID and claims nothing: its worker is free for
+	// the node that replaces it, which has its own add to post.
+	if node.Status.Phase == simplyblockv1alpha2.StorageNodePhaseRemoved {
+		return false
+	}
 	switch nodeStep(node.Status.Step.State) {
 	case stepPosting, stepResolving, stepAdopting, stepAwaitingWorker:
 		// AwaitingWorker is only reachable from Posting and Resolving, so a node
@@ -879,6 +900,27 @@ func (r *StorageNodeReconciler) resolve(
 
 	if addInFlight(cluster) {
 		return stepResolving, false, nil
+	}
+
+	// A node that posted no add of its own was sent here to wait on the add
+	// of another node of its worker (awaitSlot). No add gave up on it: the
+	// add that gave that node its backend node is over, and it produced none
+	// for this one, which is the node that replaces a removed one beside a
+	// socket that still runs. It says so here and not when the wait began,
+	// because then any add of the cluster in flight, this worker's or
+	// another's, leaves it unknown whether a node is still on its way.
+	if node.Status.NodeAddTaskID == "" {
+		siblings, err := r.clusterNodeObjects(ctx, node)
+		if err != nil {
+			return stepResolving, false, err
+		}
+		if sibling := workerClaimedBySibling(node, siblings); sibling != nil && sibling.Status.UUID != "" {
+			r.emit(node, corev1.EventTypeNormal, WorkerAlreadyAdded, fmt.Sprintf(
+				"worker %s already has StorageNode %s, whose add covered every socket of the worker. "+
+					"That add is over and left no node for this one, so an add is asked for it",
+				node.Spec.WorkerNode, sibling.Name))
+			return stepPosting, true, nil
+		}
 	}
 
 	r.emit(node, corev1.EventTypeWarning, NodeAddGaveUp, fmt.Sprintf(
@@ -978,7 +1020,10 @@ func (r *StorageNodeReconciler) matchBackendNode(
 
 	var onWorker []NodeReading
 	for _, reading := range readings {
-		if reading.UUID != "" && worker.owns(reading) {
+		// A removed node stays in the control plane's list, on the worker it
+		// ran on. It fills no slot: an object matched to it would be Removed
+		// from its first pass and never ask for the node its worker is owed.
+		if reading.UUID != "" && reading.Status != nodeStatusRemoved && worker.owns(reading) {
 			onWorker = append(onWorker, reading)
 		}
 	}
@@ -1055,6 +1100,13 @@ func (r *StorageNodeReconciler) syncStatus(
 	reading, found, err := r.nodeReading(ctx, cluster.Status.UUID, node.Status.UUID)
 	if err != nil {
 		return ctrl.Result{RequeueAfter: nodeRetry}, nil
+	}
+	if !found && node.Status.Phase == simplyblockv1alpha2.StorageNodePhaseRemoved {
+		// A removed node whose record is then deleted is still a removed node.
+		// Sent back to provisioning it would match whatever runs in its slot
+		// now, which is the node that replaced it, and two objects would manage
+		// one node.
+		return ctrl.Result{}, nil
 	}
 	if !found {
 		// The stored UUID no longer exists. The cluster may have been reset and

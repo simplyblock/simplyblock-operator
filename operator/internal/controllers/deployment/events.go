@@ -22,6 +22,12 @@ const (
 	// while it is still a draft, rather than after somebody approved it.
 	WorkerNotFound = "WorkerNotFound"
 
+	// NodeNameTaken is a node the expansion created under a later name of its
+	// slot (…-r1), because the slot's first name is held by a node that was
+	// migrated to another worker or removed. The message names that node and
+	// where it is, which is what explains the suffix to whoever lists the nodes.
+	NodeNameTaken = "NodeNameTaken"
+
 	// InvalidHugePagesSize is a minHugePagesSize that does not read as a size.
 	// The StorageCluster the document creates would be refused with it, after
 	// the approval that made the document immutable.

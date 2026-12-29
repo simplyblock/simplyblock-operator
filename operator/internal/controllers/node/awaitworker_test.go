@@ -67,6 +67,10 @@ func aProvisioner(t *testing.T, worker *corev1.Node, node *simplyblockv1alpha2.S
 	apiClient := fake.NewClientBuilder().WithScheme(scheme).
 		WithObjects(worker, cluster, node).
 		WithStatusSubresource(&simplyblockv1alpha2.StorageNode{}).
+		WithIndex(&simplyblockv1alpha2.StorageNode{}, clusterRefField,
+			func(o client.Object) []string {
+				return []string{o.(*simplyblockv1alpha2.StorageNode).Spec.ClusterRef}
+			}).
 		Build()
 
 	adds := 0
@@ -209,6 +213,19 @@ func TestAnUnclaimedNodeTakesNoSlotWhileItsWorkerIsAway(t *testing.T) {
 	}
 	if *adds != 0 {
 		t.Errorf("a node-add was posted %d time(s) for a machine that is not there", *adds)
+	}
+}
+
+// A removed node keeps the UUID it had, which is what a claim is read from
+// outside the provisioning steps. It claims nothing.
+//
+// Regression: 2026-12-25, simplyblock-operator#1326.
+func TestARemovedNodeClaimsNoWorker(t *testing.T) {
+	removed := aProvisioningNode("", time.Hour)
+	removed.Status.UUID = "a-removed-node"
+	removed.Status.Phase = simplyblockv1alpha2.StorageNodePhaseRemoved
+	if claimedWorker(removed) {
+		t.Error("a removed node kept its claim, so the node replacing it never posts its add")
 	}
 }
 
