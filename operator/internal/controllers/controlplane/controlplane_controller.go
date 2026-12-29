@@ -949,8 +949,12 @@ func (r *ControlPlaneReconciler) SetupWithManager(mgr ctrl.Manager) error {
 		// A Node's cordon, uncordon, or deletion reaches the control plane whose
 		// FoundationDB pods it carries (controlplane_hostmaintenance.go).
 		Watches(&corev1.Node{}, handler.EnqueueRequestsFromMapFunc(r.nodeRequests)).
-		// A volume of the local storage driver coming or going changes which
-		// nodes carry the holder label (install_storage.go).
+		// A holder label put on or taken off a Node by someone else is set
+		// right by the control planes on the local storage driver, and a volume
+		// of the driver coming or going changes which nodes carry the label
+		// (install_storage.go).
+		Watches(&corev1.Node{}, handler.EnqueueRequestsFromMapFunc(r.holderNodeRequests),
+			builder.WithPredicates(holderLabelChanged())).
 		Watches(&corev1.PersistentVolume{}, handler.EnqueueRequestsFromMapFunc(r.volumeRequests),
 			builder.WithPredicates(volumeComesOrGoes())).
 		// A storage node entering or leaving its add raises or releases the hold
