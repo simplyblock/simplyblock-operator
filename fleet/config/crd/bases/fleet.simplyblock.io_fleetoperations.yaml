@@ -446,6 +446,23 @@ spec:
                                     type: string
                                 type: object
                             type: object
+                          mode:
+                            description: |-
+                              Mode states what the run drafts for: New, a cluster of its own, or
+                              Grow, more workers for the cluster clusterRef names. It is the intent
+                              that clusterRef alone cannot carry, because a run without clusterRef is
+                              what both a run for a new cluster and a growth run that left the field
+                              out look like.
+
+                              Stated, it is checked against clusterRef when the run is created: Grow
+                              requires clusterRef, and New refuses it. Unstated, clusterRef alone
+                              decides as before, and a run that drafts a new cluster in a namespace
+                              that already holds one says so in a warning, which New leaves out
+                              because the second cluster was asked for.
+                            enum:
+                            - New
+                            - Grow
+                            type: string
                           multiAttach:
                             description: |-
                               MultiAttach drafts a cluster on LUNs of an external storage array. The
@@ -937,6 +954,15 @@ spec:
                             Multus
                           rule: '!has(self.network) || !has(self.network.spdkOnHostNetwork)
                             || !self.network.spdkOnHostNetwork || !has(self.networkAttachment)'
+                        - message: mode Grow adds the workers to an existing cluster
+                            and requires clusterRef, the name of that cluster
+                          rule: '!has(self.mode) || self.mode != ''Grow'' || (has(self.clusterRef)
+                            && size(self.clusterRef) > 0)'
+                        - message: mode New drafts a new cluster and cannot be combined
+                            with clusterRef; state mode Grow to add the workers to
+                            that cluster
+                          rule: '!has(self.mode) || self.mode != ''New'' || !has(self.clusterRef)
+                            || size(self.clusterRef) == 0'
                     required:
                     - action
                     type: object
