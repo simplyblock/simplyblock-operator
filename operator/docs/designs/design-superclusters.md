@@ -678,7 +678,10 @@ removed, its object kept in phase `Removed`, is not waited for.
 are all online is activated without waiting for the others, because members are
 independent clusters and an activation is per cluster. A node on the document's
 record that has been removed since, its object gone or kept in phase `Removed`,
-is no longer one of them.
+is no longer one of them. A document with no node `Online` and a node whose object
+cannot be read keeps waiting: an object that is not found is not known to be
+removed, and only nodes kept in phase `Removed` end the step with no activation
+asked for.
 
 **The erasure-coding minimum is checked per member.** Each scheme needs a minimum
 number of storage nodes (eight for 4+2), and the existing check that compares the

@@ -255,6 +255,11 @@ func TestTheActivationIsAskedForOnce(t *testing.T) {
 // An activation already asked for is the step done, whatever the nodes do
 // afterward. A node that leaves Online after the request, or a node add that
 // starts after it, does not take the step back and raises nothing new.
+//
+// The request is the document's own because the first pass raises it with the
+// document as its controller (SetControllerReference in activateTarget). A
+// request without that owner would be another document's, and the second pass
+// would then test the other path.
 func TestAnActivationAlreadyAskedForIsDoneWhateverTheNodesDoSince(t *testing.T) {
 	ctx := context.Background()
 	config, r := anExpandedDocument(t, simplyblockv1alpha2.StorageNodePhaseOnline)
@@ -350,9 +355,11 @@ func TestADocumentBesideAnEarlierActivationFinishesOnceItsNodesAreOnline(t *test
 	}
 }
 
-// A node is Online once its own add is through, so a node add still listed on
-// the cluster is another document's. Waiting on it would keep this document in
-// the step past its deadline over work that is not its own.
+// No activation is asked for beside another document's request, so the tail of
+// a node add, which is held for because an activation inside it fails, has
+// nothing to hold. A node_add task names no document either, so waiting on the
+// cluster's tasks would keep this document in the step past its deadline over
+// another document's adds.
 func TestADocumentBesideAnEarlierActivationDoesNotWaitOnAnotherDocumentsNodeAdd(t *testing.T) {
 	config, r := anExpandedDocument(t, simplyblockv1alpha2.StorageNodePhaseOnline)
 	anActivationOfAnEarlierDocument(t, r)
@@ -1021,5 +1028,100 @@ func TestADocumentWhoseNodesWereAllRemovedAsksForNoActivation(t *testing.T) {
 	}
 	if n := activationsAsked(t, r); n != 0 {
 		t.Errorf("%d activations asked for a cluster whose nodes were all removed, want none", n)
+	}
+}
+
+// Regression: review of simplyblock-operator#1318. A node whose object cannot
+// be read is not known to be removed: the read may be of a cache that has not
+// seen the node yet. Counted as removed, a document whose nodes all read that
+// way finished the step, asked for nothing, and ended Expanded beside a
+// cluster nobody had activated. It waits, as a member does for a node it
+// cannot read yet (firstNodeNotOnline), and its deadline says why if the nodes
+// never appear.
+func TestADocumentWhoseNodesCannotBeReadKeepsWaiting(t *testing.T) {
+	ctx := context.Background()
+	config, r := anExpandedDocument(t, simplyblockv1alpha2.StorageNodePhaseOnline)
+	for _, name := range config.Status.NodeRefs {
+		node := &simplyblockv1alpha2.StorageNode{ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: theNamespace}}
+		if err := r.Delete(ctx, node); err != nil {
+			t.Fatalf("remove %s: %v", name, err)
+		}
+	}
+
+	done, err := r.activateCluster(ctx, config)
+	if err != nil {
+		t.Fatalf("activate: %v", err)
+	}
+	if done {
+		t.Error("the step finished although none of the document's nodes could be read")
+	}
+	if n := activationsAsked(t, r); n != 0 {
+		t.Errorf("%d activations asked for while no node of the document could be read", n)
+	}
+	if !emitted(r, AwaitingNodes) {
+		t.Error("a document that cannot read its nodes emitted no AwaitingNodes")
+	}
+}
+
+// Regression: review of simplyblock-operator#1318. A document that failed on
+// the Activating deadline beside another document's request, and whose nodes
+// then came online, ends Expanded without asking for anything. Its event said
+// that the activation was asked for, which nobody had done on its behalf.
+func TestALateFinishBesideAnEarlierActivationDoesNotClaimTheRequest(t *testing.T) {
+	ctx := context.Background()
+	config, r := failedInActivating(t, simplyblockv1alpha2.StorageNodePhaseOnline)
+	anActivationOfAnEarlierDocument(t, r)
+
+	if _, err := r.Reconcile(ctx, requestFor(config)); err != nil {
+		t.Fatalf("reconcile: %v", err)
+	}
+	if got := reread(t, r, config).Status.Phase; got != simplyblockv1alpha2.ClusterDeploymentConfigPhaseExpanded {
+		t.Fatalf("phase = %q, want Expanded", got)
+	}
+	if n := activationsAsked(t, r); n != 1 {
+		t.Errorf("%d operations, want only the earlier document's activation", n)
+	}
+	recorder := r.Recorder.(*events.FakeRecorder)
+	var late string
+	for late == "" {
+		select {
+		case e := <-recorder.Events:
+			if strings.Contains(e, ActivatedLate) {
+				late = e
+			}
+		default:
+			t.Fatal("a late finish emitted no ActivatedLate")
+		}
+	}
+	if strings.Contains(late, "the activation was asked for") {
+		t.Errorf("the event claims an activation this document did not ask for: %s", late)
+	}
+	if !strings.Contains(late, "another document") {
+		t.Errorf("the event does not say whose request the cluster was activated by: %s", late)
+	}
+}
+
+// A request under the cluster's activation name that no document controls
+// (one written by hand) is not this document's either, so it does not finish
+// the step for nodes that are not up.
+func TestAnActivationNobodyOwnsIsNotTheDocumentsOwn(t *testing.T) {
+	config, r := anExpandedDocument(t, simplyblockv1alpha2.StorageNodePhaseProvisioning)
+	ops := &simplyblockv1alpha2.StorageClusterOps{
+		ObjectMeta: metav1.ObjectMeta{Name: theCluster + "-activate", Namespace: theNamespace},
+		Spec: simplyblockv1alpha2.StorageClusterOpsSpec{
+			ClusterRef: theCluster,
+			Action:     simplyblockv1alpha2.StorageClusterOpsActionActivate,
+		},
+	}
+	if err := r.Create(context.Background(), ops); err != nil {
+		t.Fatalf("write the activation by hand: %v", err)
+	}
+
+	done, err := r.activateCluster(context.Background(), config)
+	if err != nil {
+		t.Fatalf("activate: %v", err)
+	}
+	if done {
+		t.Error("the step finished on a request no document controls while the nodes were provisioning")
 	}
 }

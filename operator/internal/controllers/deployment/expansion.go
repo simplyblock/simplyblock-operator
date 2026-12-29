@@ -328,16 +328,22 @@ func (r *ClusterDeploymentConfigReconciler) activateTarget(
 		return true, nil
 	}
 
-	online := 0
+	online, unread := 0, ""
 	for _, name := range config.Status.NodeRefs {
-		node, err := r.nodeOnRecord(ctx, config.Namespace, name)
+		node, removed, err := r.nodeOnRecord(ctx, config.Namespace, name)
 		if err != nil {
 			return false, err
 		}
 		// A node the document created and somebody has since removed is not
 		// one to wait for. The deployment it described is what it built, and
 		// this is no longer part of it.
-		if node == nil || node.Spec.ClusterRef != cluster {
+		if node == nil {
+			if !removed && unread == "" {
+				unread = name
+			}
+			continue
+		}
+		if node.Spec.ClusterRef != cluster {
 			continue
 		}
 		if node.Status.Phase != simplyblockv1alpha2.StorageNodePhaseOnline {
@@ -348,19 +354,47 @@ func (r *ClusterDeploymentConfigReconciler) activateTarget(
 		online++
 	}
 
+	if online == 0 && unread != "" {
+		// No node of the document is online and at least one could not be
+		// read. An object that is not found is not known to be removed: the
+		// read is of the cache, which may not have seen a node an earlier pass
+		// created. Taken for removed, the document finished here for good,
+		// asked for nothing, and left a cluster nobody had activated with
+		// nothing saying why. It waits instead, as a member does for a node it
+		// cannot read yet (firstNodeNotOnline), and the step's deadline ends
+		// the wait if the nodes were deleted (review of
+		// simplyblock-operator#1318).
+		r.emit(config, corev1.EventTypeNormal, AwaitingNodes, fmt.Sprintf(
+			"StorageNode %s cannot be read, and no node of the document is Online", unread))
+		return false, nil
+	}
 	if askedBefore {
-		// The cluster was asked to activate before this document existed, and
-		// the control plane takes nodes into an activated cluster itself. This
-		// document's nodes are online, which is all it waited for. It does not
-		// wait on the cluster's node adds: a node is Online once its own add is
-		// through, and any other add is another document's, which could keep
-		// this one here past its deadline.
+		// Another document's request holds the name, so this document raises
+		// none, and the control plane takes nodes into a cluster that is
+		// active without one. This document's nodes are online, which is all
+		// it waited for.
+		//
+		// It does not wait on the cluster's node adds, and not because its
+		// own are through: a node is Online before the tail of its add has
+		// finished (nodeAddInFlight). That tail is held for because an
+		// activation asked for inside it fails, and no activation is asked
+		// for here. A node_add task also names no document, so a wait on the
+		// tasks would be a wait on every other document's adds, which could
+		// keep this one here past its deadline.
+		//
+		// The request is not looked into. One that failed or is still pending
+		// leaves the cluster not activated, and this document cannot raise its
+		// own under a name that is taken; a document that runs beside the one
+		// creating the cluster can also be the first to raise the request,
+		// and the creating document then takes this path with its own adds
+		// still running. Both come from one request name for the cluster, and
+		// both predate this branch.
 		return true, nil
 	}
 	if online == 0 && len(config.Status.NodeRefs) > 0 {
-		// Every node this document built for the cluster was removed. There
-		// is nothing of it left to activate, and an activation of a cluster
-		// without nodes is not one to ask for.
+		// Every node this document built for the cluster is in phase Removed.
+		// There is nothing of it left to activate, and an activation of a
+		// cluster without nodes is not one to ask for.
 		return true, nil
 	}
 	if held, err := r.nodeAddInFlight(ctx, config, cluster); err != nil || held {
@@ -729,20 +763,25 @@ func (r *ClusterDeploymentConfigReconciler) firstNodeNotOnline(
 // waits for the document's nodes waits for it. Read in one place because a wait
 // that knew only the first kind sat on a removed node until its deadline
 // (review of simplyblock-operator#1318).
+//
+// The second answer says which of the two it was: true only for a node kept in
+// phase Removed. An object that is not found may be one the cache has not seen
+// yet, which matters to the one caller that ends a document on "every node was
+// removed" (activateTarget).
 func (r *ClusterDeploymentConfigReconciler) nodeOnRecord(
 	ctx context.Context, namespace, name string,
-) (*simplyblockv1alpha2.StorageNode, error) {
+) (*simplyblockv1alpha2.StorageNode, bool, error) {
 	var node simplyblockv1alpha2.StorageNode
 	if err := r.Get(ctx, client.ObjectKey{Namespace: namespace, Name: name}, &node); err != nil {
 		if apierrors.IsNotFound(err) {
-			return nil, nil
+			return nil, false, nil
 		}
-		return nil, fmt.Errorf("reading StorageNode %s: %w", name, err)
+		return nil, false, fmt.Errorf("reading StorageNode %s: %w", name, err)
 	}
 	if node.Status.Phase == simplyblockv1alpha2.StorageNodePhaseRemoved {
-		return nil, nil
+		return nil, true, nil
 	}
-	return &node, nil
+	return &node, false, nil
 }
 
 // createNodesFor writes the nodes of one cluster from the node sets of the
@@ -1163,7 +1202,7 @@ func (r *ClusterDeploymentConfigReconciler) nodeBeingProvisioned(
 ) (string, error) {
 	var waiting string
 	for _, name := range config.Status.NodeRefs {
-		node, err := r.nodeOnRecord(ctx, config.Namespace, name)
+		node, _, err := r.nodeOnRecord(ctx, config.Namespace, name)
 		if err != nil {
 			return "", err
 		}
@@ -1225,7 +1264,7 @@ func (r *ClusterDeploymentConfigReconciler) everyNodeRefOnline(
 ) (bool, error) {
 	found := 0
 	for _, name := range config.Status.NodeRefs {
-		node, err := r.nodeOnRecord(ctx, config.Namespace, name)
+		node, _, err := r.nodeOnRecord(ctx, config.Namespace, name)
 		if err != nil {
 			return false, err
 		}
