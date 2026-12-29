@@ -33,23 +33,25 @@ type wantedPrerequisite struct {
 // wantedPrerequisites lists the add-ons this control plane needs. cert-manager
 // only when it issues the TLS certificate. When the volumes name no
 // StorageClass of their own, an EKS cluster gets the EBS CSI driver and a gp3
-// class of it (chooseEBSClass). Any other cluster gets the class the install
+// class of it, or the driver alone when it serves the existing class
+// that is used (eksClass). Any other cluster gets the class the install
 // steps choose, and local-path-provisioner is no longer one of these
 // (localpath.go). The snapshot
 // controller is for the CSI driver and the prometheus-operator for metrics, so
 // both are installed but never waited for. OpenShift gets the prometheus-operator
 // that runs on the platform's CRDs.
-func wantedPrerequisites(cp *simplyblockv1alpha2.ControlPlane, chooseEBSClass, openShift bool) []wantedPrerequisite {
+func wantedPrerequisites(cp *simplyblockv1alpha2.ControlPlane, choice classChoice, openShift bool) []wantedPrerequisite {
 	local := cp.Spec.Source.Local
 	p := local.Prerequisites
 	wanted := []wantedPrerequisite{{prerequisites.FoundationDBCRDs, p.InstallsFoundationDBCRDs(), true}}
 	if local.NeedsCertManager() {
 		wanted = append(wanted, wantedPrerequisite{prerequisites.CertManager, p.InstallsCertManager(), true})
 	}
-	if chooseEBSClass {
-		wanted = append(wanted,
-			wantedPrerequisite{prerequisites.EBSCSIDriver, p.InstallsEBSCSIDriver(), true},
-			wantedPrerequisite{prerequisites.EBSStorageClass, p.InstallsEBSStorageClass(), true})
+	if choice.needsEBSDriver() {
+		wanted = append(wanted, wantedPrerequisite{prerequisites.EBSCSIDriver, p.InstallsEBSCSIDriver(), true})
+	}
+	if choice.viaEBS {
+		wanted = append(wanted, wantedPrerequisite{prerequisites.EBSStorageClass, p.InstallsEBSStorageClass(), true})
 	}
 	prometheusOperator := prerequisites.PrometheusOperator
 	if openShift {
@@ -76,7 +78,7 @@ func (r *ControlPlaneReconciler) ensurePrerequisites(
 		Tolerations:   local.Tolerations,
 		AWSRoleARN:    local.EKSRoleARN,
 	}
-	chooseEBSClass, err := r.choosesEBSClass(ctx, cp)
+	choice, err := r.chooseStorageClass(ctx, cp)
 	if err != nil {
 		return false, "", err
 	}
@@ -84,7 +86,7 @@ func (r *ControlPlaneReconciler) ensurePrerequisites(
 		return false, "", err
 	}
 	var waiting, missing []string
-	for _, w := range wantedPrerequisites(cp, chooseEBSClass, r.OpenShift) {
+	for _, w := range wantedPrerequisites(cp, choice, r.OpenShift) {
 		state, err := w.State(ctx, r.Client, opts)
 		if err != nil {
 			return false, "", err
@@ -126,10 +128,10 @@ func (r *ControlPlaneReconciler) ensurePrerequisites(
 		}
 	}
 
-	// The class is recorded as soon as a gp3 class of the driver exists. The
+	// On the gp3 path, the class is recorded as soon as a gp3 class of the driver exists. The
 	// database's volumes are claimed only once nothing above holds, the driver
 	// included, so recording it early claims nothing from a missing driver.
-	if chooseEBSClass {
+	if choice.viaEBS {
 		if err := r.recordStorageClass(ctx, cp); err != nil {
 			return false, "", err
 		}
@@ -163,15 +165,6 @@ func (r *ControlPlaneReconciler) ensurePrerequisites(
 			strings.Join(missing, ", "))
 	}
 	return len(parts) > 0, strings.Join(parts, "; "), nil
-}
-
-// choosesEBSClass reports whether this control plane's volumes are to come
-// from a gp3 class of the EBS CSI driver: on Amazon EKS, when neither the spec
-// nor an earlier choice names a class, and only before the database exists
-// (chooseStorageClass).
-func (r *ControlPlaneReconciler) choosesEBSClass(ctx context.Context, cp *simplyblockv1alpha2.ControlPlane) (bool, error) {
-	choice, err := r.chooseStorageClass(ctx, cp)
-	return choice.viaEBS, err
 }
 
 // recordStorageClass writes the gp3 class chosen for the control plane's

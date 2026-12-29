@@ -539,16 +539,18 @@ type ControlPlanePrerequisites struct {
 	// InstallEBSCSIDriver installs the AWS EBS CSI driver on Amazon EKS when
 	// the cluster has no CSIDriver ebs.csi.aws.com, neither the EKS add-on nor
 	// a driver installed some other way. It is consulted only on EKS, and only
-	// while the control plane's volumes name no StorageClass. The node role, or
-	// the role in eksRoleARN, needs the AWS managed policy
-	// AmazonEBSCSIDriverPolicy. Unset is on.
+	// while the control plane's volumes name no StorageClass and no existing
+	// class of another driver is used. The node role, or the role in eksRoleARN,
+	// needs the AWS managed policy AmazonEBSCSIDriverPolicy. Unset is on.
 	// +kubebuilder:default=true
 	// +optional
 	InstallEBSCSIDriver *bool `json:"installEBSCSIDriver,omitempty"`
 
 	// InstallEBSStorageClass creates the gp3 StorageClass simplyblock-gp3 on
-	// Amazon EKS when no StorageClass of the EBS CSI driver provisions gp3
-	// volumes. An existing one, under any name, is used instead. The class is
+	// Amazon EKS when the cluster has no StorageClass the control plane can use.
+	// An existing one is used instead: an EBS class that states encryption, else
+	// the default class, else a gp3 class of the EBS CSI driver. simplyblock's
+	// own classes and those that provision no volume are not used. The class is
 	// made the default only when the cluster has no default class. Unset is on.
 	// +kubebuilder:default=true
 	// +optional
@@ -1073,9 +1075,9 @@ type ControlPlaneStatus struct {
 	// StorageClassName is the StorageClass the operator chose for the control
 	// plane's volumes (FoundationDB and Prometheus) when
 	// spec.source.local.foundationDB.storageClassName names none: the class of
-	// the block-storage CSI driver the platform provides (a gp3 class on Amazon
-	// EKS), and simplyblock-controlplane-storage where it provides none. It is
-	// chosen once, before the database is first applied, and never changed
+	// the block-storage CSI driver the platform provides (on Amazon EKS an
+	// encrypted EBS class, else the default class, else a gp3 class), and
+	// simplyblock-controlplane-storage where it provides none. It is chosen once, before the database is first applied, and never changed
 	// afterward, because the volumes cannot move to another class.
 	// +optional
 	StorageClassName string `json:"storageClassName,omitempty"`

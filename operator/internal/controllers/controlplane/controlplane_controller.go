@@ -114,6 +114,10 @@ type ControlPlaneReconciler struct {
 // the informers need are cluster-wide (#204).
 // +kubebuilder:rbac:groups=apps,resources=deployments;statefulsets;daemonsets,verbs=get;list;watch
 // +kubebuilder:rbac:groups=apps,resources=deployments;statefulsets;daemonsets,verbs=create;update;patch;delete,namespace=system
+// rbac-justified: installing the EBS CSI driver on EKS applies its node plugin,
+// the DaemonSet ebs-csi-node in kube-system. A server-side apply that creates
+// checks create against the object's name, so both verbs are held to that name.
+// +kubebuilder:rbac:groups=apps,resources=daemonsets,resourceNames=ebs-csi-node,verbs=create;patch
 // +kubebuilder:rbac:groups=batch,resources=jobs,verbs=get;list;watch;create;update;patch;delete
 // +kubebuilder:rbac:groups="",resources=serviceaccounts;configmaps;services,verbs=get;list;watch;create;update;patch;delete
 // +kubebuilder:rbac:groups="",resources=secrets,verbs=get;list;watch;create

@@ -96,6 +96,15 @@ func grantsWrite(rule rbacv1.PolicyRule, kind string) bool {
 	return slices.ContainsFunc(rule.Verbs, func(verb string) bool { return slices.Contains(writeVerbs, verb) })
 }
 
+// isEBSNodePluginGrant reports whether a rule is the one exception to the two
+// checks below: applying the EBS CSI driver's DaemonSet, by name, which the
+// operator installs in kube-system on EKS.
+func isEBSNodePluginGrant(rule rbacv1.PolicyRule) bool {
+	return slices.Equal(rule.Resources, []string{"daemonsets"}) &&
+		slices.Equal(rule.ResourceNames, []string{"ebs-csi-node"}) &&
+		slices.Equal(rule.Verbs, []string{"create", "patch"})
+}
+
 // Regression: #204 — the manager ClusterRole granted create, update, patch,
 // and delete on daemonsets and statefulsets in every namespace, so a
 // compromised operator could start a privileged DaemonSet on every node of the
@@ -109,6 +118,9 @@ func TestNoShippedClusterRoleWritesDaemonSetsOrStatefulSets(t *testing.T) {
 				continue
 			}
 			for _, rule := range object.Rules {
+				if isEBSNodePluginGrant(rule) {
+					continue
+				}
 				for _, kind := range []string{"daemonsets", "statefulsets"} {
 					if grantsWrite(rule, kind) {
 						t.Errorf("%s: ClusterRole %s grants %s on %s in every namespace",
@@ -209,14 +221,14 @@ func TestChartGrantsTheOperatorNoPodExecOrPodCreate(t *testing.T) {
 // The S3 gateway is the one workload outside the operator's namespace: an
 // ObjectStore deploys it in the namespace it is created in. Its writes on
 // deployments therefore stay cluster-wide, and this pins that they are the
-// only apps writes that do.
+// only apps writes that do, beside the EBS CSI driver's one DaemonSet.
 func TestOnlyDeploymentWritesStayClusterWide(t *testing.T) {
 	for _, object := range manifestObjects(t, "role.yaml") {
 		if object.Kind != kindClusterRole {
 			continue
 		}
 		for _, rule := range object.Rules {
-			if !slices.Contains(rule.APIGroups, "apps") {
+			if !slices.Contains(rule.APIGroups, "apps") || isEBSNodePluginGrant(rule) {
 				continue
 			}
 			for _, resource := range rule.Resources {

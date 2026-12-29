@@ -3,7 +3,7 @@
 
 // Choosing the class of the control plane's volumes from the environment
 // allowlist of design-controlplane-storage.md §6.6. Scenarios U-41 to U-47,
-// U-76 to U-78, U-80 to U-83, and U-104 to U-108 of
+// U-76 to U-78, U-80 to U-83, U-104 to U-108, and U-229 to U-234 of
 // test-plan-controlplane-storage.md.
 
 package controlplane
@@ -108,6 +108,118 @@ func TestEKSKeepsItsGP3Path(t *testing.T) { // U-44
 	if !got.viaEBS || got.name == LocalStorageClassName {
 		t.Fatalf("choice = %+v, want the EBS path", got)
 	}
+}
+
+// Regression: #1167: on EKS the operator created simplyblock-gp3 and used it
+// beside a default class of any other kind.
+func TestEKSUsesTheClustersDefaultClass(t *testing.T) { // U-229
+	for name, tc := range map[string]struct {
+		classes []client.Object
+		want    string
+	}{
+		"gp2 of the EBS CSI driver": {[]client.Object{class("gp2", "ebs.csi.aws.com", true, 1)}, "gp2"},
+		"another driver's":          {[]client.Object{class("longhorn", "driver.longhorn.io", true, 1)}, "longhorn"},
+		"the default over a gp3 class that is not": {[]client.Object{
+			gp3Class("team-gp3", false), class("io2", "ebs.csi.aws.com", true, 1)}, "io2"},
+		"two defaults, the newer": {[]client.Object{
+			class("old", "ebs.csi.aws.com", true, 1), class("new", "driver.longhorn.io", true, 2)}, "new"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			got := chooseClass(t, localControlPlane(), false, append(tc.classes, eksNode("a"))...)
+			if got.viaEBS || got.name != tc.want {
+				t.Fatalf("choice = %+v, want %s", got, tc.want)
+			}
+		})
+	}
+}
+
+// A default class that cannot hold the control plane's volumes leaves the gp3
+// path in place: simplyblock's own classes need a running control plane, and a
+// class without a provisioner creates no volume.
+func TestEKSPassesOverADefaultClassItCannotUse(t *testing.T) { // U-230
+	renamed := class("renamed-driver", "csi.example.com", true, 1)
+	renamed.Parameters = map[string]string{"cluster_id": "7d1a3c1e-0000-4000-8000-000000000000"}
+	for name, unusable := range map[string]*storagev1.StorageClass{
+		"a pool's class":                       class("simplyblock-pool1", "csi.simplyblock.io", true, 2),
+		"a pool's class under another driver":  renamed,
+		"the control plane's local class":      class(LocalStorageClassName, LocalStorageDriverName, true, 2),
+		"a class that provisions nothing":      class("manual", "kubernetes.io/no-provisioner", true, 2),
+		"a class that is not marked a default": class("longhorn", "driver.longhorn.io", false, 2),
+	} {
+		t.Run(name, func(t *testing.T) {
+			if got := chooseClass(t, localControlPlane(), false, eksNode("a"), unusable); !got.viaEBS || got.name != "" {
+				t.Fatalf("choice = %+v, want the gp3 path", got)
+			}
+		})
+	}
+	t.Run("an older default is used instead", func(t *testing.T) {
+		got := chooseClass(t, localControlPlane(), false, eksNode("a"),
+			class("simplyblock-pool1", "csi.simplyblock.io", true, 2), class("gp2", "ebs.csi.aws.com", true, 1))
+		if got.viaEBS || got.name != "gp2" {
+			t.Fatalf("choice = %+v, want gp2", got)
+		}
+	})
+}
+
+// Regression: #1168: an encrypted class on the cluster was passed over, so the
+// control plane's volumes could be claimed unencrypted from the default class.
+func TestEKSPrefersAnEncryptedClass(t *testing.T) { // U-233
+	const ebs = "ebs.csi.aws.com"
+	for name, tc := range map[string]struct {
+		classes    []client.Object
+		want       string
+		wantDriver bool
+	}{
+		"over an unencrypted default": {[]client.Object{
+			class("gp2", ebs, true, 1), encrypted(class("secure", ebs, false, 1))}, "secure", true},
+		"over another driver's default": {[]client.Object{
+			class("longhorn", "driver.longhorn.io", true, 1), encrypted(class("secure", ebs, false, 1))}, "secure", true},
+		"without a default": {[]client.Object{encrypted(class("secure", ebs, false, 1))}, "secure", true},
+		"the default of several": {[]client.Object{
+			encrypted(class("alpha", ebs, false, 1)), encrypted(class("zeta", ebs, true, 1))}, "zeta", true},
+		"the first by name of several": {[]client.Object{
+			encrypted(class("zeta", ebs, false, 2)), encrypted(class("alpha", ebs, false, 1))}, "alpha", true},
+		"of the in-tree provisioner": {[]client.Object{
+			encrypted(class("secure", "kubernetes.io/aws-ebs", false, 1))}, "secure", true},
+		"of EKS Auto Mode, which brings its own driver": {[]client.Object{
+			encrypted(class("auto", "ebs.csi.eks.amazonaws.com", false, 1))}, "auto", false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			got := chooseClass(t, localControlPlane(), false, append(tc.classes, eksNode("a"))...)
+			if got.viaEBS || got.name != tc.want || got.needsEBSDriver() != tc.wantDriver {
+				t.Fatalf("choice = %+v, want %s with the EBS driver needed = %v", got, tc.want, tc.wantDriver)
+			}
+		})
+	}
+}
+
+// Only an EBS class that states encrypted: "true" counts as encrypted.
+func TestEKSDoesNotTakeAnotherClassForEncrypted(t *testing.T) { // U-234
+	no := class("plain", "ebs.csi.aws.com", false, 1)
+	no.Parameters = map[string]string{"encrypted": "false"}
+	for name, other := range map[string]*storagev1.StorageClass{
+		"encrypted: false":   no,
+		"another driver's":   encrypted(class("longhorn", "driver.longhorn.io", false, 1)),
+		"simplyblock's pool": encrypted(class("simplyblock-pool1", "csi.simplyblock.io", false, 1)),
+	} {
+		t.Run(name, func(t *testing.T) {
+			got := chooseClass(t, localControlPlane(), false, eksNode("a"), other, class("gp2", "ebs.csi.aws.com", true, 1))
+			if got.viaEBS || got.name != "gp2" {
+				t.Fatalf("choice = %+v, want the default class gp2", got)
+			}
+		})
+	}
+}
+
+func encrypted(sc *storagev1.StorageClass) *storagev1.StorageClass {
+	sc.Parameters = map[string]string{"encrypted": "true"}
+	return sc
+}
+
+func gp3Class(name string, def bool) *storagev1.StorageClass {
+	sc := class(name, "ebs.csi.aws.com", def, 1)
+	sc.Parameters = map[string]string{"type": "gp3"}
+	return sc
 }
 
 func TestTheAllowlistChoosesThePlatformsClass(t *testing.T) {
