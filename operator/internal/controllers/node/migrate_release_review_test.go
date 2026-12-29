@@ -15,6 +15,7 @@ import (
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
+	"sigs.k8s.io/controller-runtime/pkg/event"
 
 	atlaskube "github.com/simplyblock/atlas/kube"
 
@@ -73,7 +74,7 @@ func TestPreparingThatIsThroughKeepsTheMark(t *testing.T) {
 	if err != nil || !done {
 		t.Fatalf("preparing: done = %v, err = %v", done, err)
 	}
-	if !markedAsPrepared(t, apiClient, opsTarget) {
+	if !markedAsPrepared(t, apiClient) {
 		t.Error("the mark went while the step was still Preparing")
 	}
 }
@@ -89,7 +90,7 @@ func TestRelocatingTakesTheMarkOffBeforeItsRestart(t *testing.T) {
 	if len(api.restarts) != 1 {
 		t.Fatalf("%d restarts were issued, want one", len(api.restarts))
 	}
-	if markedAsPrepared(t, apiClient, opsTarget) || !carriesTheStoragePlane(t, apiClient, opsTarget) {
+	if markedAsPrepared(t, apiClient) || !carriesTheStoragePlane(t, apiClient, opsTarget) {
 		t.Error("a target a restart is aimed at is still marked as only prepared, or lost its label")
 	}
 }
@@ -124,23 +125,108 @@ func TestRelocatingDoesNotRestartOntoATargetThatLostItsLabel(t *testing.T) {
 	if !carriesTheStoragePlane(t, apiClient, opsTarget) {
 		t.Error("the label was not put back")
 	}
-	if markedAsPrepared(t, apiClient, opsTarget) {
-		t.Error("a label put back for a restart is marked as only prepared")
+	if !markedAsPrepared(t, apiClient) {
+		t.Error("a label put back ahead of the restart is not marked: nothing removes it if the Migrate ends here")
+	}
+}
+
+// Third review of simplyblock-operator#1323. The label Relocating put back was
+// not marked, so a Migrate that ended before its restart left it on the worker,
+// which is simplyblock-operator#1321 again.
+func TestATargetLabeledAgainInRelocatingIsReleasedWhenTheMigrateEndsThere(t *testing.T) {
+	api := aControlPlane().onTheWorkerItWasOn()
+	r, apiClient := anOpsWorld(t, api, aWorker(opsTarget, true))
+	r.Workload = &Workload{Client: aCacheBehind(apiClient, stillPreparedInTheCache), Uncached: apiClient}
+
+	if done, _ := performing(t, r, aRelocation(), stepRelocating); done {
+		t.Fatal("the restart was made onto a worker outside the storage plane")
+	}
+	// The Migrate ends here: no operation is aimed at the worker any more.
+	if err := apiClient.Delete(context.Background(), aRelocation()); err != nil {
+		t.Fatalf("deleting the relocation: %v", err)
+	}
+	r.Workload = &Workload{Client: apiClient, Uncached: apiClient}
+	if waiting := released(t, r); waiting != 0 {
+		t.Fatalf("the release waits on %d workers with no Migrate left", waiting)
+	}
+	if carriesTheStoragePlane(t, apiClient, opsTarget) {
+		t.Error("the label Relocating put back stayed on a worker no node came to")
+	}
+}
+
+// Third review of simplyblock-operator#1323. A node found online on the target
+// ends Relocating before the mark is taken off. Its object still names the
+// worker it left, so a Migrate that then failed had the label released from
+// under the running node.
+func TestANodeAlreadyOnlineOnTheTargetTakesTheMarkOff(t *testing.T) {
+	api := aControlPlane()
+	r, apiClient := anOpsWorld(t, api, aPreparedTarget())
+
+	done, err := performing(t, r, aRelocation(), stepRelocating)
+
+	if err != nil || !done || len(api.restarts) != 0 {
+		t.Fatalf("done = %v, err = %v, %d restarts, want the step finished with no restart",
+			done, err, len(api.restarts))
+	}
+	if markedAsPrepared(t, apiClient) || !carriesTheStoragePlane(t, apiClient, opsTarget) {
+		t.Error("the worker a node runs on is still marked as only prepared, or lost its label")
 	}
 }
 
 // Finding 3. The marked workers were taken from the cache. With the mark not
 // in it yet, the pass found nothing, did not look again, and no event of a
-// worker wakes it.
-func TestTheReleaseFindsAMarkTheCacheDoesNotShowYet(t *testing.T) {
-	_, apiClient := anOpsWorld(t, aControlPlane(), aPreparedTarget())
-	workload := &Workload{Client: aCacheBehind(apiClient, unmarkedInTheCache), Uncached: apiClient}
+// worker woke it. The mark arriving in the cache wakes the pass of the cluster
+// it names now, and the marked workers found when the operator starts do too.
+func TestAMarkArrivingInTheCacheWakesTheClustersPass(t *testing.T) {
+	wakes := markedAsPreparedNow()
+	unmarked, marked := aLabeledTarget(), aPreparedTarget()
+
+	if !wakes.Update(event.UpdateEvent{ObjectOld: unmarked, ObjectNew: marked}) {
+		t.Error("a mark that was just written did not wake the pass")
+	}
+	if !wakes.Create(event.CreateEvent{Object: marked}) {
+		t.Error("a worker found marked when the operator started did not wake the pass")
+	}
+
+	woken := clusterPreparedFor(context.Background(), marked)
+	if len(woken) != 1 || woken[0].Namespace != opsNamespace || woken[0].Name != opsCluster {
+		t.Errorf("the mark woke %v, want the cluster it names", woken)
+	}
+}
+
+// Every kubelet rewrites its Node every few minutes, and none of that is a
+// reason to run the pass: only the mark being written is.
+func TestAWorkerChangingWithoutANewMarkWakesNoPass(t *testing.T) {
+	wakes := markedAsPreparedNow()
+	unmarked, marked := aLabeledTarget(), aPreparedTarget()
+
+	for name, woke := range map[string]bool{
+		"a marked worker whose status changed": wakes.Update(event.UpdateEvent{ObjectOld: marked, ObjectNew: marked}),
+		"a worker without a mark":              wakes.Update(event.UpdateEvent{ObjectOld: unmarked, ObjectNew: unmarked}),
+		"a worker whose mark was removed":      wakes.Update(event.UpdateEvent{ObjectOld: marked, ObjectNew: unmarked}),
+		"an unmarked worker that appears":      wakes.Create(event.CreateEvent{Object: unmarked}),
+		"a marked worker that is deleted":      wakes.Delete(event.DeleteEvent{Object: marked}),
+	} {
+		if woke {
+			t.Errorf("%s woke the pass", name)
+		}
+	}
+	if woken := clusterPreparedFor(context.Background(), unmarked); len(woken) != 0 {
+		t.Errorf("a worker without a mark was mapped to %v", woken)
+	}
+}
+
+// The release it wakes still decides on the API server's worker: a mark the
+// cache shows after it went is not acted on.
+func TestAMarkOnlyTheCacheStillShowsReleasesNothing(t *testing.T) {
+	_, apiClient := anOpsWorld(t, aControlPlane(), aLabeledTarget())
+	workload := &Workload{Client: aCacheBehind(apiClient, stillPreparedInTheCache), Uncached: apiClient}
 
 	if _, err := workload.ReleasePreparedWorkers(context.Background(), opsNamespace, opsCluster); err != nil {
 		t.Fatalf("ReleasePreparedWorkers: %v", err)
 	}
-	if carriesTheStoragePlane(t, apiClient, opsTarget) {
-		t.Error("the release went by a cache that did not show the mark yet")
+	if !carriesTheStoragePlane(t, apiClient, opsTarget) {
+		t.Error("the release went by a mark only the cache still showed")
 	}
 }
 
@@ -155,7 +241,7 @@ func TestTheMarkIsTakenOffTheWorkerAsTheAPIServerHasIt(t *testing.T) {
 	if err != nil || !kept {
 		t.Fatalf("KeepTarget: kept = %v, err = %v", kept, err)
 	}
-	if markedAsPrepared(t, apiClient, opsTarget) {
+	if markedAsPrepared(t, apiClient) {
 		t.Error("the mark stayed on the worker because the cache did not show it")
 	}
 }
@@ -164,13 +250,13 @@ func TestTheMarkIsTakenOffTheWorkerAsTheAPIServerHasIt(t *testing.T) {
 // in none, and the release then took the label off: it ended in neither.
 func TestATargetLabeledForAnotherClusterIsNotMarked(t *testing.T) {
 	target := aWorker(opsTarget, true)
-	target.Labels = map[string]string{atlaskube.LabelStorageNodeSet: "another-cluster"}
+	target.Labels = map[string]string{atlaskube.LabelStorageNodeSet: opsOtherCluster}
 	r, apiClient := anOpsWorld(t, aControlPlane(), target)
 
 	if err := r.Workload.LabelTarget(context.Background(), opsNamespace, opsCluster, opsTarget); err != nil {
 		t.Fatalf("LabelTarget: %v", err)
 	}
-	if markedAsPrepared(t, apiClient, opsTarget) {
+	if markedAsPrepared(t, apiClient) {
 		t.Error("a label that replaced another cluster's is marked as one the release may remove")
 	}
 }
@@ -179,7 +265,7 @@ func TestATargetLabeledForAnotherClusterIsNotMarked(t *testing.T) {
 // that name held the label, another cluster's included.
 func TestAnotherClustersRelocationDoesNotHoldTheLabel(t *testing.T) {
 	theirs := aNodeOfTheClusterOn("their-node", "worker-9")
-	theirs.Spec.ClusterRef = "another-cluster"
+	theirs.Spec.ClusterRef = opsOtherCluster
 	queued := anOperation("their-relocation", simplyblockv1alpha2.StorageNodeOpsActionMigrate)
 	queued.Spec.NodeRef = theirs.Name
 	queued.Spec.Migrate = &simplyblockv1alpha2.MigrateSpec{TargetWorkerNode: opsTarget}

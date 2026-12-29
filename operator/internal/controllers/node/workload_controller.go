@@ -29,6 +29,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	appsv1 "k8s.io/api/apps/v1"
@@ -119,6 +120,14 @@ func (r *StorageNodeWorkloadReconciler) SetupWithManager(mgr ctrl.Manager) error
 		Watches(&simplyblockv1alpha2.StorageNodeOps{},
 			handler.EnqueueRequestsFromMapFunc(r.clusterOfOperation),
 			builder.WithPredicates(migrationOpsChanged())).
+		// A worker a Migrate marked as prepared is one the pass may have to
+		// release, and the pass takes the marked workers from the cache
+		// (ReleasePreparedWorkers). The mark arriving in the cache is what
+		// this watch wakes the pass on, so a pass that ran before it arrived
+		// is followed by one that sees it.
+		Watches(&corev1.Node{},
+			handler.EnqueueRequestsFromMapFunc(clusterPreparedFor),
+			builder.WithPredicates(markedAsPreparedNow())).
 		// The spdk-proxy EndpointSlices are built from the pod list, so a pod
 		// appearing -- or reappearing on a different RPC port -- is the event that
 		// makes them wrong. Without this watch the pass only reruns when something
@@ -751,6 +760,40 @@ func (r *StorageNodeWorkloadReconciler) migrationTargets(
 		}
 	}
 	return targets, nil
+}
+
+// markedAsPreparedNow is the worker watch's filter: a worker that appears with
+// the mark of a Migrate's preparation, which is every marked worker when the
+// operator starts, or one whose mark was just written or changed.
+//
+// Nothing else about a worker wakes the pass. A kubelet rewrites its Node's
+// status every few minutes on every machine of the Kubernetes cluster, and a
+// mark that is going or gone leaves nothing to release.
+func markedAsPreparedNow() predicate.Predicate {
+	mark := func(object client.Object) string {
+		if object == nil {
+			return ""
+		}
+		return object.GetAnnotations()[AnnotationPreparedByMigrate]
+	}
+	return predicate.Funcs{
+		CreateFunc: func(e event.CreateEvent) bool { return mark(e.Object) != "" },
+		UpdateFunc: func(e event.UpdateEvent) bool {
+			now := mark(e.ObjectNew)
+			return now != "" && now != mark(e.ObjectOld)
+		},
+		DeleteFunc:  func(event.DeleteEvent) bool { return false },
+		GenericFunc: func(event.GenericEvent) bool { return false },
+	}
+}
+
+// clusterPreparedFor maps a marked worker to the cluster its mark names.
+func clusterPreparedFor(_ context.Context, object client.Object) []reconcile.Request {
+	namespace, cluster, found := strings.Cut(object.GetAnnotations()[AnnotationPreparedByMigrate], "/")
+	if !found || namespace == "" || cluster == "" {
+		return nil
+	}
+	return []reconcile.Request{{NamespacedName: types.NamespacedName{Namespace: namespace, Name: cluster}}}
 }
 
 // migrationOpsChanged is the StorageNodeOps watch's filter: an operation

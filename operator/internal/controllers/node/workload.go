@@ -235,10 +235,17 @@ func (w *Workload) fresh() client.Reader {
 // Migrate then failed; and a write that does not name the version can land
 // after a release that removed the label, and say the worker was kept.
 //
-// A worker that is not in the storage plane is put back into it, unmarked, and
-// reported as not kept: the release removed the label between the end of
-// Preparing and here, and the caller waits a pass before it restarts a node
-// onto a worker whose agent is starting again.
+// A worker that is not in the storage plane is put back into it and reported
+// as not kept: the release removed the label between the end of Preparing and
+// here, and the caller waits a pass before it restarts a node onto a worker
+// whose agent is starting again. The label is put back with the mark, as
+// Preparing writes it. No restart has been made, so a Migrate that ends while
+// it waits here has still only prepared the worker, and a label without the
+// mark is one nothing removes (simplyblock-operator#1321). The next pass takes
+// the mark off on its way to the restart. It is written onto the worker as it
+// was read here, at that version, and not through LabelTarget: that one reads
+// the cache, which may still show the label, and would write nothing. A worker
+// no node of the cluster is on has no slot labels of the cluster to rewrite.
 func (w *Workload) KeepTarget(ctx context.Context, namespace, cluster, worker string) (bool, error) {
 	var node corev1.Node
 	if err := w.fresh().Get(ctx, client.ObjectKey{Name: worker}, &node); err != nil {
@@ -249,19 +256,56 @@ func (w *Workload) KeepTarget(ctx context.Context, namespace, cluster, worker st
 		return false, fmt.Errorf("read worker %s: %w", worker, err)
 	}
 	if !w.carriesStoragePlane(&node, cluster) {
-		if err := w.LabelWorker(ctx, namespace, cluster, worker); err != nil {
+		if node.Labels == nil {
+			node.Labels = map[string]string{}
+		}
+		// As in applyWorkerLabels: only a worker that was in no storage plane
+		// is marked.
+		if node.Labels[atlaskube.LabelStorageNodeSet] == "" {
+			if node.Annotations == nil {
+				node.Annotations = map[string]string{}
+			}
+			node.Annotations[AnnotationPreparedByMigrate] = preparedFor(namespace, cluster)
+		}
+		node.Labels[atlaskube.LabelStorageNodeSet] = cluster
+		if err := w.Update(ctx, &node); err != nil {
 			return false, fmt.Errorf("label worker %s into the storage plane again: %w", worker, err)
 		}
 		return false, nil
 	}
-	if node.Annotations[AnnotationPreparedByMigrate] != preparedFor(namespace, cluster) {
-		return true, nil
+	return true, w.unmark(ctx, namespace, cluster, &node)
+}
+
+// PastPreparation takes the mark of a Migrate's preparation off a worker a
+// node of the cluster was found running on, and changes nothing else about it.
+//
+// Relocating ends without a restart when the control plane already has the
+// node online on the target. The node's object still names the worker it left
+// until the operation re-points it, so the release does not count the target
+// as a worker a node is on, and a Migrate that failed in between had the label
+// taken from under the running node. Read and written like KeepTarget.
+func (w *Workload) PastPreparation(ctx context.Context, namespace, cluster, worker string) error {
+	var node corev1.Node
+	if err := w.fresh().Get(ctx, client.ObjectKey{Name: worker}, &node); err != nil {
+		if apierrors.IsNotFound(err) {
+			return nil
+		}
+		return fmt.Errorf("read worker %s: %w", worker, err)
 	}
-	delete(node.Annotations, AnnotationPreparedByMigrate)
-	if err := w.Update(ctx, &node); err != nil {
-		return false, fmt.Errorf("record that worker %s is past its preparation: %w", worker, err)
+	return w.unmark(ctx, namespace, cluster, &node)
+}
+
+// unmark removes the cluster's mark from a worker as it was just read, at the
+// version it was read at, and writes nothing where the worker carries none.
+func (w *Workload) unmark(ctx context.Context, namespace, cluster string, worker *corev1.Node) error {
+	if worker.Annotations[AnnotationPreparedByMigrate] != preparedFor(namespace, cluster) {
+		return nil
 	}
-	return true, nil
+	delete(worker.Annotations, AnnotationPreparedByMigrate)
+	if err := w.Update(ctx, worker); err != nil {
+		return fmt.Errorf("record that worker %s is past its preparation: %w", worker.Name, err)
+	}
+	return nil
 }
 
 // AwaitsEnrollment reports whether a worker that does not carry the cluster's
@@ -388,15 +432,20 @@ func (w *Workload) ReleaseWorker(
 // each, until it has ended, which its reconciler sees to, and its end wakes
 // the pass of every cluster of the namespace.
 //
-// The marked workers, the nodes, and the operations are read from the API
-// server where that is possible. All decide on something that happened a
-// moment ago: the operation that ended is what woke this pass, the mark was
-// written by an operation that may be seconds old, and a node re-pointed onto
-// the worker is the one case in which removing the label takes a running
-// agent away. No event of a worker wakes this pass, so a mark the cache did
-// not show yet was a worker never looked at again. The workers are asked for
-// by the cluster's label, which a marked worker carries, so the answer is the
-// cluster's storage workers and not every node of the Kubernetes cluster.
+// The marked workers are taken from the cache. The pass runs on every change
+// of a node, an operation, or a pod of the cluster, and most find no worker
+// marked: asking the API server for the workers each time is a request per
+// pass for nothing. A mark the cache does not show yet is not lost by that,
+// because the mark arriving in the cache wakes this pass again (the worker
+// watch of the workload controller, markedAsPreparedNow). A mark the cache
+// still shows after it went costs the reads below and changes nothing: the
+// worker is read from the API server before it is written.
+//
+// The nodes and the operations are read from the API server where that is
+// possible. Both decide on something that happened a moment ago: the
+// operation that ended is what woke this pass, and a node re-pointed onto the
+// worker is the one case in which removing the label takes a running agent
+// away.
 //
 // The worker is read there too, after the others, and written back with the
 // version it was read at. A Migrate that starts between this pass's reading
@@ -410,7 +459,7 @@ func (w *Workload) ReleaseWorker(
 func (w *Workload) ReleasePreparedWorkers(ctx context.Context, namespace, cluster string) (int, error) {
 	reader := w.fresh()
 	var workers corev1.NodeList
-	if err := reader.List(ctx, &workers, client.MatchingLabels{atlaskube.LabelStorageNodeSet: cluster}); err != nil {
+	if err := w.List(ctx, &workers, client.MatchingLabels{atlaskube.LabelStorageNodeSet: cluster}); err != nil {
 		return 0, fmt.Errorf("list the cluster's storage workers: %w", err)
 	}
 	var marked []string

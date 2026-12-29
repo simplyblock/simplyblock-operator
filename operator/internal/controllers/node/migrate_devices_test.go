@@ -266,7 +266,7 @@ func TestPreparingDoesNotAskAboutADiskLeftBehind(t *testing.T) {
 		{"named again", []string{sourceDisksByID[0], targetDisksByID[0]}, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			other := aNodeOf("another-clusters-node", "another-cluster", opsTarget, sourceDisksByID[0])
+			other := aNodeOf("another-clusters-node", opsOtherCluster, opsTarget, sourceDisksByID[0])
 			r, apiClient := anOpsWorld(t, aControlPlane(), aWorker(opsTarget, true), other,
 				aPerNodeConfig(aBlockEntry(sourceDisksByID[0])))
 			onABlockCluster(t, apiClient, sourceDisksByID[0])
