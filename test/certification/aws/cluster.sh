@@ -46,17 +46,9 @@
 #   CONTROL_PLANE_TYPE      default m6i.4xlarge; the simplyblock control plane runs there
 #                           too, and Level 3 asks for 8 vCPU and 32 GB
 #   CONTROL_PLANE_REPLICAS  default 3
-#   DEVICE_CLASS            nvme or lblk (default nvme), the storage devices of the cluster. nvme takes
-#                           the metal workers' instance-store drives. lblk takes EBS volumes as Linux
-#                           block devices, so the workers can be ordinary virtual machines: for
-#                           testing, not for a submission, as Levels 2 and 3 need metal workers.
-#                           create records it, and the later steps read it back
-#   DATA_DISK_COUNT         lblk only: EBS data volumes per worker, 2 to 8 (default 2)
-#   DATA_DISK_SIZE          lblk only: the size of each in GiB (default 200). Discovery takes disks of
-#                           exactly this size, so it has to differ from the other EBS volumes a
-#                           worker may hold
-#   WORKER_TYPE             default c6id.metal (64 cores, 256 GB, 4 NVMe drives); m6id.metal has 512 GB.
-#                           With DEVICE_CLASS=lblk, default m6i.4xlarge (16 vCPUs, 64 GB)
+#   WORKER_TYPE             default c6id.metal (64 cores, 256 GB, 4 NVMe drives); m6id.metal has 512 GB
+#   LBLK                    true builds storage on two EBS disks per worker instead of NVMe drives, on
+#                           m6i.4xlarge VMs (default false); set it for install-simplyblock too
 #   WORKER_REPLICAS         default 3
 #   WORKER_OS               rhel9 or rhel10, the RHCOS stream of the workers (default rhel9); a full
 #                           certification runs every level on both. The control plane stays on rhel9
@@ -88,41 +80,23 @@
 #                           Level 1 declares volume limits and attaches that many to one pod)
 #   STORAGE_SOCKETS         the NUMA sockets that run a storage node, one each, comma-separated,
 #                           or all (default all: on a c6id.metal two nodes per worker, each
-#                           with its socket's two drives; the draft proposes socket 0 alone).
-#                           nvme only: an lblk worker runs one storage node
+#                           with its socket's two drives; the draft proposes socket 0 alone)
 #   VCPUS_PER_STORAGE_NODE  vCPUs SPDK gets per storage node (default 12; the draft's 6 per
-#                           worker held Level 3's latency test to about 35,000 IOPS per worker).
-#                           With DEVICE_CLASS=lblk, default 4, the operator's minimum
+#                           worker held Level 3's latency test to about 35,000 IOPS per worker)
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(git -C "$SCRIPT_DIR" rev-parse --show-toplevel)"
 
 CLUSTER_NAME="${CLUSTER_NAME:-sb-cert}"
-STATE_DIR="$SCRIPT_DIR/clusters/$CLUSTER_NAME"
-
-# The storage devices create gave the workers, as "<class> <disks> <GiB>". The
-# later steps have to use the same ones: an EBS volume is an NVMe controller to
-# the worker, so an nvme discovery run on an lblk cluster would look at them too.
-# A cluster made before the file existed is an nvme one.
-recorded_class="" recorded_count="" recorded_size=""
-if [[ -r "$STATE_DIR/device-class" ]]; then
-  read -r recorded_class recorded_count recorded_size <"$STATE_DIR/device-class"
-fi
-DEVICE_CLASS="${DEVICE_CLASS:-${recorded_class:-nvme}}"
-DATA_DISK_COUNT="${DATA_DISK_COUNT:-${recorded_count:-2}}"
-DATA_DISK_SIZE="${DATA_DISK_SIZE:-${recorded_size:-200}}"
-if [[ "$DEVICE_CLASS" == lblk ]]; then
-  WORKER_TYPE="${WORKER_TYPE:-m6i.4xlarge}"
-  VCPUS_PER_STORAGE_NODE="${VCPUS_PER_STORAGE_NODE:-4}"
-fi
-
 OCP_VERSION="${OCP_VERSION:-stable-4.22}"
 BASE_DOMAIN="${BASE_DOMAIN:-api.ocp.cert.simplyblock.ai}"
 REGION="${REGION:-us-east-1}"
 ZONE="${ZONE:-us-east-1a}"
 CONTROL_PLANE_TYPE="${CONTROL_PLANE_TYPE:-m6i.4xlarge}"
 CONTROL_PLANE_REPLICAS="${CONTROL_PLANE_REPLICAS:-3}"
+LBLK="${LBLK:-false}"
+[[ "$LBLK" == true ]] && WORKER_TYPE="${WORKER_TYPE:-m6i.4xlarge}"
 WORKER_TYPE="${WORKER_TYPE:-c6id.metal}"
 WORKER_REPLICAS="${WORKER_REPLICAS:-3}"
 WORKER_OS="${WORKER_OS:-rhel9}"
@@ -139,6 +113,7 @@ INSTALL_METHOD="${INSTALL_METHOD:-olm}"
 OLM_SOURCE="${OLM_SOURCE:-certified-operators}"
 OLM_PACKAGE=simplyblock-operator
 
+STATE_DIR="$SCRIPT_DIR/clusters/$CLUSTER_NAME"
 INSTALL_DIR="$STATE_DIR/install"
 KUBECONFIG_PATH="$INSTALL_DIR/auth/kubeconfig"
 LOG_DIR="$SCRIPT_DIR/logs/$CLUSTER_NAME"
@@ -422,59 +397,16 @@ EOF
   fi
 }
 
-check_device_class() {
-  case "$DEVICE_CLASS" in
-    nvme) return 0 ;;
-    lblk) ;;
-    *) die "DEVICE_CLASS is nvme or lblk, not $DEVICE_CLASS" ;;
-  esac
-  [[ "$DATA_DISK_COUNT" =~ ^[2-8]$ ]] || die "DATA_DISK_COUNT is 2 to 8, not $DATA_DISK_COUNT"
-  [[ "$DATA_DISK_SIZE" =~ ^[1-9][0-9]*$ ]] || die "DATA_DISK_SIZE is a number of GiB, not $DATA_DISK_SIZE"
-}
-
-# Refuses settings that differ from the ones the cluster was created with.
-check_recorded_device_class() {
-  local wanted="$DEVICE_CLASS" recorded="${recorded_class:-nvme}"
-  check_device_class
-  if [[ "$DEVICE_CLASS" == lblk && "$recorded" == lblk ]]; then
-    wanted="lblk $DATA_DISK_COUNT $DATA_DISK_SIZE"
-    recorded="lblk $recorded_count $recorded_size"
-  fi
-  [[ "$wanted" == "$recorded" ]] ||
-    die "cluster $CLUSTER_NAME was created with storage devices \"$recorded\", not \"$wanted\"" \
-      "(DEVICE_CLASS, DATA_DISK_COUNT, DATA_DISK_SIZE)"
-}
-
-# The EBS data volumes of an lblk cluster, added to the worker MachineSets
-# beside the root volume, which is the entry without a deviceName. The Machine
-# API deletes them with the instance, so destroy leaves none behind.
+# Adds two EBS disks to the worker MachineSet, beside the root disk.
 add_data_disks() {
-  DATA_DISK_COUNT="$DATA_DISK_COUNT" DATA_DISK_SIZE="$DATA_DISK_SIZE" \
-    python3 -I - "$INSTALL_DIR"/openshift/99_openshift-cluster-api_worker-machineset-*.yaml <<'EOF'
-import os, re, sys
-count, size = int(os.environ["DATA_DISK_COUNT"]), int(os.environ["DATA_DISK_SIZE"])
+  python3 -I - "$INSTALL_DIR"/openshift/99_openshift-cluster-api_worker-machineset-*.yaml <<'EOF'
+import re, sys
 for path in sys.argv[1:]:
-    try:
-        text = open(path).read()
-    except OSError as e:
-        sys.exit(f"no worker MachineSet to add the data disks to: {e}")
-    # The list's own indentation is that of its first entry.
-    found = re.findall(r"^ *blockDevices:\n( *)- ", text, re.M)
-    if len(found) != 1:
-        sys.exit(f"{path} has {len(found)} blockDevices lists, expected 1")
-    pad = found[0]
-    disks = "".join(
-        f"{pad}- deviceName: /dev/xvd{chr(ord('b') + i)}\n"
-        f"{pad}  ebs:\n"
-        f"{pad}    encrypted: true\n"
-        f"{pad}    kmsKey:\n"
-        f'{pad}      arn: ""\n'
-        f"{pad}    volumeSize: {size}\n"
-        f"{pad}    volumeType: gp3\n"
-        for i in range(count))
-    text = re.sub(r"^( *blockDevices:\n)", lambda m: m.group(1) + disks, text, flags=re.M)
+    text, n = re.subn(r"(blockDevices:\n)( *)- ", lambda m: m[1] + "".join(
+        f"{m[2]}- {{deviceName: /dev/xvd{d}, ebs: {{volumeSize: 200, volumeType: gp3}}}}\n" for d in "bc")
+        + m[2] + "- ", open(path).read())
+    assert n == 1, f"{path}: {n} blockDevices lists"
     open(path, "w").write(text)
-    print(f"{os.path.basename(path)}: {count} data disks of {size} GiB per worker")
 EOF
 }
 
@@ -489,7 +421,6 @@ cmd_create() {
   [[ "$DISABLE_THP" == true || "$DISABLE_THP" == false ]] || die "DISABLE_THP is true or false, not $DISABLE_THP"
   DISABLE_SMT="${DISABLE_SMT:-false}"
   [[ "$DISABLE_SMT" == true || "$DISABLE_SMT" == false ]] || die "DISABLE_SMT is true or false, not $DISABLE_SMT"
-  check_device_class
   check_delegation
   [[ -x "$(tools_dir)/openshift-install" ]] || download_tools
   render_config
@@ -500,12 +431,11 @@ cmd_create() {
   echo "creating $CLUSTER_NAME.$BASE_DOMAIN: OpenShift $(cat "$STATE_DIR/ocp-version")," \
     "$CONTROL_PLANE_REPLICAS x $CONTROL_PLANE_TYPE control plane, $WORKER_REPLICAS x $WORKER_TYPE workers ($WORKER_OS," \
     "THP $([[ "$DISABLE_THP" == true ]] && echo off || echo default)," \
-    "SMT $([[ "$DISABLE_SMT" == true ]] && echo off || echo on)), $ZONE, storage on $DEVICE_CLASS devices"
+    "SMT $([[ "$DISABLE_SMT" == true ]] && echo off || echo on)), $ZONE"
   installer create manifests --dir "$INSTALL_DIR" --log-level=info
   add_kdump_manifest
   add_worker_os_manifests "$os_image"
-  [[ "$DEVICE_CLASS" == lblk ]] && add_data_disks
-  echo "$DEVICE_CLASS $DATA_DISK_COUNT $DATA_DISK_SIZE" >"$STATE_DIR/device-class"
+  [[ "$LBLK" == true ]] && add_data_disks
   installer create cluster --dir "$INSTALL_DIR" --log-level=info
   echo "kubeconfig: $KUBECONFIG_PATH"
 }
@@ -691,7 +621,6 @@ EOF
 # OLM, as a customer installs it.
 cmd_install_simplyblock() {
   require_cluster
-  check_recorded_device_class
   open_storage_traffic
   install_cert_manager
   grant_openshift_prerequisites
@@ -817,20 +746,8 @@ metadata:
   namespace: simplyblock
 spec:
   action: Discover
-$(discover_spec)
-EOF
-}
-
-# The discovery run's settings on an lblk cluster, and nothing on an nvme one.
-# The size filter keeps out the other EBS volumes of a worker, such as one the
-# EBS CSI driver has attached and not mounted yet.
-discover_spec() {
-  [[ "$DEVICE_CLASS" == lblk ]] || return 0
-  cat <<EOF
   discover:
-    enableLogicalBlockDevices: true
-    deviceFilter:
-      driveSizeRange: ${DATA_DISK_SIZE}G-${DATA_DISK_SIZE}G
+    enableLogicalBlockDevices: $LBLK
 EOF
 }
 
@@ -866,11 +783,6 @@ install_from_chart() {
   operator_image="${OPERATOR_IMAGE:-registry.simplyblock.ai/simplyblock/simplyblock-operator:$branch}"
   simplyblock_image="${SIMPLYBLOCK_IMAGE:-public.ecr.aws/simply-block/simplyblock:main}"
   class="$(control_plane_class)"
-  local -a discovery=(--set "discovery.enableLogicalBlockDevices=false")
-  if [[ "$DEVICE_CLASS" == lblk ]]; then
-    discovery=(--set "discovery.enableLogicalBlockDevices=true"
-      --set-string "discovery.deviceFilter.driveSizeRange=${DATA_DISK_SIZE}G-${DATA_DISK_SIZE}G")
-  fi
   echo "simplyblock: operator $operator_image, control plane $simplyblock_image, its volumes on $class"
   # The control plane runs on the OpenShift control-plane nodes, as in
   # install_from_marketplace.
@@ -893,28 +805,7 @@ install_from_chart() {
     --set controlplane.tolerations.list[0].key=node-role.kubernetes.io/master \
     --set controlplane.tolerations.list[0].effect=NoSchedule \
     --set controlplane.observability.enabled=false \
-    "${discovery[@]}"
-}
-
-# Prints the JSON Patch that sets an lblk draft's vCPUs. The devices stay as
-# discovery named them, by their /dev/disk/by-id links, and so does the one
-# storage node per worker. A group with another number of disks than create
-# attached is refused, because the layout is fixed once the cluster exists.
-lblk_layout_patch() {
-  oc_ get -n simplyblock "$1" -o json |
-    DATA_DISK_COUNT="$DATA_DISK_COUNT" VCPUS_PER_STORAGE_NODE="$VCPUS_PER_STORAGE_NODE" python3 -I -c '
-import json, os, sys
-
-count, vcpus = int(os.environ["DATA_DISK_COUNT"]), int(os.environ["VCPUS_PER_STORAGE_NODE"])
-groups = [g for s in json.load(sys.stdin)["spec"]["nodeSets"] for g in s["groups"]]
-for group in groups:
-    disks = group.get("devices", {}).get("block", [])
-    if len(disks) != count:
-        sys.exit("group %s (%s) has %d block devices, expected %d: %s"
-                 % (group["name"], ", ".join(group["workers"]), len(disks), count, disks))
-    print("storage layout: %s: %s, %d vCPUs" % (", ".join(group["workers"]), disks, vcpus), file=sys.stderr)
-print(json.dumps([{"op": "add", "path": "/spec/cluster/vcpuCount", "value": vcpus}]))
-'
+    --set discovery.enableLogicalBlockDevices="$LBLK"
 }
 
 # Prints the JSON Patch that gives the draft one storage node per socket in
@@ -1036,12 +927,11 @@ build_storage_cluster() {
     # proposes one storage node per worker, on socket 0 with that socket's
     # drives, and 6 vCPUs for SPDK. All of it is fixed when the cluster is
     # created, so it is set in the draft before the approval.
-    if [[ "$DEVICE_CLASS" == lblk ]]; then
-      layout="$(lblk_layout_patch "$draft")"
-    else
+    # An lblk draft is taken as proposed: the layout patch knows only NVMe drives.
+    if [[ "$LBLK" != true ]]; then
       layout="$(storage_layout_patch "$draft")"
+      oc_ patch -n simplyblock "$draft" --type json -p "$layout" >/dev/null
     fi
-    oc_ patch -n simplyblock "$draft" --type json -p "$layout" >/dev/null
     oc_ patch -n simplyblock "$draft" --type merge \
       -p "{\"spec\":{\"approved\":true,\"cluster\":{\"maxSubsystemCount\":$MAX_SUBSYSTEM_COUNT}}}" >/dev/null
   fi
@@ -1161,9 +1051,7 @@ cmd_uninstall_simplyblock() {
 # rebuilt storage cluster has fewer drives than the one before. wipefs removes
 # the signatures alone, which discovery reads as a drive given up on purpose.
 # A mounted drive is left alone. The drives are on the kernel's NVMe driver
-# again once the workers have left the storage pool. The EBS volumes of an lblk
-# cluster are not touched: discovery takes a disk whose partitions are all
-# simplyblock's again as it is.
+# again once the workers have left the storage pool.
 release_instance_store() {
   local node
   for node in $(oc_ get nodes -l node-role.kubernetes.io/worker -o name); do

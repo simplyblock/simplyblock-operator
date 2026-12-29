@@ -225,7 +225,7 @@ size, the version, and the zone can be changed through the environment, as the
 script's header lists.
 
 ```sh
-make aws-create PULL_SECRET_FILE=$HOME/.secrets/redhat-pull-secret.json  # OCP_VERSION=stable-4.22 by default
+make aws-create PULL_SECRET_FILE=~/.secrets/redhat-pull-secret.json  # OCP_VERSION=stable-4.22 by default
 make aws-install-virt
 make aws-install-simplyblock SIMPLYBLOCK_VERSION=26.4.0-beta7
 make level1 KUBECONFIG="$(aws/cluster.sh kubeconfig)"
@@ -333,27 +333,3 @@ activation deadline ran out while the workers rebooted, the step asks for the
 activation itself once every node is online. Where cert-manager is
 missing, it installs Red Hat's cert-manager Operator first: the chart's default,
 mutual TLS, needs it.
-
-### Smaller workers with Linux block devices
-
-`DEVICE_CLASS=lblk` builds the cluster on ordinary virtual machines, for testing
-simplyblock's Linux block device mode on OpenShift at a fraction of the metal
-workers' cost:
-
-```sh
-make aws-create DEVICE_CLASS=lblk CLUSTER_NAME=sb-lblk PULL_SECRET_FILE=$HOME/.secrets/redhat-pull-secret.json
-make aws-install-simplyblock CLUSTER_NAME=sb-lblk
-make aws-destroy CLUSTER_NAME=sb-lblk
-```
-
-`create` attaches `DATA_DISK_COUNT` (default 2) EBS volumes of `DATA_DISK_SIZE`
-GiB (default 200) to every worker, through the worker MachineSet, and they are
-deleted with the instance. The workers default to `m6i.4xlarge`, and SPDK gets 4
-vCPUs on each. `install-simplyblock` then has discovery look for block devices of
-exactly that size, so that no other EBS volume of a worker is taken. The choice is
-recorded in the cluster's state directory, so the later steps need only
-`CLUSTER_NAME`.
-
-Such a cluster is not one to submit from. OpenShift Virtualization runs no VMs on
-it, so `aws-install-virt` and Level 2 do not apply, and it is below the Level 3
-minimum.
