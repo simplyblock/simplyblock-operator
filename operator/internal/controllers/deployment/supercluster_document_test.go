@@ -536,6 +536,10 @@ func TestBlockDevicesWithoutAJournalDeviceAreAccepted(t *testing.T) {
 	}
 }
 
+// secondWorker is the second worker of the fixtures, which the dense member's
+// node runs on in a members document.
+const secondWorker = "worker-2"
+
 // membersWithNodes is the members document with one node for each member, as
 // CreatingNodes leaves it once the first member's node is online.
 func membersWithNodes(t *testing.T) (*simplyblockv1alpha2.ClusterDeploymentConfig, *ClusterDeploymentConfigReconciler) {
@@ -588,7 +592,7 @@ func TestAMemberIsNotHeldByAnotherMembersNodeThatCannotBeRead(t *testing.T) {
 		t.Fatalf("list the nodes: %v", err)
 	}
 	for i := range nodes.Items {
-		if nodes.Items[i].Spec.WorkerNode == "worker-2" {
+		if nodes.Items[i].Spec.WorkerNode == secondWorker {
 			if err := r.Delete(ctx, &nodes.Items[i]); err != nil {
 				t.Fatalf("delete the dense member's node: %v", err)
 			}
@@ -632,7 +636,7 @@ func TestAMemberWithNoNodeOnRecordWaitsAndSaysSo(t *testing.T) {
 	}
 	var kept []string
 	for i := range nodes.Items {
-		if nodes.Items[i].Spec.WorkerNode != "worker-2" {
+		if nodes.Items[i].Spec.WorkerNode != secondWorker {
 			kept = append(kept, nodes.Items[i].Name)
 		}
 	}
