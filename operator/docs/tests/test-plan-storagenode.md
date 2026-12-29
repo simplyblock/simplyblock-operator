@@ -512,6 +512,8 @@ Files: `operator/internal/controllers/node/actions_test.go`, `stuck_wait_test.go
 | U-703     | An abort at `Awaiting` of a forced Restart handed back `online` fails it on a refusal and aborts it on a `not now`, never `Succeeded` (review of #1290)                                           | Regression | `TestAnAbortedRestartOfAnOnlineNodeThatWasAnsweredIsNotDone`                                    |
 | U-704     | A delete at `Awaiting` of a forced Restart handed back `online` reports no success and warns with `ActionLeftRunning` (review of #1290)                                                           | Regression | `TestADeletedRestartOfAnOnlineNodeThatWasAnsweredIsNotDone`                                     |
 | U-705     | A Restart not forced whose node is `online` after a `not now` lands as before, and fails without listing `newSsdPcie` when it asked for them (review of #1290)                                    | Regression | `TestARestartBackFromAnotherRestartAfterANotNowLandsWithoutItsDevices`                          |
+| U-737     | A migrated node's `storage.simplyblock.io/worker` label names the worker it moved to (#1337)                                                                                                      | Regression | `TestTheWorkerLabelFollowsAMigratedNode`                                                        |
+| U-738     | A target worker whose name is no label value leaves the node without the worker label, and the re-point lands                                                                                     | Boundary   | `TestAWorkerNameThatIsNoLabelValueLeavesNoStaleWorkerLabel`                                     |
 
 ### Operation: Volume Classification (design §8.1)
 
