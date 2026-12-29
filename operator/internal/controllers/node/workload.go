@@ -158,7 +158,154 @@ func (w *Workload) LabelWorker(ctx context.Context, namespace, cluster, worker s
 	if err != nil {
 		return err
 	}
-	return w.applyWorkerLabels(ctx, namespace, cluster, worker, desired)
+	return w.applyWorkerLabels(ctx, namespace, cluster, worker, desired, false)
+}
+
+// AnnotationPreparedByMigrate is on a worker a Migrate put into a cluster's
+// storage plane ahead of the node it moves there, and names that cluster as
+// namespace/name. It is what lets the label be taken off again when no node
+// came (ReleasePreparedWorkers), and only a label a Migrate wrote: a worker
+// labeled by anything else does not carry it.
+//
+// It is on the worker and not on the operation. Whether a worker still needs
+// the label is a question about the cluster, and an operation that answers it
+// when it ends answers it beside every other operation ending then: two
+// Migrates aimed at one worker each handed the label to the other, or one
+// handed it to an operation that had already looked, and the worker kept it
+// (review of simplyblock-operator#1323).
+const AnnotationPreparedByMigrate = "storage.simplyblock.io/prepared-by-migrate"
+
+// preparedFor is the value of AnnotationPreparedByMigrate for one cluster.
+func preparedFor(namespace, cluster string) string {
+	return namespace + "/" + cluster
+}
+
+// LabelTarget is LabelWorker for the target of a Migrate that no node has
+// moved onto yet. Where this write is the one that puts the worker into the
+// storage plane, it says so on the worker in the same write
+// (AnnotationPreparedByMigrate), so the mark exists exactly when a Migrate
+// wrote the label: a worker somebody labeled a moment before is not marked,
+// and a write that fails leaves neither.
+func (w *Workload) LabelTarget(ctx context.Context, namespace, cluster, worker string) error {
+	desired, err := w.desiredSlotLabels(ctx, namespace, cluster, worker)
+	if err != nil {
+		return err
+	}
+	return w.applyWorkerLabels(ctx, namespace, cluster, worker, desired, true)
+}
+
+// TargetLabeled reports whether a worker carries the cluster's storage-plane
+// label as the API server has it. Preparing asks before it is through: its own
+// label write goes by the cache and writes nothing where the cache shows the
+// label, and a release that removed the label a moment before is not in the
+// cache yet. The pod Preparing found Ready is then one the DaemonSet is about
+// to remove (second review of simplyblock-operator#1323).
+func (w *Workload) TargetLabeled(ctx context.Context, cluster, worker string) (bool, error) {
+	var node corev1.Node
+	if err := w.fresh().Get(ctx, client.ObjectKey{Name: worker}, &node); err != nil {
+		return false, fmt.Errorf("read worker %s: %w", worker, err)
+	}
+	return w.carriesStoragePlane(&node, cluster), nil
+}
+
+// fresh is the reader for a decision that must not go by a cache that is
+// behind: the API server where there is a reader for it, the client otherwise.
+func (w *Workload) fresh() client.Reader {
+	if w.Uncached != nil {
+		return w.Uncached
+	}
+	return w.Client
+}
+
+// KeepTarget takes the mark of a Migrate's preparation off a worker and leaves
+// its label, and reports whether the worker is in the storage plane. Relocating
+// calls it before it makes the restart aimed at the target: from there on the
+// agent the restart is aimed at must stay, and the label is ReleaseWorker's to
+// remove once a node has moved.
+//
+// Not at the end of Preparing. The step is Preparing until its advance is
+// stored, and it runs again when that write is refused or the operator
+// restarts. With the mark gone by then, the second run found the label and
+// marked nothing, and a Migrate that then ended in Preparing left a label
+// nothing would remove.
+//
+// The worker is read from the API server and written back at the version it
+// was read at. Read from the cache, a mark that was not in it yet was left on
+// the worker, and the release took the label from under a restart when the
+// Migrate then failed; and a write that does not name the version can land
+// after a release that removed the label, and say the worker was kept.
+//
+// A worker that is not in the storage plane is put back into it and reported
+// as not kept: the release removed the label between the end of Preparing and
+// here, and the caller waits a pass before it restarts a node onto a worker
+// whose agent is starting again. The label is put back with the mark, as
+// Preparing writes it. No restart has been made, so a Migrate that ends while
+// it waits here has still only prepared the worker, and a label without the
+// mark is one nothing removes (simplyblock-operator#1321). The next pass takes
+// the mark off on its way to the restart. It is written onto the worker as it
+// was read here, at that version, and not through LabelTarget: that one reads
+// the cache, which may still show the label, and would write nothing. A worker
+// no node of the cluster is on has no slot labels of the cluster to rewrite.
+func (w *Workload) KeepTarget(ctx context.Context, namespace, cluster, worker string) (bool, error) {
+	var node corev1.Node
+	if err := w.fresh().Get(ctx, client.ObjectKey{Name: worker}, &node); err != nil {
+		if apierrors.IsNotFound(err) {
+			// The restart reports a target that does not exist.
+			return true, nil
+		}
+		return false, fmt.Errorf("read worker %s: %w", worker, err)
+	}
+	if !w.carriesStoragePlane(&node, cluster) {
+		if node.Labels == nil {
+			node.Labels = map[string]string{}
+		}
+		// As in applyWorkerLabels: only a worker that was in no storage plane
+		// is marked.
+		if node.Labels[atlaskube.LabelStorageNodeSet] == "" {
+			if node.Annotations == nil {
+				node.Annotations = map[string]string{}
+			}
+			node.Annotations[AnnotationPreparedByMigrate] = preparedFor(namespace, cluster)
+		}
+		node.Labels[atlaskube.LabelStorageNodeSet] = cluster
+		if err := w.Update(ctx, &node); err != nil {
+			return false, fmt.Errorf("label worker %s into the storage plane again: %w", worker, err)
+		}
+		return false, nil
+	}
+	return true, w.unmark(ctx, namespace, cluster, &node)
+}
+
+// PastPreparation takes the mark of a Migrate's preparation off a worker a
+// node of the cluster was found running on, and changes nothing else about it.
+//
+// Relocating ends without a restart when the control plane already has the
+// node online on the target. The node's object still names the worker it left
+// until the operation re-points it, so the release does not count the target
+// as a worker a node is on, and a Migrate that failed in between had the label
+// taken from under the running node. Read and written like KeepTarget.
+func (w *Workload) PastPreparation(ctx context.Context, namespace, cluster, worker string) error {
+	var node corev1.Node
+	if err := w.fresh().Get(ctx, client.ObjectKey{Name: worker}, &node); err != nil {
+		if apierrors.IsNotFound(err) {
+			return nil
+		}
+		return fmt.Errorf("read worker %s: %w", worker, err)
+	}
+	return w.unmark(ctx, namespace, cluster, &node)
+}
+
+// unmark removes the cluster's mark from a worker as it was just read, at the
+// version it was read at, and writes nothing where the worker carries none.
+func (w *Workload) unmark(ctx context.Context, namespace, cluster string, worker *corev1.Node) error {
+	if worker.Annotations[AnnotationPreparedByMigrate] != preparedFor(namespace, cluster) {
+		return nil
+	}
+	delete(worker.Annotations, AnnotationPreparedByMigrate)
+	if err := w.Update(ctx, worker); err != nil {
+		return fmt.Errorf("record that worker %s is past its preparation: %w", worker.Name, err)
+	}
+	return nil
 }
 
 // AwaitsEnrollment reports whether a worker that does not carry the cluster's
@@ -254,6 +401,132 @@ func (w *Workload) ReleaseWorker(
 	return nil
 }
 
+// ReleasePreparedWorkers takes out of a cluster's storage plane every worker a
+// Migrate put there (AnnotationPreparedByMigrate) that nothing needs there any
+// more, and reports how many such workers are still waited on.
+//
+// Preparing labels the target, and the label is what starts the agent pod
+// there. Nothing else takes it off a worker no node was ever on: ReleaseWorker
+// runs when a node has moved. A target that cannot run a node, one with no
+// devices, was left with the label and an agent pod failing its init container
+// for good (simplyblock-operator#1321).
+//
+// It is the workload pass that asks, for the whole cluster, and not the
+// operation that ends. Passes of one cluster run one at a time, so the answer
+// is given once where the operations gave one each.
+//
+// A marked worker keeps the label, and its mark, while a Migrate that has not
+// ended is aimed at it: one that is preparing waits on the agent the label
+// starts, and one still queued would only label the worker again. A deleted
+// operation counts until its object is gone, since it is still being unwound.
+//
+// A marked worker a node of the cluster names keeps the label and loses the
+// mark: the label is that node's now. A node that is being deleted counts
+// here, where AwaitsEnrollment skips it. That one decides whether to start an
+// agent for a node, and this one whether to take a running agent away, which
+// the node's removal still talks to.
+//
+// A Migrate counts when its node is of this cluster. Another cluster's Migrate
+// aimed at a worker of the same name holds that cluster's label and not this
+// one's. One whose node is gone can be named for no cluster: it counts for
+// each, until it has ended, which its reconciler sees to, and its end wakes
+// the pass of every cluster of the namespace.
+//
+// The marked workers are taken from the cache. The pass runs on every change
+// of a node, an operation, or a pod of the cluster, and most find no worker
+// marked: asking the API server for the workers each time is a request per
+// pass for nothing. A mark the cache does not show yet is not lost by that,
+// because the mark arriving in the cache wakes this pass again (the worker
+// watch of the workload controller, markedAsPreparedNow). A mark the cache
+// still shows after it went costs the reads below and changes nothing: the
+// worker is read from the API server before it is written.
+//
+// The nodes and the operations are read from the API server where that is
+// possible. Both decide on something that happened a moment ago: the
+// operation that ended is what woke this pass, and a node re-pointed onto the
+// worker is the one case in which removing the label takes a running agent
+// away.
+//
+// The worker is read there too, after the others, and written back with the
+// version it was read at. A Migrate that starts between this pass's reading
+// of the operations and its write labels the worker first, and if its label
+// write changed nothing, the worker is labeled again by the next pass of that
+// operation's Preparing, which labels on every pass.
+//
+// Only the selector label goes, with the mark. A worker no node of the cluster
+// was on carries no slot key of that cluster, and the slot keys it does carry
+// are another cluster's.
+func (w *Workload) ReleasePreparedWorkers(ctx context.Context, namespace, cluster string) (int, error) {
+	reader := w.fresh()
+	var workers corev1.NodeList
+	if err := w.List(ctx, &workers, client.MatchingLabels{atlaskube.LabelStorageNodeSet: cluster}); err != nil {
+		return 0, fmt.Errorf("list the cluster's storage workers: %w", err)
+	}
+	var marked []string
+	for i := range workers.Items {
+		if workers.Items[i].Annotations[AnnotationPreparedByMigrate] == preparedFor(namespace, cluster) {
+			marked = append(marked, workers.Items[i].Name)
+		}
+	}
+	if len(marked) == 0 {
+		return 0, nil
+	}
+
+	var nodes simplyblockv1alpha2.StorageNodeList
+	if err := reader.List(ctx, &nodes, client.InNamespace(namespace)); err != nil {
+		return 0, fmt.Errorf("list the cluster's nodes: %w", err)
+	}
+	hosts := map[string]bool{}
+	clusterOf := make(map[string]string, len(nodes.Items))
+	for i := range nodes.Items {
+		clusterOf[nodes.Items[i].Name] = nodes.Items[i].Spec.ClusterRef
+		if nodes.Items[i].Spec.ClusterRef == cluster {
+			hosts[nodes.Items[i].Spec.WorkerNode] = true
+		}
+	}
+	var operations simplyblockv1alpha2.StorageNodeOpsList
+	if err := reader.List(ctx, &operations, client.InNamespace(namespace)); err != nil {
+		return 0, fmt.Errorf("list the node operations: %w", err)
+	}
+	awaited := map[string]bool{}
+	for i := range operations.Items {
+		op := &operations.Items[i]
+		if op.Spec.Action != simplyblockv1alpha2.StorageNodeOpsActionMigrate || terminalOps(op.Status.Phase) {
+			continue
+		}
+		if of, known := clusterOf[op.Spec.NodeRef]; known && of != cluster {
+			continue
+		}
+		awaited[op.Spec.MigrateParams().TargetWorkerNode] = true
+	}
+
+	waiting := 0
+	for _, name := range marked {
+		if awaited[name] && !hosts[name] {
+			waiting++
+			continue
+		}
+		var worker corev1.Node
+		if err := reader.Get(ctx, client.ObjectKey{Name: name}, &worker); err != nil {
+			if apierrors.IsNotFound(err) {
+				continue
+			}
+			return waiting, fmt.Errorf("read worker %s: %w", name, err)
+		}
+		if worker.Annotations[AnnotationPreparedByMigrate] != preparedFor(namespace, cluster) {
+			continue
+		}
+		delete(worker.Annotations, AnnotationPreparedByMigrate)
+		if !hosts[name] && w.carriesStoragePlane(&worker, cluster) {
+			delete(worker.Labels, atlaskube.LabelStorageNodeSet)
+		}
+		if err := w.Update(ctx, &worker); err != nil {
+			return waiting, fmt.Errorf("remove worker %s from cluster %s's storage plane: %w", name, cluster, err)
+		}
+	}
+	return waiting, nil
+}
+
 // desiredSlotLabels is the per-slot label set one worker should carry for one
 // cluster: a key per slot that has come online at least once, valued with the
 // backend node filling it.
@@ -301,8 +574,15 @@ func (w *Workload) desiredSlotLabels(
 // A slot key belonging to another simplyblock cluster is left alone: a worker may
 // host nodes of more than one, and this pass owns only the cluster it was called
 // for.
+//
+// prepared says the worker is the target of a Migrate that no node has moved
+// onto yet (LabelTarget). The selector label such a call adds to a worker that
+// carried none is marked as a Migrate's (AnnotationPreparedByMigrate) in the
+// same write. Any other call is
+// made for a node the worker hosts, and takes the mark off: the label is that
+// node's from then on.
 func (w *Workload) applyWorkerLabels(
-	ctx context.Context, namespace, cluster, worker string, desired map[string]string,
+	ctx context.Context, namespace, cluster, worker string, desired map[string]string, prepared bool,
 ) error {
 	var node corev1.Node
 	if err := w.Get(ctx, client.ObjectKey{Name: worker}, &node); err != nil {
@@ -318,8 +598,21 @@ func (w *Workload) applyWorkerLabels(
 	}
 
 	changed := false
-	if node.Labels[atlaskube.LabelStorageNodeSet] != cluster {
+	if before := node.Labels[atlaskube.LabelStorageNodeSet]; before != cluster {
 		node.Labels[atlaskube.LabelStorageNodeSet] = cluster
+		changed = true
+		// Only a worker that was in no storage plane. One that carried another
+		// cluster's label is not this Migrate's to take out of every plane
+		// again: released, it would be in neither.
+		if prepared && before == "" {
+			if node.Annotations == nil {
+				node.Annotations = map[string]string{}
+			}
+			node.Annotations[AnnotationPreparedByMigrate] = preparedFor(namespace, cluster)
+		}
+	}
+	if !prepared && node.Annotations[AnnotationPreparedByMigrate] == preparedFor(namespace, cluster) {
+		delete(node.Annotations, AnnotationPreparedByMigrate)
 		changed = true
 	}
 

@@ -233,7 +233,7 @@ func TestPreparingWaitsForTheNameToResolveAndNotOnlyForThePod(t *testing.T) {
 // a non-forced restart of one that is not already offline.
 func TestTheRelocationRestartIsAimedAtTheTargetAndForced(t *testing.T) {
 	api := aControlPlane().onTheWorkerItWasOn()
-	r, _ := anOpsWorld(t, api, aWorker(opsTarget, true))
+	r, _ := anOpsWorld(t, api, aLabeledTarget())
 
 	done, err := performing(t, r, aRelocation(), stepRelocating)
 	if err != nil {
@@ -257,7 +257,7 @@ func TestTheRelocationRestartIsAimedAtTheTargetAndForced(t *testing.T) {
 // An operation that states the flag means it, including to turn the default off.
 func TestAStatedForceOutranksTheRelocationsDefault(t *testing.T) {
 	api := aControlPlane().onTheWorkerItWasOn()
-	r, _ := anOpsWorld(t, api, aWorker(opsTarget, true))
+	r, _ := anOpsWorld(t, api, aLabeledTarget())
 	ops := aRelocation()
 	ops.Spec.Force = ptr.To(false)
 
@@ -273,7 +273,7 @@ func TestAStatedForceOutranksTheRelocationsDefault(t *testing.T) {
 // is the observation this step exists to make. There is nothing left to issue.
 func TestTheRelocationIsOverWhenTheNodeHasLeftOnline(t *testing.T) {
 	api := aControlPlane().onTheWorkerItWasOn()
-	r, apiClient := anOpsWorld(t, api, aWorker(opsTarget, true))
+	r, apiClient := anOpsWorld(t, api, aLabeledTarget())
 	if _, err := performing(t, r, aRelocation(), stepRelocating); err != nil {
 		t.Fatalf("relocating: %v", err)
 	}
@@ -297,7 +297,7 @@ func TestTheRelocationIsOverWhenTheNodeHasLeftOnline(t *testing.T) {
 // node nothing was bringing back until its deadline failed it.
 func TestANodeThatIsAlreadyDownIsRestartedOnTheTarget(t *testing.T) {
 	api := aControlPlane().reporting(nodeStatusOffline)
-	r, apiClient := anOpsWorld(t, api, aWorker(opsTarget, true))
+	r, apiClient := anOpsWorld(t, api, aLabeledTarget())
 
 	done, err := performing(t, r, aRelocation(), stepRelocating)
 	if err != nil {

@@ -130,8 +130,9 @@ func TestAMigrationOfANodeNamingItsDisksByIdentityNeedsTheTargetsDevices(t *test
 		}
 	}
 	// An operation created before this refusal existed may have set the target
-	// up on an earlier pass, and the refusal does not undo that.
-	if !strings.Contains(err.Error(), "keeps the storage-plane label") {
+	// up on an earlier pass. The entry it wrote stays, and the label goes when
+	// the operation has ended (Workload.ReleasePreparedWorkers).
+	if !strings.Contains(err.Error(), "keeps the configuration entry") {
 		t.Errorf("the refusal does not say what an earlier pass left on the target: %v", err)
 	}
 	if names, cloned := targetBlockNames(t, apiClient); cloned {
@@ -265,7 +266,7 @@ func TestPreparingDoesNotAskAboutADiskLeftBehind(t *testing.T) {
 		{"named again", []string{sourceDisksByID[0], targetDisksByID[0]}, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			other := aNodeOf("another-clusters-node", "another-cluster", opsTarget, sourceDisksByID[0])
+			other := aNodeOf("another-clusters-node", opsOtherCluster, opsTarget, sourceDisksByID[0])
 			r, apiClient := anOpsWorld(t, aControlPlane(), aWorker(opsTarget, true), other,
 				aPerNodeConfig(aBlockEntry(sourceDisksByID[0])))
 			onABlockCluster(t, apiClient, sourceDisksByID[0])
