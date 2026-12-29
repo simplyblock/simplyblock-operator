@@ -285,7 +285,7 @@ func (w *Workload) desiredSlotLabels(
 		}
 		// A removed node keeps its UUID and runs in no slot. The slot's label
 		// is its replacement's to write.
-		if node.Status.UUID == "" || node.Status.Phase == simplyblockv1alpha2.StorageNodePhaseRemoved {
+		if node.Status.UUID == "" || !node.HoldsWorker() {
 			continue
 		}
 		slot := int32(0)

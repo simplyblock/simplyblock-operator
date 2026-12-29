@@ -493,7 +493,7 @@ func (r *OperatorOpsReconciler) workersAlreadyTaken(
 	}
 	taken := make(map[string]struct{}, len(nodes.Items))
 	for _, node := range nodes.Items {
-		if node.Spec.WorkerNode == "" || node.Status.Phase == simplyblockv1alpha2.StorageNodePhaseRemoved {
+		if node.Spec.WorkerNode == "" || !node.HoldsWorker() {
 			continue
 		}
 		taken[node.Spec.WorkerNode] = struct{}{}

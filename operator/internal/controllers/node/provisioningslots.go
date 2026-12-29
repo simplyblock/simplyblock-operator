@@ -206,13 +206,13 @@ func rankContenders(
 	// domain it had and the worker it ran on, and the control plane takes that
 	// worker again under another domain: the node that replaces it says which.
 	for i := range nodes {
-		if nodes[i].Status.Phase == simplyblockv1alpha2.StorageNodePhaseRemoved {
+		if !nodes[i].HoldsWorker() {
 			continue
 		}
 		domainOf[nodes[i].Spec.WorkerNode] = nodes[i].Spec.Config.FailureDomain
 	}
 	for i := range nodes {
-		if nodes[i].Status.Phase == simplyblockv1alpha2.StorageNodePhaseRemoved {
+		if !nodes[i].HoldsWorker() {
 			continue
 		}
 		if nodes[i].Status.UUID != "" || claimedWorker(&nodes[i]) {

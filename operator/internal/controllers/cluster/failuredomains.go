@@ -25,7 +25,6 @@ import (
 
 	simplyblockv1alpha2 "github.com/simplyblock/simplyblock-operator/api/v1alpha2"
 	"github.com/simplyblock/simplyblock-operator/internal/erasurecoding"
-	"github.com/simplyblock/simplyblock-operator/internal/utils"
 )
 
 // FailureDomainHosts aggregates each host's failure domain, by worker name,
@@ -48,7 +47,7 @@ func FailureDomainHosts(
 	hostDomains := map[string]int32{}
 	for _, node := range nodes.Items {
 		if node.Spec.ClusterRef != clusterName ||
-			node.Status.Status == utils.NodeStatusRemoved {
+			!node.HoldsWorker() {
 			continue
 		}
 		domain, err := strconv.ParseInt(node.Status.FailureDomain, 10, 32)

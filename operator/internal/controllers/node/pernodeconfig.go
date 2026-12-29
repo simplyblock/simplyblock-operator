@@ -88,13 +88,13 @@ func (w *Workload) ReconcileConfig(
 	// A worker with only a removed node keeps the entry that node rendered.
 	live := map[string]bool{}
 	for i := range nodes {
-		if nodes[i].Status.Phase != simplyblockv1alpha2.StorageNodePhaseRemoved {
+		if nodes[i].HoldsWorker() {
 			live[nodes[i].Spec.WorkerNode] = true
 		}
 	}
 	data := map[string]string{}
 	for i := range nodes {
-		removed := nodes[i].Status.Phase == simplyblockv1alpha2.StorageNodePhaseRemoved
+		removed := !nodes[i].HoldsWorker()
 		if removed && live[nodes[i].Spec.WorkerNode] {
 			continue
 		}

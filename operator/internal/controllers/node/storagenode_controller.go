@@ -811,7 +811,7 @@ func workerClaimedBySibling(
 func claimedWorker(node *simplyblockv1alpha2.StorageNode) bool {
 	// A removed node keeps its UUID and claims nothing: its worker is free for
 	// the node that replaces it, which has its own add to post.
-	if node.Status.Phase == simplyblockv1alpha2.StorageNodePhaseRemoved {
+	if !node.HoldsWorker() {
 		return false
 	}
 	switch nodeStep(node.Status.Step.State) {

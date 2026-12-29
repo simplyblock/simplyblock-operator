@@ -521,6 +521,8 @@ Files: `operator/internal/controllers/node/actions_test.go`, `stuck_wait_test.go
 | U-736     | A node that waited on the add of its worker's other node raises `WorkerAlreadyAdded`, not `NodeAddGaveUp`, when it asks for its own                                                               | Positive   | `TestAReplacementBesideARunningNodeOfItsWorkerSaysWhatItWaitsFor`                               |
 | U-760     | A replacement that waits behind another worker's add says nothing meanwhile and raises `WorkerAlreadyAdded` once that add is over                                                                 | Regression | `TestAReplacementWaitingBehindAnotherWorkersAddStillSaysWhy`                                    |
 | U-761     | A node whose own add gave up raises `NodeAddGaveUp` beside a running node of its worker                                                                                                           | Negative   | `TestANodeWhoseOwnAddGaveUpStillSaysSoBesideARunningNode`                                       |
+| U-763     | Only a `Removed` node holds no worker; a node being removed or deleted still holds it                                                                                                             | Positive   | `TestOnlyARemovedNodeHoldsNoWorker`                                                             |
+| U-764     | No reader compares a node with removed itself: every one asks `HoldsWorker`                                                                                                                       | Regression | `TestTheRemovedPhaseIsComparedOnlyWhereListed`                                                  |
 
 ### Operation: Volume Classification (design §8.1)
 

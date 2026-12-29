@@ -155,7 +155,7 @@ func Conflicts(
 		// A removed node holds no device: its object stays, and the worker and
 		// its devices are free for the next node.
 		if owner == self || node.Spec.WorkerNode != worker || !node.DeletionTimestamp.IsZero() ||
-			node.Status.Phase == simplyblockv1alpha2.StorageNodePhaseRemoved ||
+			!node.HoldsWorker() ||
 			(node.Namespace == self.Namespace && node.Spec.ClusterRef == cluster) {
 			continue
 		}

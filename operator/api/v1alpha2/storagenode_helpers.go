@@ -63,3 +63,20 @@ func (n *StorageNode) AddInFlight() bool {
 func (n *StorageNode) AddUnfinished() bool {
 	return n.DeletionTimestamp.IsZero() && !n.AddFinished()
 }
+
+// HoldsWorker reports whether this node still holds its place: the worker it
+// names, the slot on it, the devices it lists, and its share of the cluster's
+// footprint.
+//
+// A removed node holds none of them. Its object stays, with the worker, slot,
+// devices, failure domain, and UUID it had, and the worker is free for the
+// node that replaces it. Every reader that asks what a worker, a slot, or a
+// cluster has asks this first, so the rule is written once: a loop over
+// StorageNodes that compares the phase itself is a loop that can leave the
+// rule out (TestTheRemovedPhaseIsComparedOnlyWhereListed).
+//
+// A node that is being removed or deleted still holds its place, because its
+// backend node is on the worker until the control plane is through with it.
+func (n *StorageNode) HoldsWorker() bool {
+	return n.Status.Phase != StorageNodePhaseRemoved
+}
