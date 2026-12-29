@@ -104,12 +104,17 @@ func (r *StorageNodeReconciler) reportPodScheduling(
 
 // awaitsItsSpdkPod reports whether a node in this phase can be waiting for an
 // SPDK pod of its own: before the operator has set a phase, while the node is
-// added (Pending, Provisioning), and while it is out of service or failed,
-// where a restart creates the pod anew (Offline, Failed).
+// added or restarted (Pending, Provisioning), and Failed, which is also a
+// provisioning that does not complete.
 //
 // The phases are listed rather than the serving ones excluded. Online and
 // Degraded both serve I/O, so they have their pod and a refused one on their
-// worker is a sibling's; Removing and Removed wait for none. A phase added
+// worker is a sibling's; Removing and Removed wait for none. Offline waits for
+// none either: it is the reading of suspended, offline, and a shutdown in
+// progress (phaseOf), and a restart is read as Provisioning from the moment
+// the control plane claims it, which is before it creates the pod. A node that
+// was shut down would otherwise carry its sibling's warning for as long as it
+// is down (second review of simplyblock-operator#1319). A phase added
 // later is silent until it is listed here, which is the safe side: a warning on
 // the wrong node sends the administrator to a node that has nothing wrong.
 //
@@ -121,7 +126,6 @@ func awaitsItsSpdkPod(phase simplyblockv1alpha2.StorageNodePhase) bool {
 	case "",
 		simplyblockv1alpha2.StorageNodePhasePending,
 		simplyblockv1alpha2.StorageNodePhaseProvisioning,
-		simplyblockv1alpha2.StorageNodePhaseOffline,
 		simplyblockv1alpha2.StorageNodePhaseFailed:
 		return true
 	default:

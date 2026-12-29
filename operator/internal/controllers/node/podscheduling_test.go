@@ -290,11 +290,15 @@ func TestAPlacedSpdkPodIsAnnouncedNowhere(t *testing.T) {
 // A worker can carry several nodes, and nothing on an SPDK pod says which one
 // it is for. A node that serves has its pod, so a refused one on its worker is
 // a sibling's, and a warning on the node serving I/O would name the wrong one.
-// Degraded serves too. A node being removed, or removed, waits for no pod.
+// Degraded serves too. A node being removed, or removed, waits for no pod, and
+// neither does one that is shut down: Offline is suspended, offline, and a
+// shutdown in progress, and a restart reads as Provisioning from the moment the
+// control plane claims it, before it creates the pod.
 func TestANodeThatWaitsForNoSpdkPodIsNotToldOfASiblings(t *testing.T) {
 	for _, phase := range []simplyblockv1alpha2.StorageNodePhase{
 		simplyblockv1alpha2.StorageNodePhaseOnline,
 		simplyblockv1alpha2.StorageNodePhaseDegraded,
+		simplyblockv1alpha2.StorageNodePhaseOffline,
 		simplyblockv1alpha2.StorageNodePhaseRemoving,
 		simplyblockv1alpha2.StorageNodePhaseRemoved,
 	} {
@@ -314,14 +318,13 @@ func TestANodeThatWaitsForNoSpdkPodIsNotToldOfASiblings(t *testing.T) {
 }
 
 // The phases in which a node can be waiting for its own SPDK pod: before the
-// operator has set one, while it is added, and while it is out of service or
-// failed, where a restart creates the pod anew.
+// operator has set one, while it is added or restarted, and failed, which is
+// also a provisioning that does not complete.
 func TestANodeThatMayWaitForItsSpdkPodIsToldOfAnUnplaceableOne(t *testing.T) {
 	for _, phase := range []simplyblockv1alpha2.StorageNodePhase{
 		"",
 		simplyblockv1alpha2.StorageNodePhasePending,
 		simplyblockv1alpha2.StorageNodePhaseProvisioning,
-		simplyblockv1alpha2.StorageNodePhaseOffline,
 		simplyblockv1alpha2.StorageNodePhaseFailed,
 	} {
 		t.Run("phase "+string(phase), func(t *testing.T) {
