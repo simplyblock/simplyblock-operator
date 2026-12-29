@@ -2302,29 +2302,41 @@ moved no node, so the label is removed once it has ended.
 The label a Migrate writes is marked on the worker `Node`, with the annotation
 `storage.simplyblock.io/prepared-by-migrate` naming the cluster as
 `namespace/name`. The mark is written by the same update that adds the label,
-so it exists exactly when a Migrate put the worker into the storage plane. A
-worker that carried the label before is not marked, and is never taken out: it
-is there for a reason of its own, and on OpenShift taking it out reboots it.
+so it exists exactly when a Migrate put the worker into the storage plane. Only
+a worker that carried no storage-plane label is marked. One that carried this
+cluster's label before, or another cluster's, is not marked and is never taken
+out: it is there for a reason of its own, and on OpenShift taking it out reboots
+it.
 
 The workload pass of the cluster removes the label, and not the operation that
 ends. Whether a worker still needs the label is a question about the cluster,
 and the passes of one cluster run one at a time. The pass runs when a Migrate
 appears, changes phase, or is deleted, and again after one minute while a marked
-worker is still waited on. For each marked worker it reads the cluster's nodes
-and the operations from the API server, and:
+worker is still waited on. The release runs whatever becomes of the rest of the
+pass: a pass that has nothing to build yet, waits on its supercluster, or fails
+on another object still releases. It reads the cluster's storage workers, its
+nodes, and the operations from the API server, and for each marked worker:
 
-- keeps the label and the mark while a Migrate that has not ended is aimed at
-  the worker, started or still queued,
+- keeps the label and the mark while a Migrate of one of this cluster's nodes
+  that has not ended is aimed at the worker, started or still queued. A Migrate
+  whose `StorageNode` is gone counts for every cluster of the namespace until
+  it has ended,
 - keeps the label and removes the mark when a `StorageNode` of the cluster names
   the worker, a node that is being deleted included, because the label is that
   node's from then on,
 - otherwise removes the label and the mark in one update of the worker, which is
   refused if the worker changed since it was read and is then tried again.
 
-The mark is also removed when `Preparing` is through. From `Relocating` on
-nothing is removed, because a restart aimed at the target may be on its way. Of
-two Migrates aimed at one worker, the first to leave `Preparing` therefore ends
-the mark for both, and the label then stays if neither moves a node there.
+The mark is also removed by `Relocating`, before it makes the restart aimed at
+the target: from there on nothing is removed, because a restart may be on its
+way. It is not removed at the end of `Preparing`, because that step runs again
+when the write that advances it is refused or the operator restarts. The worker
+is read from the API server for this and written back at the version read. A
+worker found without the label there is labeled again, unmarked, and the restart
+waits a pass. `Preparing` itself is through only when the API server shows the
+label on the target. Of two Migrates aimed at one worker, the first to make its
+restart therefore ends the mark for both, and the label then stays if neither
+moves a node there.
 
 The configuration entry written for the target stays. Only the selector label is
 removed, and the slot labels of other clusters on the worker are not touched.

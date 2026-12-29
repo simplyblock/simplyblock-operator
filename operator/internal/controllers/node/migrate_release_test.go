@@ -275,7 +275,7 @@ func TestALabelWriteThatFailsLeavesNoMark(t *testing.T) {
 func TestATargetPastItsPreparationIsNotReleased(t *testing.T) {
 	r, apiClient := anOpsWorld(t, aControlPlane(), aPreparedTarget())
 
-	if err := r.Workload.KeepTarget(context.Background(), opsNamespace, opsCluster, opsTarget); err != nil {
+	if _, err := r.Workload.KeepTarget(context.Background(), opsNamespace, opsCluster, opsTarget); err != nil {
 		t.Fatalf("KeepTarget: %v", err)
 	}
 	released(t, r)

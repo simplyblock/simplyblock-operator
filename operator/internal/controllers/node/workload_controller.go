@@ -27,6 +27,7 @@ package node
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"time"
 
@@ -268,10 +269,35 @@ func (r *StorageNodeWorkloadReconciler) Reconcile(
 		return ctrl.Result{}, nil
 	}
 
+	// A worker a Migrate labeled ahead of its node, and that no node came to,
+	// leaves the storage plane again once no Migrate is aimed at it
+	// (simplyblock-operator#1321). Whatever becomes of the rest of the pass: it
+	// may have nothing to build yet, wait on another cluster, or fail on an
+	// object that has nothing to do with the worker, and none of that is a
+	// reason to leave a prepared worker labeled.
+	result, err := r.reconcileWorkload(ctx, &cluster)
+	waiting, releaseErr := r.Workload.ReleasePreparedWorkers(ctx, cluster.Namespace, cluster.Name)
+	if releaseErr != nil {
+		releaseErr = fmt.Errorf("reconcile the workers prepared by a migration: %w", releaseErr)
+	}
+	if err := errors.Join(err, releaseErr); err != nil {
+		return ctrl.Result{}, err
+	}
+	if waiting > 0 && (result.RequeueAfter == 0 || result.RequeueAfter > preparedTargetPoll) {
+		result.RequeueAfter = preparedTargetPoll
+	}
+	return result, nil
+}
+
+// reconcileWorkload builds the workload of a cluster that is not on its way
+// out.
+func (r *StorageNodeWorkloadReconciler) reconcileWorkload(
+	ctx context.Context, cluster *simplyblockv1alpha2.StorageCluster,
+) (ctrl.Result, error) {
 	// Every object here is named from the cluster's workload names, which its
 	// own reconciler records before anything else. Until then there is nothing
 	// to build, and the status write that records them brings the cluster back.
-	if _, recorded := utils.WorkloadNamesOf(&cluster); !recorded {
+	if _, recorded := utils.WorkloadNamesOf(cluster); !recorded {
 		logf.FromContext(ctx).V(1).Info("the cluster has not recorded its workload names yet",
 			"cluster", cluster.Name)
 		return ctrl.Result{}, nil
@@ -282,7 +308,7 @@ func (r *StorageNodeWorkloadReconciler) Reconcile(
 	// that came up first would wait on a name that resolves to nothing. Those
 	// objects are the supercluster's and wake nothing here, so the wait polls.
 	if cluster.Spec.SuperclusterRef != "" {
-		ready, waiting, err := utils.WorkloadServicesReady(ctx, r.Client, &cluster, r.TLS.Settings(ctx).Enabled)
+		ready, waiting, err := utils.WorkloadServicesReady(ctx, r.Client, cluster, r.TLS.Settings(ctx).Enabled)
 		if err != nil {
 			return ctrl.Result{}, err
 		}
@@ -301,29 +327,18 @@ func (r *StorageNodeWorkloadReconciler) Reconcile(
 	// worker enrolled by a pass that never wrote its entry, and the pod then
 	// reached the node configuration script with no sizing and failed there,
 	// which is a long way from the cause (§5.3).
-	nodes, err := r.clusterNodes(ctx, &cluster)
+	nodes, err := r.clusterNodes(ctx, cluster)
 	if err != nil {
 		return ctrl.Result{}, err
 	}
-	if err := r.Workload.ReconcileConfig(ctx, &cluster, nodes); err != nil {
+	if err := r.Workload.ReconcileConfig(ctx, cluster, nodes); err != nil {
 		return ctrl.Result{}, err
 	}
 
 	for _, step := range r.workloadSteps(nodes) {
-		if err := step.run(ctx, &cluster); err != nil {
+		if err := step.run(ctx, cluster); err != nil {
 			return ctrl.Result{}, fmt.Errorf("reconcile %s: %w", step.what, err)
 		}
-	}
-
-	// Last, and after the enrollment: a worker a Migrate labeled ahead of its
-	// node, and that no node came to, leaves the storage plane again once no
-	// Migrate is aimed at it (simplyblock-operator#1321).
-	waiting, err := r.Workload.ReleasePreparedWorkers(ctx, cluster.Namespace, cluster.Name)
-	if err != nil {
-		return ctrl.Result{}, fmt.Errorf("reconcile the workers prepared by a migration: %w", err)
-	}
-	if waiting > 0 {
-		return ctrl.Result{RequeueAfter: preparedTargetPoll}, nil
 	}
 	return ctrl.Result{}, nil
 }
