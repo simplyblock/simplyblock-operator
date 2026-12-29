@@ -8,16 +8,20 @@ package deployment
 
 import (
 	"context"
+	"errors"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
 	corev1 "k8s.io/api/core/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/client-go/tools/events"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
+	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 
 	simplyblockv1alpha2 "github.com/simplyblock/simplyblock-operator/api/v1alpha2"
 	discoverypkg "github.com/simplyblock/simplyblock-operator/internal/discovery"
@@ -279,5 +283,58 @@ func TestALongListOfClustersIsCut(t *testing.T) {
 	}
 	if !strings.Contains(found[0].Message, "cluster-e, and 3 more") || strings.Contains(found[0].Message, "cluster-f") {
 		t.Errorf("the finding is %q, want the first five names and a count of the rest", found[0].Message)
+	}
+}
+
+// Regression: second review of simplyblock-operator#1317. The standing
+// document is read through the operator's cache, which a pass a few
+// milliseconds after the create does not hold yet. Not found was answered as not
+// this run's draft, so the warning was dropped for good on exactly the retry
+// it was kept for. The pass is repeated instead.
+func TestAStandingDraftTheCacheDoesNotHoldYetRepeatsThePass(t *testing.T) {
+	r, ops, _ := aRunThatWrites(t, storageClusterNamed("", "cluster-a"))
+	again := ops.DeepCopy()
+	if _, err := r.write(context.Background(), ops); err != nil {
+		t.Fatalf("write: %v", err)
+	}
+	// The fake client reads its own writes, so the draft is hidden from Get as
+	// a cache that lags would hide it.
+	r.Client = interceptor.NewClient(r.Client.(client.WithWatch), interceptor.Funcs{
+		Get: func(ctx context.Context, c client.WithWatch, key client.ObjectKey, obj client.Object, opts ...client.GetOption) error {
+			if _, hidden := obj.(*simplyblockv1alpha2.ClusterDeploymentConfig); hidden {
+				return apierrors.NewNotFound(schema.GroupResource{Resource: "clusterdeploymentconfigs"}, key.Name)
+			}
+			return c.Get(ctx, key, obj, opts...)
+		},
+	})
+
+	done, err := r.write(context.Background(), again)
+
+	if err == nil || done {
+		t.Fatalf("write = %v, %v; want an error that repeats the pass", done, err)
+	}
+	var refusal *refusedError
+	if errors.As(err, &refusal) {
+		t.Errorf("the run is refused (%v) over a read that only has to be repeated", err)
+	}
+	if again.Status.Message != "" {
+		t.Errorf("status.message was written without the warning: %q", again.Status.Message)
+	}
+}
+
+// A document that was approved and failed before it made a cluster makes none,
+// and stays where it is. Named as a cluster on its way, it warned every later
+// run of the namespace about a cluster that never comes.
+func TestAnApprovedDocumentThatFailedWithoutAClusterIsNotReported(t *testing.T) {
+	failed := &simplyblockv1alpha2.ClusterDeploymentConfig{
+		ObjectMeta: metav1.ObjectMeta{Namespace: opsNamespace, Name: "discovered-failed"},
+		Spec:       simplyblockv1alpha2.ClusterDeploymentConfigSpec{Approved: true},
+		Status: simplyblockv1alpha2.ClusterDeploymentConfigStatus{
+			Phase: simplyblockv1alpha2.ClusterDeploymentConfigPhaseFailed,
+		},
+	}
+
+	if found := draftFindings(t, &simplyblockv1alpha2.DiscoverSpec{}, failed); len(found) != 0 {
+		t.Errorf("a failed document without a cluster was reported: %v", found)
 	}
 }

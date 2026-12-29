@@ -818,9 +818,11 @@ func (r *OperatorOpsReconciler) findClustersBeside(
 		config := &configs.Items[i]
 		// A document that names a cluster grows it and makes none. One that
 		// records a cluster has made it: it is in the list above, or it was
-		// deleted since.
+		// deleted since. One that failed before it recorded a cluster makes
+		// none, and stays Failed for as long as nobody deletes it.
 		if !config.Spec.Approved || config.Spec.ClusterRef != "" || config.Status.ClusterRef != "" ||
-			!config.DeletionTimestamp.IsZero() {
+			!config.DeletionTimestamp.IsZero() ||
+			config.Status.Phase == simplyblockv1alpha2.ClusterDeploymentConfigPhaseFailed {
 			continue
 		}
 		pending = append(pending, "the cluster of approved document "+config.Name)
@@ -882,9 +884,15 @@ func (r *OperatorOpsReconciler) isOwnNewClusterDraft(
 	var standing simplyblockv1alpha2.ClusterDeploymentConfig
 	if err := r.Get(ctx, client.ObjectKey{Namespace: ops.Namespace, Name: name}, &standing); err != nil {
 		if apierrors.IsNotFound(err) {
-			// Deleted between the create and this read. There is no draft to
-			// warn about, and the next run writes its own.
-			return false, nil
+			// The create has just said the document exists, and this read is
+			// of the cache, which a pass a few milliseconds after the document
+			// was created does not hold yet. That is the retry the finding is
+			// kept for, so "not this run's" would drop it for good (second
+			// review of simplyblock-operator#1317). The pass is repeated: the
+			// cache catches up, or the document was deleted and the create
+			// goes through.
+			return false, fmt.Errorf(
+				"ClusterDeploymentConfig %s exists and cannot be read yet; the pass is repeated", name)
 		}
 		return false, fmt.Errorf("read ClusterDeploymentConfig %s: %w", name, err)
 	}
