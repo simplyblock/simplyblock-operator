@@ -337,16 +337,15 @@ func TestADocumentWaitsForItsNodesBesideAnEarlierDocumentsActivation(t *testing.
 	}
 }
 
-// The cluster the earlier document's request activated is serving, and the
-// request this document raises for it makes no call, so the tail of a node
-// add, which is held for because an activation inside it fails, has nothing to
-// hold. A node_add task names no document either, so waiting on the cluster's
-// tasks would keep this document in the step past its deadline over another
-// document's adds.
+// The cluster the earlier document's request activated needs no activation,
+// so this document asks for none and the tail of a node add, which is held for
+// because an activation inside it fails, has nothing to hold. A node_add task
+// names no document either, so waiting on the cluster's tasks would keep this
+// document in the step past its deadline over another document's adds.
 func TestADocumentBesideAnEarlierActivationDoesNotWaitOnAnotherDocumentsNodeAdd(t *testing.T) {
 	config, r := anExpandedDocument(t, simplyblockv1alpha2.StorageNodePhaseOnline)
 	anActivationOfAnEarlierDocument(t, r)
-	withClusterPhase(t, r, simplyblockv1alpha2.StorageClusterPhaseOnline)
+	withClusterStatus(t, r, utils.ClusterStatusInExpansion)
 	withClusterTasks(t, r,
 		simplyblockv1alpha2.ClusterTask{ID: "task-1", Type: utils.TaskTypeNodeAdd, Status: "running"})
 
@@ -356,6 +355,9 @@ func TestADocumentBesideAnEarlierActivationDoesNotWaitOnAnotherDocumentsNodeAdd(
 	}
 	if !done {
 		t.Error("the step waits on a node add although every node of the document is Online")
+	}
+	if n := activationsAsked(t, r); n != 1 {
+		t.Errorf("%d operations, want only the earlier document's", n)
 	}
 }
 

@@ -204,6 +204,7 @@ File: `operator/internal/controllers/cluster/storageclusterops_controller_test.g
 | U-97     | `Activate` on a cluster already `active` and below the minimum: not held, because its layout is already a fact                                                       | Boundary   | `TestAReactivationOfALiveClusterIsNotHeld`                  |
 | U-98     | The node minimum itself, scheme by scheme, including the 1+0 that needs one node                                                                                     | Boundary   | `TestTheActivationNodeCountRule`                            |
 | U-536    | `Activate` on a 4+1 cluster in failure-domain mode whose nodes report four domains: held, `FailureDomainNotReady`, no call (2026-11-26-fd-floor-ignores-data-chunks) | Regression | `TestAWideStripeIsNotActivatedOverTooFewDomains`            |
+| U-790    | `Activate` on an activated cluster in failure-domain mode with unequal domains: not held, no call (review of #1342)                                                  | Regression | `TestAnActivatedClusterIsNotHeldForItsDomains`              |
 
 `U-95` through `U-98` are in
 `operator/internal/controllers/cluster/erasurecoding_test.go`, beside the rule

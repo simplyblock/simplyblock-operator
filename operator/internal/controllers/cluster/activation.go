@@ -50,7 +50,7 @@ func (e *activationRevertedError) Error() string {
 }
 
 // awaitActivation is Awaiting for an Activate: done once an activation has
-// brought the cluster up (clusterActivated), and an activationRevertedError
+// brought the cluster up (utils.ClusterActivated), and an activationRevertedError
 // once the cluster has fallen back to a status an activation starts from.
 //
 // Degraded is complete, not pending: it is a cluster the activation brought up
@@ -66,35 +66,13 @@ func (r *StorageClusterOpsReconciler) awaitActivation(
 	if err != nil {
 		return false, err
 	}
-	if clusterActivated(reading.Status) {
+	if utils.ClusterActivated(reading.Status) {
 		return true, nil
 	}
 	if !activationReverted(reading.Status) || timeInAwaiting(ops) < activationSettleGrace {
 		return false, nil
 	}
 	return false, &activationRevertedError{status: reading.Status}
-}
-
-// clusterActivated reports whether a status is one only an activation brings a
-// cluster to: active, degraded, read_only, and the in_expansion and in_shrink a
-// node add or removal holds an activated cluster at (sbcli Cluster.STATUS_*).
-// It is both what Requesting skips an Activate on and what Awaiting completes
-// on, so that the two agree on when an activation is done: a status Requesting
-// skipped on that Awaiting did not accept would wait out the deadline.
-//
-// The control plane refuses an Activate only on an active cluster, without
-// force (cluster_ops._cluster_activate), and runs the re-activation on every
-// other status, so this list rather than the control plane is what keeps a
-// serving cluster from being activated again. Suspended and unready are the
-// statuses an activation starts from (activationReverted), and in_activation
-// is an attempt running.
-func clusterActivated(status string) bool {
-	switch status {
-	case utils.ClusterStatusActive, utils.ClusterStatusDegraded, utils.ClusterStatusReadOnly,
-		utils.ClusterStatusInExpansion, utils.ClusterStatusInShrink:
-		return true
-	}
-	return false
 }
 
 // activationReverted reports whether a status is one the control plane puts a
