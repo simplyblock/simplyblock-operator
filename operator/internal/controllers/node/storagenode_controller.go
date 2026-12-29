@@ -681,7 +681,7 @@ func (r *StorageNodeReconciler) awaitSlot(
 
 	// One POST adds every socket of the worker, so a sibling at Posting or beyond
 	// means the worker has been claimed.
-	if r.workerClaimedBySibling(node, cluster, siblings) {
+	if workerClaimedBySibling(node, siblings) != nil {
 		return stepResolving, true, nil
 	}
 
@@ -784,43 +784,29 @@ func (r *StorageNodeReconciler) awaitSlot(
 	return stepPosting, true, nil
 }
 
-// workerClaimedBySibling reports whether another node of this node's worker
-// has claimed the worker, and says so on the node where that claim is an add
-// that is over.
+// workerClaimedBySibling is another node of this node's worker that has
+// claimed the worker, or nil.
 //
 // A sibling that has its backend node is every node behind another socket of a
 // worker being added, for a pass or two, and it is also the socket that still
 // runs beside a node that replaces a removed one. The second gets no node from
-// the sibling's add, and Resolving asks for one once no add is in flight, with
-// nothing on the node to say why it waited.
-//
-// The two are told apart by the add: while one is in flight the sibling's add
-// may still be producing this node, which is every multi-socket add, and
-// nothing is said. With none in flight the add that gave the sibling its node
-// is over, and that is the wait the event explains.
-func (r *StorageNodeReconciler) workerClaimedBySibling(
-	node *simplyblockv1alpha2.StorageNode, cluster *simplyblockv1alpha2.StorageCluster,
-	siblings []simplyblockv1alpha2.StorageNode,
-) bool {
+// the sibling's add, and Resolving asks for one once no add is in flight
+// (resolve), which is where the node says why it waited.
+func workerClaimedBySibling(
+	node *simplyblockv1alpha2.StorageNode, siblings []simplyblockv1alpha2.StorageNode,
+) *simplyblockv1alpha2.StorageNode {
 	for i := range siblings {
 		sibling := &siblings[i]
 		if sibling.Name == node.Name || sibling.Spec.WorkerNode != node.Spec.WorkerNode ||
 			!claimedWorker(sibling) {
 			continue
 		}
-		if sibling.Status.UUID != "" && !addInFlight(cluster) {
-			r.emit(node, corev1.EventTypeNormal, WorkerAlreadyAdded, fmt.Sprintf(
-				"worker %s already has StorageNode %s, whose add covered every socket of the worker, "+
-					"and no add is in flight. This node looks for its own node from that add, "+
-					"and asks for one if there is none",
-				node.Spec.WorkerNode, sibling.Name))
-		}
-		return true
+		return sibling
 	}
-	return false
+	return nil
 }
 
-// claimedWorker reports// claimedWorker reports whether an object has claimed its worker, which is the
+// claimedWorker reports whether an object has claimed its worker, which is the
 // transition into Posting or anything past it.
 func claimedWorker(node *simplyblockv1alpha2.StorageNode) bool {
 	// A removed node keeps its UUID and claims nothing: its worker is free for
@@ -914,6 +900,27 @@ func (r *StorageNodeReconciler) resolve(
 
 	if addInFlight(cluster) {
 		return stepResolving, false, nil
+	}
+
+	// A node that posted no add of its own was sent here to wait on the add
+	// of another node of its worker (awaitSlot). No add gave up on it: the
+	// add that gave that node its backend node is over, and it produced none
+	// for this one, which is the node that replaces a removed one beside a
+	// socket that still runs. It says so here and not when the wait began,
+	// because then any add of the cluster in flight, this worker's or
+	// another's, leaves it unknown whether a node is still on its way.
+	if node.Status.NodeAddTaskID == "" {
+		siblings, err := r.clusterNodeObjects(ctx, node)
+		if err != nil {
+			return stepResolving, false, err
+		}
+		if sibling := workerClaimedBySibling(node, siblings); sibling != nil && sibling.Status.UUID != "" {
+			r.emit(node, corev1.EventTypeNormal, WorkerAlreadyAdded, fmt.Sprintf(
+				"worker %s already has StorageNode %s, whose add covered every socket of the worker. "+
+					"That add is over and left no node for this one, so an add is asked for it",
+				node.Spec.WorkerNode, sibling.Name))
+			return stepPosting, true, nil
+		}
 	}
 
 	r.emit(node, corev1.EventTypeWarning, NodeAddGaveUp, fmt.Sprintf(

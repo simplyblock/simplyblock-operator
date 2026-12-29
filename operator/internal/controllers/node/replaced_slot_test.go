@@ -45,10 +45,15 @@ func TestARemovedNodeDoesNotDecideItsWorkersFailureDomain(t *testing.T) {
 	}
 }
 
-// A replacement that is sent to wait on the add of its worker's other node
-// says so, and names that node.
-func TestAReplacementBesideARunningNodeOfItsWorkerSaysWhatItWaitsFor(t *testing.T) {
+// besideARunningNode is a node waiting for a slot on a worker whose other
+// socket already runs a node, with the given tasks on the cluster.
+func besideARunningNode(t *testing.T, tasks ...simplyblockv1alpha2.ClusterTask) (
+	*StorageNodeReconciler, *simplyblockv1alpha2.StorageNode, *simplyblockv1alpha2.StorageCluster,
+	*simplyblockv1alpha2.StorageNode,
+) {
+	t.Helper()
 	r, node, cluster := aQueueWithABackendNode(t, nil)
+	cluster.Status.Tasks = tasks
 	sibling := addedNode("w1", "")
 	sibling.Name = "c-w1-1"
 	sibling.Spec.Slot = ptr.To(int32(1))
@@ -56,55 +61,106 @@ func TestAReplacementBesideARunningNodeOfItsWorkerSaysWhatItWaitsFor(t *testing.
 	if err := r.Create(context.Background(), sibling); err != nil {
 		t.Fatalf("creating the other node of the worker: %v", err)
 	}
+	return r, node, cluster, sibling
+}
 
-	next, done, err := r.awaitSlot(context.Background(), node, cluster)
-	if err != nil {
-		t.Fatalf("awaitSlot: %v", err)
-	}
-	if !done || next != stepResolving {
-		t.Fatalf("the node was sent to %s, want %s as before", next, stepResolving)
-	}
-
-	select {
-	case event := <-r.Recorder.(*events.FakeRecorder).Events:
-		if !strings.Contains(event, WorkerAlreadyAdded) || !strings.Contains(event, sibling.Name) {
-			t.Errorf("the event is %q, want %s naming %s", event, WorkerAlreadyAdded, sibling.Name)
+// eventsOf drains what the reconciler has emitted.
+func eventsOf(r *StorageNodeReconciler) []string {
+	var emitted []string
+	recorder := r.Recorder.(*events.FakeRecorder)
+	for {
+		select {
+		case event := <-recorder.Events:
+			emitted = append(emitted, event)
+		default:
+			return emitted
 		}
-	default:
-		t.Error("nothing says that the node waits on the add of its worker's other node, which is over")
 	}
 }
 
-// While an add is in flight, a node behind another socket of the worker is the
-// ordinary case: the add that gave its sibling a node is still producing this
-// one. It is sent to wait as before and says nothing, so that the event stays
-// what it is for, the node that waits on an add that is over.
-func TestANodeBesideARunningNodeSaysNothingWhileAnAddIsInFlight(t *testing.T) {
-	r, node, cluster := aQueueWithABackendNode(t, nil)
-	cluster.Status.Tasks = []simplyblockv1alpha2.ClusterTask{
-		{ID: "task-1", Type: nodeAddTask, Status: "running"},
-	}
-	sibling := addedNode("w1", "")
-	sibling.Name = "c-w1-1"
-	sibling.Spec.Slot = ptr.To(int32(1))
-	sibling.Status.Phase = simplyblockv1alpha2.StorageNodePhaseOnline
-	if err := r.Create(context.Background(), sibling); err != nil {
-		t.Fatalf("creating the other node of the worker: %v", err)
-	}
+// A replacement beside a running node of its worker is sent to wait on that
+// node's add, which is over and produced nothing for it. When it then asks for
+// its own add it says why, naming the other node, and does not report an add
+// that gave up: no add of its own ever ran.
+func TestAReplacementBesideARunningNodeOfItsWorkerSaysWhatItWaitsFor(t *testing.T) {
+	ctx := context.Background()
+	r, node, cluster, sibling := besideARunningNode(t)
 
-	next, done, err := r.awaitSlot(context.Background(), node, cluster)
+	next, done, err := r.awaitSlot(ctx, node, cluster)
 	if err != nil {
 		t.Fatalf("awaitSlot: %v", err)
 	}
 	if !done || next != stepResolving {
 		t.Fatalf("the node was sent to %s, want %s as before", next, stepResolving)
 	}
+	next, done, err = r.resolve(ctx, node, cluster)
+	if err != nil {
+		t.Fatalf("resolve: %v", err)
+	}
+	if !done || next != stepPosting {
+		t.Fatalf("the node was sent to %s, want %s: no add is in flight", next, stepPosting)
+	}
 
-	select {
-	case event := <-r.Recorder.(*events.FakeRecorder).Events:
-		if strings.Contains(event, WorkerAlreadyAdded) {
-			t.Errorf("a node of an add still in flight announced %q", event)
-		}
-	default:
+	said := strings.Join(eventsOf(r), "\n")
+	if strings.Count(said, WorkerAlreadyAdded) != 1 || !strings.Contains(said, sibling.Name) {
+		t.Errorf("the events are %q, want one %s naming %s", said, WorkerAlreadyAdded, sibling.Name)
+	}
+	if strings.Contains(said, NodeAddGaveUp) {
+		t.Errorf("the events are %q: the node reports an add that gave up, and it had none", said)
+	}
+}
+
+// The add of another worker is in flight while the replacement waits. It says
+// nothing while it waits, and says why it asks once that add is over. Decided
+// when the wait began, by whether any add of the cluster was in flight, the
+// replacement said nothing at all and then reported an add that gave up.
+func TestAReplacementWaitingBehindAnotherWorkersAddStillSaysWhy(t *testing.T) {
+	ctx := context.Background()
+	r, node, cluster, sibling := besideARunningNode(t,
+		simplyblockv1alpha2.ClusterTask{ID: "task-1", Type: nodeAddTask, Status: "running"})
+
+	if next, done, err := r.awaitSlot(ctx, node, cluster); err != nil || !done || next != stepResolving {
+		t.Fatalf("awaitSlot: %s, %v, %v, want %s", next, done, err, stepResolving)
+	}
+	if next, done, err := r.resolve(ctx, node, cluster); err != nil || done || next != stepResolving {
+		t.Fatalf("resolve beside an add in flight: %s, %v, %v, want to wait in %s", next, done, err, stepResolving)
+	}
+	if said := eventsOf(r); len(said) != 0 {
+		t.Errorf("the node said %q while an add was in flight, which is every socket of an ordinary add", said)
+	}
+
+	cluster.Status.Tasks[0].Status = "done"
+	if next, done, err := r.resolve(ctx, node, cluster); err != nil || !done || next != stepPosting {
+		t.Fatalf("resolve once the add is over: %s, %v, %v, want %s", next, done, err, stepPosting)
+	}
+	said := strings.Join(eventsOf(r), "\n")
+	if strings.Count(said, WorkerAlreadyAdded) != 1 || !strings.Contains(said, sibling.Name) {
+		t.Errorf("the events are %q, want one %s naming %s", said, WorkerAlreadyAdded, sibling.Name)
+	}
+	if strings.Contains(said, NodeAddGaveUp) {
+		t.Errorf("the events are %q: the node reports an add that gave up, and it had none", said)
+	}
+}
+
+// finishedTaskBackend answers every task read with a task that is done.
+type finishedTaskBackend struct{ ControlPlane }
+
+func (finishedTaskBackend) Task(context.Context, string, string) (TaskReading, error) {
+	return TaskReading{Status: "done"}, nil
+}
+
+// A node that posted its own add and got no node from it reports the add that
+// gave up, whatever runs beside it on the worker.
+func TestANodeWhoseOwnAddGaveUpStillSaysSoBesideARunningNode(t *testing.T) {
+	r, node, cluster, _ := besideARunningNode(t)
+	node.Status.NodeAddTaskID = "task-9"
+	r.API = finishedTaskBackend{r.API}
+
+	if next, done, err := r.resolve(context.Background(), node, cluster); err != nil || !done || next != stepPosting {
+		t.Fatalf("resolve: %s, %v, %v, want %s", next, done, err, stepPosting)
+	}
+	said := strings.Join(eventsOf(r), "\n")
+	if !strings.Contains(said, NodeAddGaveUp) || strings.Contains(said, WorkerAlreadyAdded) {
+		t.Errorf("the events are %q, want %s alone", said, NodeAddGaveUp)
 	}
 }

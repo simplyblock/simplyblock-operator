@@ -21,6 +21,7 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/tools/events"
+	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
 	simplyblockv1alpha2 "github.com/simplyblock/simplyblock-operator/api/v1alpha2"
@@ -75,6 +76,10 @@ func aResolver(t *testing.T, cluster *simplyblockv1alpha2.StorageCluster,
 	apiClient := fake.NewClientBuilder().WithScheme(scheme).
 		WithObjects(worker, cluster, node).
 		WithStatusSubresource(&simplyblockv1alpha2.StorageNode{}).
+		WithIndex(&simplyblockv1alpha2.StorageNode{}, clusterRefField,
+			func(o client.Object) []string {
+				return []string{o.(*simplyblockv1alpha2.StorageNode).Spec.ClusterRef}
+			}).
 		Build()
 
 	return &StorageNodeReconciler{

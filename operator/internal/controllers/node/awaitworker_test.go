@@ -67,6 +67,10 @@ func aProvisioner(t *testing.T, worker *corev1.Node, node *simplyblockv1alpha2.S
 	apiClient := fake.NewClientBuilder().WithScheme(scheme).
 		WithObjects(worker, cluster, node).
 		WithStatusSubresource(&simplyblockv1alpha2.StorageNode{}).
+		WithIndex(&simplyblockv1alpha2.StorageNode{}, clusterRefField,
+			func(o client.Object) []string {
+				return []string{o.(*simplyblockv1alpha2.StorageNode).Spec.ClusterRef}
+			}).
 		Build()
 
 	adds := 0

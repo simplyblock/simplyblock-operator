@@ -2696,7 +2696,7 @@ The phase-change events (`NodeOnline` to `BackendNodeMissing`) are raised once, 
 | Provisioning is held because the worker's API does not answer                                       | `Warning` | `HostUnreachable`             | `StorageNode`    |
 | Provisioning is held because no node-add slot is free                                               | `Normal`  | `AwaitingSlot`                | `StorageNode`    |
 | The worker is not Ready or is cordoned, so the step is held                                         | `Warning` | `WorkerAway`                  | `StorageNode`    |
-| Another node of the worker has its backend node with no add in flight, so this one looks for its own| `Normal`  | `WorkerAlreadyAdded`          | `StorageNode`    |
+| The add of the worker's other node is over and left this one no node, so its own add is asked for   | `Normal`  | `WorkerAlreadyAdded`          | `StorageNode`    |
 | The worker came back and provisioning starts again                                                  | `Normal`  | `WorkerReturned`              | `StorageNode`    |
 | The node was adopted rather than added                                                              | `Normal`  | `NodeAdopted`                 | `StorageNode`    |
 | The node came online, or came back from Degraded, Offline or Failed (the message names which)       | `Normal`  | `NodeOnline`                  | `StorageNode`    |
