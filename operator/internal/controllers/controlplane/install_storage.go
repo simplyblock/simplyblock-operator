@@ -12,15 +12,18 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
 	storagev1 "k8s.io/api/storage/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/resource"
-	corev1helpers "k8s.io/component-helpers/scheduling/corev1"
 	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/event"
 	"sigs.k8s.io/controller-runtime/pkg/log"
+	"sigs.k8s.io/controller-runtime/pkg/predicate"
+	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
 	simplyblockv1alpha2 "github.com/simplyblock/simplyblock-operator/api/v1alpha2"
 )
@@ -46,17 +49,30 @@ func (r *ControlPlaneReconciler) recordChosenClass(ctx context.Context, cp *simp
 	return nil
 }
 
+// LabelLocalStorageHolder marks a node that holds a volume of the control
+// plane's storage driver. The plugin's DaemonSet selects it beside the two
+// placements, so the plugin stays where a volume still has to be unmounted
+// and deleted, whatever the placement labels of that node become.
+const LabelLocalStorageHolder = "controlplane-storage.simplyblock.io/holder"
+
 // applyLocalStorage applies every object of the driver. None carries an owner
 // reference to the ControlPlane: deleting the ControlPlane would otherwise
 // collect the plugin while its volumes are still mounted, so every object is
 // marked with the managed-by label instead.
+//
+// The holders are labeled before the DaemonSet is written. An operator that
+// named each holder in the pod template wrote a DaemonSet with those terms,
+// and the one written here has none: a holder outside both placements keeps
+// the plugin only if its label is there first.
 func (r *ControlPlaneReconciler) applyLocalStorage(ctx context.Context, cp *simplyblockv1alpha2.ControlPlane) error {
-	nodes, err := r.localStorageVolumeNodes(ctx)
+	holders, err := r.localStorageVolumeNodes(ctx)
 	if err != nil {
 		return err
 	}
-	nodes = r.holdersOutsidePlacement(ctx, cp, nodes)
-	objects, err := localStorageObjects(cp, r.OpenShift, nodes)
+	if err := r.labelVolumeHolders(ctx, holders); err != nil {
+		return err
+	}
+	objects, err := localStorageObjects(cp, r.OpenShift)
 	if err != nil {
 		return err
 	}
@@ -67,7 +83,10 @@ func (r *ControlPlaneReconciler) applyLocalStorage(ctx context.Context, cp *simp
 	if err := applyAllUnowned(ctx, r.Client, r.Scheme, objects); err != nil {
 		return err
 	}
-	return unmarkLocalStorageClassDefault(ctx, r.Client)
+	if err := unmarkLocalStorageClassDefault(ctx, r.Client); err != nil {
+		return err
+	}
+	return r.unlabelFormerHolders(ctx, holders)
 }
 
 // localStorageVolumeNodes is every node holding a PV of the driver, read from
@@ -78,64 +97,136 @@ func (r *ControlPlaneReconciler) localStorageVolumeNodes(ctx context.Context) ([
 		return nil, fmt.Errorf("listing PersistentVolumes to place the storage plugin: %w", err)
 	}
 	var nodes []string
-	for _, pv := range pvs.Items {
-		if pv.Spec.CSI == nil || pv.Spec.CSI.Driver != LocalStorageDriverName {
-			continue
-		}
-		if node := volumeNode(&pv); node != "" {
+	for i := range pvs.Items {
+		if node := localStorageVolumeNode(&pvs.Items[i]); node != "" {
 			nodes = append(nodes, node)
 		}
 	}
 	return nodes, nil
 }
 
-// holdersOutsidePlacement drops the holders one of the two placements already
-// selects, which in a running control plane is nearly all of them: FoundationDB
-// claims land where the FoundationDB selector points.
-//
-// A holder's term is part of the plugin's pod template, so every term that
-// comes or goes restarts the plugin on every node, one at a time. Naming the
-// holders the placement covers anyway would do that once for each FoundationDB
-// volume as it is provisioned, while the others are still being created.
-//
-// "Selected" is what the DaemonSet controller will decide: the node is matched
-// against the very term localStorageAffinity renders for the placement, with
-// the scheduler's own matcher. A selector asking for an empty value therefore
-// needs the label to be there, as the rendered term does.
-//
-// A node that cannot be read stays in the list: a term too many is harmless,
-// and a term too few takes the plugin away from a mounted volume. With either
-// placement unconstrained no affinity is rendered at all, so no node is read.
-func (r *ControlPlaneReconciler) holdersOutsidePlacement(
-	ctx context.Context, cp *simplyblockv1alpha2.ControlPlane, holders []string,
-) []string {
-	controlPlane, fdb := cp.Spec.Source.Local.NodeSelector, foundationDBNodeSelector(cp)
-	if len(controlPlane) == 0 || len(fdb) == 0 {
-		return holders
+// localStorageVolumeNode is the node a PV lives on when the PV is the
+// driver's, and empty for every other PV.
+func localStorageVolumeNode(pv *corev1.PersistentVolume) string {
+	if pv.Spec.CSI == nil || pv.Spec.CSI.Driver != LocalStorageDriverName {
+		return ""
 	}
-	placements := &corev1.NodeSelector{NodeSelectorTerms: []corev1.NodeSelectorTerm{
-		selectorTerm(controlPlane), selectorTerm(fdb),
-	}}
-	logger := log.FromContext(ctx)
-	var outside []string
-	for _, name := range holders {
+	return volumeNode(pv)
+}
+
+// labelVolumeHolders puts the holder label on every node that holds a volume
+// and does not carry it. A holder whose Node is gone is passed over: no plugin
+// can run there, and its volumes are the gone-node cleanup's
+// (localstorage_status.go). Any other failure ends the pass before the
+// DaemonSet is written, because the label is all that keeps the plugin on a
+// holder outside both placements.
+func (r *ControlPlaneReconciler) labelVolumeHolders(ctx context.Context, holders []string) error {
+	for _, name := range slices.Compact(slices.Sorted(slices.Values(holders))) {
 		var node corev1.Node
 		if err := r.Get(ctx, client.ObjectKey{Name: name}, &node); err != nil {
-			logger.V(1).Info("keeping the storage plugin's term of a volume holder whose Node could not be read",
-				"node", name, "error", err.Error())
-			outside = append(outside, name)
+			if apierrors.IsNotFound(err) {
+				continue
+			}
+			return fmt.Errorf("reading node %s, which holds a volume of the control plane: %w", name, err)
+		}
+		if _, labeled := node.Labels[LabelLocalStorageHolder]; labeled {
 			continue
 		}
-		selected, err := corev1helpers.MatchNodeSelectorTerms(&node, placements)
-		if err != nil {
-			logger.V(1).Info("keeping the storage plugin's term of a volume holder the placements could not be matched against",
-				"node", name, "error", err.Error())
+		base := node.DeepCopy()
+		if node.Labels == nil {
+			node.Labels = map[string]string{}
 		}
-		if err != nil || !selected {
-			outside = append(outside, name)
+		node.Labels[LabelLocalStorageHolder] = ""
+		if err := r.Patch(ctx, &node, client.MergeFrom(base)); err != nil {
+			if apierrors.IsNotFound(err) {
+				continue
+			}
+			return fmt.Errorf("labeling node %s as a holder of the control plane's volumes: %w", name, err)
+		}
+		log.FromContext(ctx).Info("labeled a node that holds a volume of the control plane, so the storage plugin stays on it",
+			"node", name)
+	}
+	return nil
+}
+
+// unlabelFormerHolders takes the holder label off every node that holds no
+// volume anymore. A PV is deleted only after the driver deleted its volume,
+// so nothing of the driver is left on such a node, and the plugin stays on it
+// only where a placement selects it.
+func (r *ControlPlaneReconciler) unlabelFormerHolders(ctx context.Context, holders []string) error {
+	var labeled corev1.NodeList
+	if err := r.List(ctx, &labeled, client.HasLabels{LabelLocalStorageHolder}); err != nil {
+		return fmt.Errorf("listing the nodes labeled as holders of the control plane's volumes: %w", err)
+	}
+	for i := range labeled.Items {
+		node := &labeled.Items[i]
+		if slices.Contains(holders, node.Name) {
+			continue
+		}
+		base := node.DeepCopy()
+		delete(node.Labels, LabelLocalStorageHolder)
+		if err := r.Patch(ctx, node, client.MergeFrom(base)); err != nil {
+			if apierrors.IsNotFound(err) {
+				continue
+			}
+			return fmt.Errorf("taking the holder label off node %s, which holds no volume of the control plane: %w",
+				node.Name, err)
+		}
+		log.FromContext(ctx).Info("took the holder label off a node that holds no volume of the control plane anymore",
+			"node", node.Name)
+	}
+	return nil
+}
+
+// holderLabelIsOff reports whether a Node's holder label disagrees with the
+// volumes it holds: a holder without the label, or the label on a node that
+// holds nothing. A list of volumes that cannot be read reports nothing, and
+// the steady-state pass decides.
+func (r *ControlPlaneReconciler) holderLabelIsOff(ctx context.Context, node *corev1.Node) bool {
+	holders, err := r.localStorageVolumeNodes(ctx)
+	if err != nil {
+		return false
+	}
+	_, labeled := node.Labels[LabelLocalStorageHolder]
+	return labeled != slices.Contains(holders, node.Name)
+}
+
+// localStorageRequests is one request for each control plane whose volumes are
+// the local storage driver's.
+func (r *ControlPlaneReconciler) localStorageRequests(ctx context.Context) []reconcile.Request {
+	var planes simplyblockv1alpha2.ControlPlaneList
+	if err := r.List(ctx, &planes); err != nil {
+		return nil
+	}
+	var requests []reconcile.Request
+	for i := range planes.Items {
+		if usesLocalStorage(&planes.Items[i]) {
+			requests = append(requests, reconcile.Request{NamespacedName: client.ObjectKeyFromObject(&planes.Items[i])})
 		}
 	}
-	return outside
+	return requests
+}
+
+// volumeRequests maps a PV of the driver to the control planes on the driver,
+// so the node of a first volume is labeled by the pass its creation wakes and
+// not by the next steady-state one.
+func (r *ControlPlaneReconciler) volumeRequests(ctx context.Context, obj client.Object) []reconcile.Request {
+	pv, ok := obj.(*corev1.PersistentVolume)
+	if !ok || localStorageVolumeNode(pv) == "" {
+		return nil
+	}
+	return r.localStorageRequests(ctx)
+}
+
+// volumeComesOrGoes passes the creation and the deletion of a PV and none of
+// its updates: a holder is a node with a PV, whatever the PV's phase.
+func volumeComesOrGoes() predicate.Predicate {
+	return predicate.Funcs{
+		CreateFunc:  func(event.CreateEvent) bool { return true },
+		DeleteFunc:  func(event.DeleteEvent) bool { return true },
+		UpdateFunc:  func(event.UpdateEvent) bool { return false },
+		GenericFunc: func(event.GenericEvent) bool { return false },
+	}
 }
 
 // volumeNode is the node a PV of the driver lives on, or empty when its

@@ -25,6 +25,7 @@ package controlplane
 import (
 	"context"
 	"fmt"
+	"slices"
 
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -36,7 +37,7 @@ import (
 	"github.com/simplyblock/simplyblock-operator/internal/utils"
 )
 
-// +kubebuilder:rbac:groups="",resources=nodes,verbs=get;list;watch
+// +kubebuilder:rbac:groups="",resources=nodes,verbs=get;list;watch;patch
 
 // windowName is the window of a control plane for a worker: the control
 // plane's name, `-maintenance-`, and the first eight hex digits of the
@@ -168,6 +169,11 @@ func (r *ControlPlaneReconciler) releaseWindow(
 // FoundationDB pod on it or a window for it, so that a cordon, an uncordon, and
 // a deletion each reach the raise. A task runner pod on it counts as well: the
 // cordon of its worker is what can lift the hold on it (taskshold.go).
+//
+// A Node whose holder label does not say what its volumes say reaches every
+// control plane on the local storage driver, whatever pods it runs: the label
+// someone took off a holder by hand is put back by that pass
+// (install_storage.go).
 func (r *ControlPlaneReconciler) nodeRequests(ctx context.Context, obj client.Object) []reconcile.Request {
 	node, ok := obj.(*corev1.Node)
 	if !ok {
@@ -207,6 +213,13 @@ func (r *ControlPlaneReconciler) nodeRequests(ctx context.Context, obj client.Ob
 			continue
 		}
 		requests = append(requests, reconcile.Request{NamespacedName: client.ObjectKeyFromObject(cp)})
+	}
+	if r.holderLabelIsOff(ctx, node) {
+		for _, request := range r.localStorageRequests(ctx) {
+			if !slices.Contains(requests, request) {
+				requests = append(requests, request)
+			}
+		}
 	}
 	return requests
 }
