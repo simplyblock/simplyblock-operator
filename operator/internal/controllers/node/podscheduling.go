@@ -139,8 +139,8 @@ func (r *StorageNodeReconciler) announceRefusedPod(
 // exception. Its port is free for the node that replaces it, so it announces
 // nothing.
 //
-// The phase, where the node does not know its port yet, which is a node being
-// added for the first time. It can only be waiting for a pod in the phases of
+// The phase, where the node knows no port (rpcPortOf): one being added for the
+// first time, or one the control plane no longer reports. It can only be waiting for a pod in the phases of
 // awaitsItsSpdkPod, and the pods of siblings that do know their port are theirs.
 // Two nodes of one worker that are both being added for the first time each
 // announce the other's pod: nothing tells those apart from here.
@@ -188,11 +188,17 @@ func isLeaving(phase simplyblockv1alpha2.StorageNodePhase) bool {
 		phase == simplyblockv1alpha2.StorageNodePhaseRemoved
 }
 
-// rpcPortOf is the node's RPC port as an SPDK pod's app label writes it. The
-// status carries it once the control plane has reported the node, so a restart
-// and a node that failed after it was online both know theirs.
+// rpcPortOf is the RPC port of the node the control plane reports for this
+// object, as an SPDK pod's app label writes it. A restart and a node that failed
+// after it was online both know theirs.
+//
+// The port counts only while the object names a backend node. An object the
+// control plane no longer reports goes back to provisioning without its UUID
+// and with the ports it had, and the node added in its place may be given
+// another port. The status can also carry a port that is none, 0 or -1.
 func rpcPortOf(node *simplyblockv1alpha2.StorageNode) (string, bool) {
-	if node.Status.Ports == nil || node.Status.Ports.Rpc == nil {
+	if node.Status.UUID == "" || node.Status.Ports == nil ||
+		node.Status.Ports.Rpc == nil || *node.Status.Ports.Rpc <= 0 {
 		return "", false
 	}
 	return strconv.Itoa(int(*node.Status.Ports.Rpc)), true

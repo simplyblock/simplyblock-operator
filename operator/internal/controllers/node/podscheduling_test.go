@@ -461,6 +461,7 @@ func aNodeOnPort(name string, port int32,
 	node := aHeldNode()
 	node.Name = name
 	node.Status.Phase = phase
+	node.Status.UUID = "5f0e7a52-0000-4000-8000-" + name[len(name)-1:] + "00000000000"
 	node.Status.Ports = &simplyblockv1alpha2.StorageNodePorts{Rpc: &port}
 	return node
 }
@@ -575,5 +576,59 @@ func TestAnAgentPodIsNotMatchedByTheHostnameLabel(t *testing.T) {
 
 	if announced(r.Recorder.(*events.FakeRecorder), PodSchedulingFailed) {
 		t.Error("another worker's agent pod was announced by way of the hostname label")
+	}
+}
+
+// A node the control plane no longer reports goes back to provisioning with the
+// ports of the node it was still in its status, and the node that is added in
+// its place may be given another port. A port without a backend node behind it
+// says nothing, so the node goes by its phase.
+func TestAPortLeftFromAForgottenNodeIsNotTheNodesPort(t *testing.T) {
+	node := aNodeOnPort("a-cluster-worker-1-0", 4437,
+		simplyblockv1alpha2.StorageNodePhasePending)
+	node.Status.UUID = ""
+	r := aSchedulingReporter(t, node, aStoragePod("worker-1"),
+		aPendingSpdkPod("worker-1", "0/7 nodes are available: 1 Insufficient memory."))
+
+	reportScheduling(r, node)
+
+	if !announced(r.Recorder.(*events.FakeRecorder), PodSchedulingFailed) {
+		t.Error("a node going by a port left from a forgotten node was not told of its unplaceable SPDK pod")
+	}
+}
+
+// The same holds for a sibling: the port left in its status is not one it
+// holds, so the pod of that port is not known to be the sibling's.
+func TestAPortLeftFromAForgottenSiblingHidesNoPod(t *testing.T) {
+	node := aHeldNode()
+	sibling := aNodeOnPort("a-cluster-worker-1-1", 4436,
+		simplyblockv1alpha2.StorageNodePhasePending)
+	sibling.Status.UUID = ""
+	r := aSchedulingReporter(t, node, sibling, aStoragePod("worker-1"),
+		aPendingSpdkPod("worker-1", "0/7 nodes are available: 1 Insufficient memory."))
+
+	reportScheduling(r, node)
+
+	if !announced(r.Recorder.(*events.FakeRecorder), PodSchedulingFailed) {
+		t.Error("a port left from a forgotten sibling hid the node's unplaceable SPDK pod")
+	}
+}
+
+// The status can carry a port that is none: 0 where the control plane reported
+// no port, and -1 where it never has. Neither names a pod.
+func TestAPortThatIsNoneIsNotKnown(t *testing.T) {
+	for _, port := range []int32{0, -1} {
+		t.Run(strconv.Itoa(int(port)), func(t *testing.T) {
+			node := aNodeOnPort("a-cluster-worker-1-0", port,
+				simplyblockv1alpha2.StorageNodePhaseProvisioning)
+			r := aSchedulingReporter(t, node, aStoragePod("worker-1"),
+				aPendingSpdkPod("worker-1", "0/7 nodes are available: 1 Insufficient memory."))
+
+			reportScheduling(r, node)
+
+			if !announced(r.Recorder.(*events.FakeRecorder), PodSchedulingFailed) {
+				t.Errorf("a node with port %d went by it and was not told of its unplaceable SPDK pod", port)
+			}
+		})
 	}
 }

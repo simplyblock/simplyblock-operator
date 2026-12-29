@@ -905,6 +905,9 @@ cannot see, and the scheduler has already written down why.
 | U-757 | A port of another worker's node or of a removed sibling does not hide the pod                                                                          | Boundary   | `TestAPortOfAnotherWorkerOrOfARemovedSiblingIsFree`                  |
 | U-758 | A node that is leaving is not told of the pod of the port it had                                                                                       | Negative   | `TestANodeThatIsLeavingIsNotToldOfThePodOfItsOldPort`                |
 | U-759 | An agent pod is matched by the Node's name, not by the hostname label                                                                                  | Negative   | `TestAnAgentPodIsNotMatchedByTheHostnameLabel`                       |
+| U-760 | A port left in the status of a node the control plane no longer reports is not its port: the node goes by its phase                                    | Boundary   | `TestAPortLeftFromAForgottenNodeIsNotTheNodesPort`                   |
+| U-761 | A port left in the status of a forgotten sibling hides no pod                                                                                          | Boundary   | `TestAPortLeftFromAForgottenSiblingHidesNoPod`                       |
+| U-762 | A port of 0 or -1 is not a known port                                                                                                                  | Boundary   | `TestAPortThatIsNoneIsNotKnown`                                      |
 
 ### Workload: Device Partitioning (design §5.3)
 
