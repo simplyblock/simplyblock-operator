@@ -68,9 +68,11 @@ func carriesTheStoragePlane(t *testing.T, apiClient client.Client, worker string
 	return workerRead(t, apiClient, worker).Labels[atlaskube.LabelStorageNodeSet] == opsCluster
 }
 
-func markedAsPrepared(t *testing.T, apiClient client.Client, worker string) bool {
+// markedAsPrepared reports whether the target carries the mark of a Migrate's
+// preparation.
+func markedAsPrepared(t *testing.T, apiClient client.Client) bool {
 	t.Helper()
-	_, marked := workerRead(t, apiClient, worker).Annotations[AnnotationPreparedByMigrate]
+	_, marked := workerRead(t, apiClient, opsTarget).Annotations[AnnotationPreparedByMigrate]
 	return marked
 }
 
@@ -107,7 +109,7 @@ func TestAnAbortInPreparingTakesTheTargetOutOfTheStoragePlane(t *testing.T) {
 	if carriesTheStoragePlane(t, apiClient, opsTarget) {
 		t.Error("the target keeps the storage-plane label of a migration that never moved a node onto it")
 	}
-	if markedAsPrepared(t, apiClient, opsTarget) {
+	if markedAsPrepared(t, apiClient) {
 		t.Error("the target keeps the mark of a preparation that is over")
 	}
 }
@@ -169,7 +171,7 @@ func TestATargetANodeOfTheClusterIsOnKeepsTheStoragePlane(t *testing.T) {
 	if !carriesTheStoragePlane(t, apiClient, opsTarget) {
 		t.Error("the label was taken off a worker that hosts a node of the cluster")
 	}
-	if markedAsPrepared(t, apiClient, opsTarget) {
+	if markedAsPrepared(t, apiClient) {
 		t.Error("a worker that hosts a node is still marked as only prepared")
 	}
 }
@@ -208,12 +210,12 @@ func TestALabelNoMigrateWroteIsLeftAlone(t *testing.T) {
 // A worker another cluster's Migrate prepared is that cluster's pass's.
 func TestAWorkerPreparedForAnotherClusterIsLeftAlone(t *testing.T) {
 	target := aPreparedTarget()
-	target.Annotations[AnnotationPreparedByMigrate] = preparedFor(opsNamespace, "another-cluster")
+	target.Annotations[AnnotationPreparedByMigrate] = preparedFor(opsNamespace, opsOtherCluster)
 	r, apiClient := anOpsWorld(t, aControlPlane(), target)
 
 	released(t, r)
 
-	if !carriesTheStoragePlane(t, apiClient, opsTarget) || !markedAsPrepared(t, apiClient, opsTarget) {
+	if !carriesTheStoragePlane(t, apiClient, opsTarget) || !markedAsPrepared(t, apiClient) {
 		t.Error("the pass of one cluster released a worker prepared for another")
 	}
 }
@@ -236,14 +238,14 @@ func TestPreparingMarksTheTargetItLabels(t *testing.T) {
 		if !carriesTheStoragePlane(t, apiClient, opsTarget) {
 			t.Fatal("the target was not labeled")
 		}
-		if !markedAsPrepared(t, apiClient, opsTarget) {
+		if !markedAsPrepared(t, apiClient) {
 			t.Error("the label the migration wrote is not marked as its own")
 		}
 	})
 
 	t.Run("a target already in the storage plane", func(t *testing.T) {
 		apiClient := prepare(t, aLabeledTarget())
-		if markedAsPrepared(t, apiClient, opsTarget) {
+		if markedAsPrepared(t, apiClient) {
 			t.Error("the migration marked a label it found on the target")
 		}
 	})
@@ -265,7 +267,7 @@ func TestALabelWriteThatFailsLeavesNoMark(t *testing.T) {
 	if err := r.Workload.LabelTarget(context.Background(), opsNamespace, opsCluster, opsTarget); err == nil {
 		t.Fatal("the label write did not fail")
 	}
-	if markedAsPrepared(t, apiClient, opsTarget) || carriesTheStoragePlane(t, apiClient, opsTarget) {
+	if markedAsPrepared(t, apiClient) || carriesTheStoragePlane(t, apiClient, opsTarget) {
 		t.Error("a failed label write left the worker marked or labeled")
 	}
 }
@@ -283,7 +285,7 @@ func TestATargetPastItsPreparationIsNotReleased(t *testing.T) {
 	if !carriesTheStoragePlane(t, apiClient, opsTarget) {
 		t.Error("the label was taken off a target whose preparation was through")
 	}
-	if markedAsPrepared(t, apiClient, opsTarget) {
+	if markedAsPrepared(t, apiClient) {
 		t.Error("the mark stayed")
 	}
 }
@@ -296,7 +298,7 @@ func TestEnrollingAWorkerForItsNodeTakesTheMarkOff(t *testing.T) {
 		t.Fatalf("LabelWorker: %v", err)
 	}
 
-	if markedAsPrepared(t, apiClient, opsTarget) || !carriesTheStoragePlane(t, apiClient, opsTarget) {
+	if markedAsPrepared(t, apiClient) || !carriesTheStoragePlane(t, apiClient, opsTarget) {
 		t.Error("a worker enrolled for its node is still marked as only prepared, or lost its label")
 	}
 }

@@ -47,8 +47,10 @@ const (
 	// of one object, a node of one object, and the worker it runs on.
 	opsNamespace = "simplyblock"
 	opsCluster   = "a-cluster"
-	opsWorker    = "worker-1"
-	opsTarget    = "worker-2"
+	// opsOtherCluster is a cluster of the same namespace that is not the suite's.
+	opsOtherCluster = "another-cluster"
+	opsWorker       = "worker-1"
+	opsTarget       = "worker-2"
 
 	// opsElsewhere is a worker none of the fixtures' objects are on: where another
 	// node's window runs, or where the manager runs when it is not on opsWorker.

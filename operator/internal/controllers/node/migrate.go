@@ -299,8 +299,16 @@ func (r *StorageNodeOpsReconciler) migrateRelocate(
 	// node on its way down (GCP, 2026-12-15). What is left to do for it is the
 	// promote and the re-point, which is where this sends it.
 	if reading.Status == nodeStatusOnline {
-		if arrived, err := r.relocated(ctx, reading, target); err != nil || arrived {
-			return arrived, err
+		arrived, err := r.relocated(ctx, reading, target)
+		if err != nil {
+			return false, err
+		}
+		if arrived {
+			// A node runs on the target, so the worker is past its preparation
+			// here as it is before a restart below: the object names the worker
+			// the node left until it is re-pointed, and a Migrate that fails
+			// before that must not have the label released from under the node.
+			return true, r.Workload.PastPreparation(ctx, node.Namespace, node.Spec.ClusterRef, target)
 		}
 	}
 	if err := refusedFor(reading, ops, target); err != nil {
