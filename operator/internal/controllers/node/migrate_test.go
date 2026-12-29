@@ -1094,12 +1094,16 @@ func TestARelocationThatStartedAfterAnotherForItsSlotWaits(t *testing.T) {
 	}
 	for _, want := range []string{
 		"slot 0 of target worker " + opsTarget + " (cluster " + opsCluster + ")",
-		"node " + opsPeer, "operation an-incumbent",
-		"inside the deadline of its own Preparing", "has to be created again",
+		"node " + opsPeer, "operation an-incumbent", "this migration waits for it",
 	} {
 		if !strings.Contains(err.Error(), want) {
 			t.Errorf("the wait does not say %q: %v", want, err)
 		}
+	}
+	// One sentence, so that it reads in a column of kubectl get: the limits of
+	// the wait are the design's to describe (design-storagenode.md §9).
+	if strings.Contains(err.Error(), ". ") {
+		t.Errorf("the wait says more than who holds the slot and that it waits: %v", err)
 	}
 	// Waiting, it has asked nothing of the target: the label is what starts the
 	// agent pod there, and the slot may never be this relocation's.
@@ -1350,13 +1354,12 @@ func TestANodeUnderAnOperationThatKeepsItOnTheWorkerIsNotSaidToLeave(t *testing.
 // A relocation that had labeled its target on an earlier pass waits like one
 // that had not, when it then finds an earlier relocation in its way, on a read
 // that did not show that one before. The wait is inside the step's deadline
-// either way, and the message says that what the relocation put on the target
-// stays until it ends, without saying that it put anything there.
+// either way, and what the relocation put on the target stays while it waits.
 func TestARelocationThatHadLabeledItsTargetStillWaits(t *testing.T) {
 	began := time.Now().Add(-time.Hour).Truncate(time.Second)
 	target := aWorker(opsTarget, true)
 	target.Labels = map[string]string{atlaskube.LabelStorageNodeSet: opsCluster}
-	r, _ := anOpsWorld(t, aControlPlane(), target,
+	r, c := anOpsWorld(t, aControlPlane(), target,
 		aNodeOfTheClusterOn(opsPeer, "worker-9"),
 		aRelocationOfAPeer("an-incumbent", stepPreparing, began.Add(-time.Minute)))
 	ops := aRelocationStarted(began)
@@ -1367,9 +1370,13 @@ func TestARelocationThatHadLabeledItsTargetStillWaits(t *testing.T) {
 	if !heldFor(err) {
 		t.Fatalf("err = %v, want the step held, whatever an earlier pass did", err)
 	}
-	if want := "If an earlier pass of this migration already set worker " + opsTarget +
-		" up, the worker keeps"; !strings.Contains(err.Error(), want) {
-		t.Errorf("the wait does not say %q: %v", want, err)
+	var worker corev1.Node
+	if err := c.Get(context.Background(), client.ObjectKey{Name: opsTarget}, &worker); err != nil {
+		t.Fatalf("read the target: %v", err)
+	}
+	if worker.Labels[atlaskube.LabelStorageNodeSet] != opsCluster {
+		t.Errorf("the target carries %v, want the label the earlier pass gave it kept while the relocation waits",
+			worker.Labels)
 	}
 }
 

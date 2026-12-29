@@ -26,6 +26,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/prometheus/client_golang/prometheus"
+	dto "github.com/prometheus/client_model/go"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/tools/events"
 	ctrl "sigs.k8s.io/controller-runtime"
@@ -128,6 +130,57 @@ func TestAStalePassDoesNotMoveTheStart(t *testing.T) {
 	}
 	if got.Status.Message != "waiting on Requesting" {
 		t.Errorf("message = %q, want the one the operation had", got.Status.Message)
+	}
+}
+
+// lockWaitSamples is how many waits for the lock were recorded for a Suspend
+// on the cluster of the tests.
+func lockWaitSamples(t *testing.T) uint64 {
+	t.Helper()
+	var m dto.Metric
+	observer := operationLockWaitSeconds.WithLabelValues(opsCluster, string(simplyblockv1alpha2.StorageNodeOpsActionSuspend))
+	if err := observer.(prometheus.Metric).Write(&m); err != nil {
+		t.Fatalf("reading the lock-wait histogram: %v", err)
+	}
+	return m.GetHistogram().GetSampleCount()
+}
+
+// The wait for the lock is recorded by the pass that writes the start, once.
+func TestTakingTheLockRecordsOneWait(t *testing.T) {
+	ops := anOperation("a-suspend", simplyblockv1alpha2.StorageNodeOpsActionSuspend)
+	r, _ := anOpsWorld(t, aControlPlane(), ops)
+	before := lockWaitSamples(t)
+
+	if _, err := r.acquireLock(context.Background(), ops); err != nil {
+		t.Fatalf("acquiring the lock: %v", err)
+	}
+
+	if got := lockWaitSamples(t) - before; got != 1 {
+		t.Errorf("the pass that started the operation recorded %d waits for the lock, want 1", got)
+	}
+}
+
+// Regression: review of simplyblock-operator#1322. A pass that read a cached
+// copy from before the start wrote no second start, and still recorded a wait
+// for the lock: one operation then counted twice in the histogram, the second
+// time with a wait that ran on past its start.
+func TestAStalePassRecordsNoSecondWait(t *testing.T) {
+	began := metav1.NewTime(time.Now().Add(-time.Minute).Truncate(time.Second))
+	stored := anOperation("a-suspend", simplyblockv1alpha2.StorageNodeOpsActionSuspend)
+	stored.Status.Phase = simplyblockv1alpha2.StorageNodeOpsPhaseRunning
+	stored.Status.StartedAt = &began
+	r, apiClient := anOpsWorld(t, aControlPlane(), stored)
+	lockedBy(t, apiClient, "a-suspend")
+	before := lockWaitSamples(t)
+
+	// The copy the pass holds is the one from before the start.
+	stale := anOperation("a-suspend", simplyblockv1alpha2.StorageNodeOpsActionSuspend)
+	if _, err := r.acquireLock(context.Background(), stale); err != nil {
+		t.Fatalf("acquiring the lock: %v", err)
+	}
+
+	if got := lockWaitSamples(t) - before; got != 0 {
+		t.Errorf("a pass that wrote no start recorded %d waits for the lock, want none", got)
 	}
 }
 

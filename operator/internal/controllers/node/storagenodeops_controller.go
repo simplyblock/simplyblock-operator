@@ -973,11 +973,10 @@ func (r *StorageNodeOpsReconciler) acquireLock(
 
 	if ops.Status.Phase == "" || ops.Status.Phase == simplyblockv1alpha2.StorageNodeOpsPhasePending {
 		now := metav1.Now()
-		// How long the operation waited behind another one's lock. The object's
-		// creation is the start, because Pending is where an operation both
-		// begins and waits.
-		operationLockWaitSeconds.WithLabelValues(node.Spec.ClusterRef, string(ops.Spec.Action)).
-			Observe(now.Sub(ops.CreationTimestamp.Time).Seconds())
+		// Whether this pass is the one that wrote the start. Set by the last
+		// attempt of the write, which is the one that went through: an attempt
+		// that conflicted is made again on the object read anew.
+		started := false
 		// The start is written once. A pass that read a cached copy from
 		// before the start still finds the operation Pending here, and the
 		// object it is given to change, read again after a conflict, already
@@ -986,7 +985,8 @@ func (r *StorageNodeOpsReconciler) acquireLock(
 		// (startedBefore). Neither is the message of an operation that has
 		// since said more replaced by the one it began with.
 		err := r.writeStatus(ctx, ops, func(status *simplyblockv1alpha2.StorageNodeOpsStatus) {
-			if status.StartedAt != nil {
+			started = status.StartedAt == nil
+			if !started {
 				return
 			}
 			status.Phase = simplyblockv1alpha2.StorageNodeOpsPhaseRunning
@@ -995,6 +995,15 @@ func (r *StorageNodeOpsReconciler) acquireLock(
 		})
 		if err != nil {
 			return false, err
+		}
+		// How long the operation waited behind another one's lock. The object's
+		// creation is the start, because Pending is where an operation both
+		// begins and waits. Recorded by the pass that wrote the start and by no
+		// other, so that an operation is one sample: a stale pass would add a
+		// second, with a wait that ran on past the start.
+		if started {
+			operationLockWaitSeconds.WithLabelValues(node.Spec.ClusterRef, string(ops.Spec.Action)).
+				Observe(now.Sub(ops.CreationTimestamp.Time).Seconds())
 		}
 	}
 	return true, nil

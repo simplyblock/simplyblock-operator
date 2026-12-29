@@ -2371,22 +2371,24 @@ equal, so a Migrate waiting in `Preparing` is never held up by one created after
 it. An operation is under way from the moment it takes its node's lock, which is
 when the start is written, and its first step is written after that, so one that
 has started and shows no step yet counts as preparing. The Migrate that started
-later waits in `Preparing`, with the reason `TargetSlotHeld` and a message
-naming the node and the operation it waits for, and it has not written or
-labeled the target. It is not failed, because the first may end in `Preparing`
+later waits in `Preparing`, with the reason `TargetSlotHeld` and a message of
+one sentence that names the slot, the node, and the operation it waits for, and
+it has not written or labeled the target. It is not failed, because the first may end in `Preparing`
 for a reason of its own, and the slot is then free: the one that waited goes on.
 When the first reaches `Relocating`, its restart has been asked of the control
 plane, the slot is that node's whenever either started, and the one that waited
 fails.
 
-The wait has two limits. It runs inside the deadline of the waiting Migrate's
-own `Preparing`, which is not moved for it: when the first uses up the whole of
-its step, the one that waited fails on its own deadline, with the wait as its
-last message, and has to be created again. And it does not undo what the waiting
-Migrate has put on the target. A Migrate normally waits from its first pass,
-before it has written or labeled anything. One whose earlier pass did not read
-the first Migrate yet has labeled the target and written its entry by the time
-it waits, and the worker keeps both while it does: the message says so.
+The wait has two limits, and the message states neither: it is kept short enough
+to read in `kubectl get`, and this section is where they are described. The wait
+runs inside the deadline of the waiting Migrate's own `Preparing`, which is not
+moved for it: when the first uses up the whole of its step, the one that waited
+fails on its own deadline, with the wait as its last message, and has to be
+created again. And it does not undo what the waiting Migrate has put on the
+target. A Migrate normally waits from its first pass, before it has written or
+labeled anything. One whose earlier pass did not read the first Migrate yet has
+labeled the target and written its entry by the time it waits, and the worker
+keeps the storage-plane label and the configuration entry while it does.
 
 The start that decides the order is written once, when the operation takes its
 node's lock. A pass that read a copy of the operation from before the start

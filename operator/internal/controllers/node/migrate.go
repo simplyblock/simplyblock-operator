@@ -162,18 +162,17 @@ func (r *StorageNodeOpsReconciler) migratePrepare(
 	}
 	// A blocked step like any other: the step's deadline runs on and is not
 	// moved, so the wait is bounded by it. A relocation whose first uses up the
-	// whole of its own Preparing therefore fails on its deadline, and the
-	// message says so. It waits whether or not an earlier pass has labeled the
-	// target, which it can have when the read of that pass did not show the
-	// first relocation yet, and the message says what the worker keeps then.
+	// whole of its own Preparing therefore fails on its deadline. It waits
+	// whether or not an earlier pass has labeled the target, which it can have
+	// when the read of that pass did not show the first relocation yet, and the
+	// worker keeps what that pass gave it. The message is one sentence, who
+	// holds the slot and that this relocation waits, because it is read in a
+	// column of kubectl get: the limits of the wait are described in
+	// design-storagenode.md §9.
 	if len(slot.awaited) > 0 {
 		return false, blockedf(TargetSlotHeld, "slot %d of target worker %s (cluster %s) is being prepared "+
-			"for %s, which started first. This migration waits inside the deadline of its own Preparing "+
-			"step: it goes on if that one ends before it moves its node, and fails if it moves it or if the "+
-			"deadline passes first, after which it has to be created again. If an earlier pass of this "+
-			"migration already set worker %s up, the worker keeps the storage-plane label and the "+
-			"configuration entry that pass gave it while this migration waits",
-			slotOf(node), target, node.Spec.ClusterRef, strings.Join(slot.awaited, " and for "), target)
+			"for %s, which started first: this migration waits for it",
+			slotOf(node), target, node.Spec.ClusterRef, strings.Join(slot.awaited, " and for "))
 	}
 
 	if !workerReady(&worker) {
