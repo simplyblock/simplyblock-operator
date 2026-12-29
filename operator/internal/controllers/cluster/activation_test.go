@@ -326,7 +326,9 @@ func TestAnActivatedClusterIsNotHeldForItsDomains(t *testing.T) {
 			api := clusterReadingAt(status)
 			rec := &recorder{}
 			r := newOpsReconciler(t, api, rec,
-				newTestCluster(withFailureDomains, lockedBy(testOpsName)),
+				newTestCluster(withFailureDomains, func(c *simplyblockv1alpha2.StorageCluster) {
+					c.Status.ActiveOpsRef = testOpsName
+				}),
 				newTestOps(simplyblockv1alpha2.StorageClusterOpsActionActivate),
 				reportingDomain("node-1", "worker-1", "0"),
 				reportingDomain("node-2", "worker-2", "0"),
