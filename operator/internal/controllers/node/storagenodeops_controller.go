@@ -631,7 +631,6 @@ func (r *StorageNodeOpsReconciler) unwind(
 	ctx context.Context, ops *simplyblockv1alpha2.StorageNodeOps, current step,
 ) (ctrl.Result, error) {
 	r.clearMaintenanceMarkers(ctx, ops)
-	r.releasePreparedTarget(ctx, ops)
 
 	message := fmt.Sprintf("aborted at step %s", current)
 	r.emit(ctx, ops, corev1.EventTypeNormal, OperationAborted, "The operation was "+message)
@@ -776,7 +775,6 @@ func (r *StorageNodeOpsReconciler) fail(
 	ctx context.Context, ops *simplyblockv1alpha2.StorageNodeOps, message string,
 ) (ctrl.Result, error) {
 	r.clearMaintenanceMarkers(ctx, ops)
-	r.releasePreparedTarget(ctx, ops)
 	return r.finish(ctx, ops, simplyblockv1alpha2.StorageNodeOpsPhaseFailed, message)
 }
 
@@ -918,7 +916,6 @@ func (r *StorageNodeOpsReconciler) teardown(
 	// manager needs holding.
 	if !terminalOps(ops.Status.Phase) {
 		r.clearMaintenanceMarkers(ctx, ops)
-		r.releasePreparedTarget(ctx, ops)
 		r.leaveTheAction(ctx, ops)
 	}
 	if err := r.releaseLock(ctx, ops); err != nil {

@@ -131,7 +131,7 @@ func TestAMigrationOfANodeNamingItsDisksByIdentityNeedsTheTargetsDevices(t *test
 	}
 	// An operation created before this refusal existed may have set the target
 	// up on an earlier pass. The entry it wrote stays, and the label goes when
-	// the operation ends (releasePreparedTarget).
+	// the operation has ended (Workload.ReleasePreparedWorkers).
 	if !strings.Contains(err.Error(), "keeps the configuration entry") {
 		t.Errorf("the refusal does not say what an earlier pass left on the target: %v", err)
 	}
