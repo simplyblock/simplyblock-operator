@@ -37,6 +37,13 @@ const (
 	// array is not registered yet.
 	AwaitingArray = "AwaitingArray"
 
+	// WorkerAlreadyAdded is a node sent to wait for its backend node because
+	// another node of its worker has one already: one add covers every socket
+	// of a worker, so the add of that node is taken to be producing this one
+	// too. For a node that replaces a removed one it is not, and the message
+	// says what the node then does, so that the wait is not a silent one.
+	WorkerAlreadyAdded = "WorkerAlreadyAdded"
+
 	// WorkerAway is the machine this node is being added to being not Ready or
 	// cordoned, which is every MachineConfig reboot and every drain.
 	WorkerAway = "WorkerAway"

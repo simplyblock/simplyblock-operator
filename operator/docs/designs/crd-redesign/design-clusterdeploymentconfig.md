@@ -646,8 +646,19 @@ its worker creates a new node there. The name a slot derives can be held by a no
 that does not fill it: a node migrated to another worker keeps the name it was
 built with, and so does a removed one. The step reads the holder of a name the
 create finds taken, and creates the slot's node under the next name of the slot
-when the holder is not the slot's node. The next pass finds that node by its
-worker and slot, as it finds every other.
+when the holder is not the slot's node, with a `NodeNameTaken` event that names
+the holder. The next pass finds that node by its worker and slot, as it finds
+every other.
+
+The step reads the nodes from the API server and not from the cache. The cache
+is behind exactly when the step decides: it does not hold the node the pass
+before created, and after a migration it still shows the moved node on the
+worker it left.
+
+A node on the document's record stays there while its object exists, wherever
+it runs and whatever its phase, and is asked for before the slot's present
+node: the node another document gave the worker afterward is that document's.
+A recorded node whose object was deleted is created again.
 
 **`Activating` waits for this document's own nodes and then asks for the
 cluster.** A document knows how many nodes it made, so it knows when the
@@ -1240,6 +1251,7 @@ Both kinds are new, so both tables are new infrastructure.
 | Expansion refused: `clusterRef` names no cluster         | `Warning` | `ClusterNotFound`                  | `ClusterDeploymentConfig` |
 | Expansion created the cluster                            | `Normal`  | `ClusterCreated`                   | `ClusterDeploymentConfig` |
 | Expansion created the nodes                              | `Normal`  | `NodesCreated`                     | `ClusterDeploymentConfig` |
+| A node was created under a later name of its slot        | `Normal`  | `NodeNameTaken`                    | `ClusterDeploymentConfig` |
 | A step's deadline expired                                | `Warning` | `StepDeadlineExceeded`             | `ClusterDeploymentConfig` |
 | Discovery could not read a node's devices                | `Warning` | `DeviceInspectionFailed`           | `OperatorOps`             |
 | Discovery wrote a config                                 | `Normal`  | `ConfigWritten`                    | `OperatorOps`             |

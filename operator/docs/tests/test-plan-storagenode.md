@@ -517,6 +517,8 @@ Files: `operator/internal/controllers/node/actions_test.go`, `stuck_wait_test.go
 | U-727     | A removed node holds no claim on its worker, so its replacement posts its add                                                                                                                     | Regression | `TestARemovedNodeClaimsNoWorker`                                                                |
 | U-728     | A removed node holds no device claim on its worker                                                                                                                                                | Regression | `TestARemovedNodeClaimsNoDevice`                                                                |
 | U-729     | A removed node whose record is then deleted stays `Removed` and keeps its UUID                                                                                                                    | Boundary   | `TestARemovedNodeTheControlPlaneHasForgottenStaysRemoved`                                       |
+| U-735     | A removed node does not decide the failure domain its worker is ranked under                                                                                                                      | Regression | `TestARemovedNodeDoesNotDecideItsWorkersFailureDomain`                                          |
+| U-736     | A node sent to wait on the add of its worker's other node raises `WorkerAlreadyAdded`                                                                                                             | Positive   | `TestAReplacementBesideARunningNodeOfItsWorkerSaysWhatItWaitsFor`                               |
 
 ### Operation: Volume Classification (design §8.1)
 

@@ -687,6 +687,19 @@ func (r *StorageNodeReconciler) awaitSlot(
 			continue
 		}
 		if claimedWorker(sibling) {
+			if sibling.Status.UUID != "" {
+				// The add this node is sent to wait on is over: the sibling has
+				// its node. That is every node behind another socket of a
+				// worker being added, for a pass or two, and it is also a node
+				// that replaces a removed one beside a socket that still runs.
+				// The second gets no node from that add, and Resolving asks
+				// for one once no add is in flight, with nothing on the node
+				// to say why it waited.
+				r.emit(node, corev1.EventTypeNormal, WorkerAlreadyAdded, fmt.Sprintf(
+					"worker %s already has StorageNode %s, whose add covered every socket of the worker; "+
+						"this node waits for its own node from that add, and asks for one when no add is in flight",
+					node.Spec.WorkerNode, sibling.Name))
+			}
 			return stepResolving, true, nil
 		}
 	}

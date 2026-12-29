@@ -716,7 +716,7 @@ func (r *ClusterDeploymentConfigReconciler) createNodesFor(
 		return nil, false, err
 	}
 
-	existing, err := r.nodesOfCluster(ctx, config.Namespace, cluster.Name)
+	existing, byName, err := r.nodesOfCluster(ctx, config.Namespace, cluster.Name)
 	if err != nil {
 		return nil, false, err
 	}
@@ -727,17 +727,20 @@ func (r *ClusterDeploymentConfigReconciler) createNodesFor(
 		for _, group := range set.Groups {
 			for _, worker := range group.Workers {
 				for slot := int32(0); slot < slotsPerWorker(&cluster); slot++ {
-					if name, there := existing[slotKey{worker: worker, slot: slot}]; there {
-						created = append(created, name)
-						continue
-					}
 					// A node this document already built for the slot stays on
 					// its record, wherever it is now. A node removed or migrated
 					// while the document is still creating the rest is what
 					// somebody asked for, and the document does not undo it by
-					// building the slot a second node. It is also what holds
-					// the slot while the cache has not shown that node yet.
-					if name := builtFor(config, cluster.Name, worker, slot); name != "" {
+					// building the slot a second node.
+					//
+					// Asked before who fills the slot now: that can be the node
+					// another document gave the worker after this document's
+					// node left it, and it is the other document's to record.
+					if name := builtFor(config, byName, cluster.Name, worker, slot); name != "" {
+						created = append(created, name)
+						continue
+					}
+					if name, there := existing[slotKey{worker: worker, slot: slot}]; there {
 						created = append(created, name)
 						continue
 					}
@@ -746,7 +749,7 @@ func (r *ClusterDeploymentConfigReconciler) createNodesFor(
 						continue
 					}
 					node := r.buildNode(config, &cluster, set, group, worker, slot)
-					wrote, err := r.createUnderAFreeName(ctx, node)
+					wrote, err := r.createUnderAFreeName(ctx, config, node)
 					if err != nil {
 						return nil, false, fmt.Errorf("creating StorageNode for worker %s slot %d: %w",
 							worker, slot, err)
@@ -781,45 +784,73 @@ const nodeNameAttempts = 16
 // AlreadyExists as "this slot's node is there" recorded that other node as the
 // one the document built, and the worker got nothing.
 //
-// A name that is held is read, and the node holding it either fills this slot,
-// in which case there is nothing to create, or does not, in which case the next
-// name is tried. A holder the cache does not have yet is one an earlier pass
-// created a moment ago, for this slot: every other holder is older than that.
+// A name that is held is read, from the API server (liveNodes), and the node
+// holding it either fills this slot, in which case there is nothing to create,
+// or does not, in which case the next name is tried and an event on the
+// document says whose the first name is. A holder that is gone by the time it
+// is read was deleted in between, and the pass fails so that the next one
+// starts from the nodes there are then.
 func (r *ClusterDeploymentConfigReconciler) createUnderAFreeName(
-	ctx context.Context, node *simplyblockv1alpha2.StorageNode,
+	ctx context.Context,
+	config *simplyblockv1alpha2.ClusterDeploymentConfig,
+	node *simplyblockv1alpha2.StorageNode,
 ) (bool, error) {
 	slot := ptr.FromOrZero(node.Spec.Slot)
+	taken := ""
 	for attempt := 0; attempt < nodeNameAttempts; attempt++ {
 		node.Name = nodeNameAt(node.Spec.ClusterRef, node.Spec.WorkerNode, slot, attempt)
 		err := r.Create(ctx, node)
 		if err == nil {
+			if taken != "" {
+				r.emit(config, corev1.EventTypeNormal, NodeNameTaken, fmt.Sprintf(
+					"%s, so the node of worker %s slot %d is created as %s",
+					taken, node.Spec.WorkerNode, slot, node.Name))
+			}
 			return true, nil
 		}
 		if !apierrors.IsAlreadyExists(err) {
 			return false, err
 		}
 		var holder simplyblockv1alpha2.StorageNode
-		if err := r.Get(ctx, client.ObjectKeyFromObject(node), &holder); err != nil {
+		if err := r.liveNodes().Get(ctx, client.ObjectKeyFromObject(node), &holder); err != nil {
 			if apierrors.IsNotFound(err) {
-				return false, nil
+				return false, fmt.Errorf("StorageNode %s was deleted while the slot was being named", node.Name)
 			}
 			return false, fmt.Errorf("reading StorageNode %s: %w", node.Name, err)
 		}
 		if fillsSlot(&holder, node.Spec.ClusterRef, node.Spec.WorkerNode, slot) {
 			return false, nil
 		}
+		if taken == "" {
+			taken = "the name " + holder.Name + " is held by a StorageNode " + whereItIs(&holder)
+		}
 	}
 	return false, fmt.Errorf("the first %d names of the slot are held by nodes that do not fill it",
 		nodeNameAttempts)
 }
 
+// whereItIs says, for an event, why a node does not fill the slot its name
+// was derived for.
+func whereItIs(node *simplyblockv1alpha2.StorageNode) string {
+	if node.Status.Phase == simplyblockv1alpha2.StorageNodePhaseRemoved {
+		return "that was removed"
+	}
+	return fmt.Sprintf("that runs on worker %s slot %d", node.Spec.WorkerNode, ptr.FromOrZero(node.Spec.Slot))
+}
+
 // builtFor names the node the document recorded for this slot, under any of the
-// slot's names, or is empty when it recorded none.
+// slot's names, or is empty when it recorded none or the node it recorded has
+// no object any more. A recorded node that was deleted is a node the document
+// owes again, like any other of its nodes that is missing; one that moved or
+// was removed still has its object, and stays on the record.
 func builtFor(
-	config *simplyblockv1alpha2.ClusterDeploymentConfig, cluster, worker string, slot int32,
+	config *simplyblockv1alpha2.ClusterDeploymentConfig,
+	byName map[string]struct{},
+	cluster, worker string, slot int32,
 ) string {
 	for attempt := 0; attempt < nodeNameAttempts; attempt++ {
-		if name := nodeNameAt(cluster, worker, slot, attempt); slices.Contains(config.Status.NodeRefs, name) {
+		name := nodeNameAt(cluster, worker, slot, attempt)
+		if _, exists := byName[name]; exists && slices.Contains(config.Status.NodeRefs, name) {
 			return name
 		}
 	}
@@ -842,24 +873,46 @@ type slotKey struct {
 	slot   int32
 }
 
-// nodesOfCluster indexes the cluster's existing nodes by the slot each fills.
+// liveNodes is the reader the step that creates nodes sees StorageNodes
+// through: the API server where the reconciler was given a reader of it, and
+// the cache otherwise.
+//
+// The step decides from the nodes that exist, and the cache is behind in the
+// two moments that matter. A node the pass before created is not in it yet, so
+// a pass that failed to record that node could not tell it from a slot that is
+// empty. A migration that has just re-pointed a node still shows it on the
+// worker it left, so a growth document for that worker counted the node and
+// built nothing. Both are one list read per pass of a step that runs for the
+// minutes an expansion takes, over the handful of nodes a namespace holds.
+func (r *ClusterDeploymentConfigReconciler) liveNodes() client.Reader {
+	if r.Uncached != nil {
+		return r.Uncached
+	}
+	return r.Client
+}
+
+// nodesOfCluster indexes the cluster's existing nodes by the slot each fills,
+// and names every StorageNode of the namespace that has an object, whatever it
+// fills. Read from the API server (liveNodes).
 func (r *ClusterDeploymentConfigReconciler) nodesOfCluster(
 	ctx context.Context, namespace, cluster string,
-) (map[slotKey]string, error) {
+) (map[slotKey]string, map[string]struct{}, error) {
 	var nodes simplyblockv1alpha2.StorageNodeList
-	if err := r.List(ctx, &nodes, client.InNamespace(namespace)); err != nil {
-		return nil, fmt.Errorf("listing the cluster's nodes: %w", err)
+	if err := r.liveNodes().List(ctx, &nodes, client.InNamespace(namespace)); err != nil {
+		return nil, nil, fmt.Errorf("listing the cluster's nodes: %w", err)
 	}
 	filled := map[slotKey]string{}
+	byName := make(map[string]struct{}, len(nodes.Items))
 	for i := range nodes.Items {
 		node := &nodes.Items[i]
+		byName[node.Name] = struct{}{}
 		slot := ptr.FromOrZero(node.Spec.Slot)
 		if !fillsSlot(node, cluster, node.Spec.WorkerNode, slot) {
 			continue
 		}
 		filled[slotKey{worker: node.Spec.WorkerNode, slot: slot}] = node.Name
 	}
-	return filled, nil
+	return filled, byName, nil
 }
 
 // slotsPerWorker is how many storage nodes a worker runs, which is one per socket
