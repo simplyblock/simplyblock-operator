@@ -11,8 +11,11 @@ import (
 	"strings"
 	"testing"
 
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime/schema"
 	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 	"sigs.k8s.io/controller-runtime/pkg/controller/controllerutil"
 
 	simplyblockv1alpha2 "github.com/simplyblock/simplyblock-operator/api/v1alpha2"
@@ -20,9 +23,24 @@ import (
 )
 
 // theDocumentsRequest is the name the fixture document's request has.
-const theDocumentsRequest = "deployment-" + theCluster + "-activate"
+var theDocumentsRequest = activationRequestName("deployment", theCluster)
 
-// withClusterPhase sets what the cluster's object reports.
+// withClusterStatus sets the control plane's status the cluster's object
+// reports.
+func withClusterStatus(t *testing.T, r *ClusterDeploymentConfigReconciler, status string) {
+	t.Helper()
+	ctx := context.Background()
+	var cluster simplyblockv1alpha2.StorageCluster
+	if err := r.Get(ctx, client.ObjectKey{Namespace: theNamespace, Name: theCluster}, &cluster); err != nil {
+		t.Fatalf("reading the cluster: %v", err)
+	}
+	cluster.Status.Status = status
+	if err := r.Status().Update(ctx, &cluster); err != nil {
+		t.Fatalf("writing the cluster's status: %v", err)
+	}
+}
+
+// withClusterPhase sets the phase the cluster's object reports.
 func withClusterPhase(
 	t *testing.T, r *ClusterDeploymentConfigReconciler, phase simplyblockv1alpha2.StorageClusterPhase,
 ) {
@@ -105,7 +123,7 @@ func TestADocumentAsksForItsOwnActivationBesideAnotherDocumentsRequest(t *testin
 func TestADocumentBesideAnotherRequestWaitsForTheNodeAddsOfAClusterNotServingYet(t *testing.T) {
 	config, r := anExpandedDocument(t, simplyblockv1alpha2.StorageNodePhaseOnline)
 	anActivationOfAnEarlierDocument(t, r)
-	withClusterPhase(t, r, simplyblockv1alpha2.StorageClusterPhaseProvisioning)
+	withClusterStatus(t, r, utils.ClusterStatusUnready)
 	withClusterTasks(t, r,
 		simplyblockv1alpha2.ClusterTask{ID: "task-1", Type: utils.TaskTypeNodeAdd, Status: "running"})
 
@@ -124,19 +142,23 @@ func TestADocumentBesideAnotherRequestWaitsForTheNodeAddsOfAClusterNotServingYet
 	}
 }
 
-// A serving cluster is not activated by the request, so there is nothing for
-// the tail of an add to spoil, and a node_add task names no document: held for
-// it, a document that adds workers would wait on every other document's adds.
-func TestADocumentOfAServingClusterIsNotHeldForANodeAdd(t *testing.T) {
-	for _, phase := range []simplyblockv1alpha2.StorageClusterPhase{
-		simplyblockv1alpha2.StorageClusterPhaseOnline,
-		simplyblockv1alpha2.StorageClusterPhaseDegraded,
-		simplyblockv1alpha2.StorageClusterPhaseRebalancing,
-		simplyblockv1alpha2.StorageClusterPhaseShrinking,
+// An activated cluster needs no activation, so the document asks for none and
+// the tail of a node add has nothing to spoil. A node_add task names no
+// document: held for it, a document that adds workers would wait on every other
+// document's adds.
+//
+// The control plane's status decides, and the phase does not: a cluster under
+// a node add is in_expansion, which the phase reports as Provisioning, and that
+// is exactly when a document adding workers reaches this step.
+func TestADocumentOfAnActivatedClusterAsksForNoActivation(t *testing.T) {
+	for _, status := range []string{
+		utils.ClusterStatusActive, utils.ClusterStatusDegraded, utils.ClusterStatusReadOnly,
+		utils.ClusterStatusInExpansion, utils.ClusterStatusInShrink,
 	} {
-		t.Run(string(phase), func(t *testing.T) {
+		t.Run(status, func(t *testing.T) {
 			config, r := anExpandedDocument(t, simplyblockv1alpha2.StorageNodePhaseOnline)
-			withClusterPhase(t, r, phase)
+			withClusterStatus(t, r, status)
+			withClusterPhase(t, r, simplyblockv1alpha2.StorageClusterPhaseProvisioning)
 			withClusterTasks(t, r,
 				simplyblockv1alpha2.ClusterTask{ID: "task-1", Type: utils.TaskTypeNodeAdd, Status: "running"})
 
@@ -145,27 +167,28 @@ func TestADocumentOfAServingClusterIsNotHeldForANodeAdd(t *testing.T) {
 				t.Fatalf("activate: %v", err)
 			}
 			if !done {
-				t.Error("the step waits on a node add of a cluster that is serving")
+				t.Error("the step waits on a node add of a cluster that is activated")
 			}
-			if requestNamed(t, r, theDocumentsRequest) == nil {
-				t.Error("the document raised no request")
+			if n := activationsAsked(t, r); n != 0 {
+				t.Errorf("%d operations raised for a cluster that is activated", n)
+			}
+			if !emitted(r, ActivationNotNeeded) {
+				t.Error("the document does not say why it asked for no activation")
 			}
 		})
 	}
 }
 
-// A cluster that is not serving is held for whatever its phase is.
-func TestAClusterNotServingIsHeldForANodeAdd(t *testing.T) {
-	for _, phase := range []simplyblockv1alpha2.StorageClusterPhase{
-		"",
-		simplyblockv1alpha2.StorageClusterPhaseProvisioning,
-		simplyblockv1alpha2.StorageClusterPhaseActivating,
-		simplyblockv1alpha2.StorageClusterPhaseSuspended,
-		simplyblockv1alpha2.StorageClusterPhaseUnavailable,
+// A cluster that is not activated is held for a node add whatever its phase
+// says, and the activation is asked for once the add is through.
+func TestAClusterNotActivatedIsHeldForANodeAdd(t *testing.T) {
+	for _, status := range []string{
+		"", utils.ClusterStatusUnready, utils.ClusterStatusSuspended, utils.ClusterStatusInActivation,
 	} {
-		t.Run("phase "+string(phase), func(t *testing.T) {
+		t.Run("status "+status, func(t *testing.T) {
 			config, r := anExpandedDocument(t, simplyblockv1alpha2.StorageNodePhaseOnline)
-			withClusterPhase(t, r, phase)
+			withClusterStatus(t, r, status)
+			withClusterPhase(t, r, simplyblockv1alpha2.StorageClusterPhaseOnline)
 			withClusterTasks(t, r,
 				simplyblockv1alpha2.ClusterTask{ID: "task-1", Type: utils.TaskTypeNodeAdd, Status: "running"})
 
@@ -175,6 +198,14 @@ func TestAClusterNotServingIsHeldForANodeAdd(t *testing.T) {
 			}
 			if done || activationsAsked(t, r) != 0 {
 				t.Error("the activation was asked for inside the tail of a node add")
+			}
+
+			withClusterTasks(t, r)
+			if done, err := r.activateCluster(context.Background(), config); err != nil || !done {
+				t.Fatalf("activate after the add: done = %v, err = %v", done, err)
+			}
+			if requestNamed(t, r, theDocumentsRequest) == nil {
+				t.Error("the document raised no request once the add was through")
 			}
 		})
 	}
@@ -270,7 +301,65 @@ func TestALongDocumentNameStillGivesARequestNameOfItsOwn(t *testing.T) {
 	if activationRequestName(long, theCluster+"-2") == name {
 		t.Error("two clusters of one long-named document share a request name")
 	}
-	if short := activationRequestName("growth", theCluster); short != "growth-"+theCluster+"-activate" {
-		t.Errorf("a name that fits was changed: %q", short)
+}
+
+// Names are joined with a hyphen and may hold one, so the joined name alone
+// does not say where the document's name ends: document a-b with cluster c
+// and document a with cluster b-c read the same. Nor does it differ from the
+// old name of a cluster called <document>-<cluster>. The hash of the two is
+// what tells them apart, so every name carries it.
+func TestARequestNameIsNotSharedByAnotherDocumentOrAnOldName(t *testing.T) {
+	if activationRequestName("a-b", "c") == activationRequestName("a", "b-c") {
+		t.Error("document a-b of cluster c and document a of cluster b-c share a request name")
+	}
+	name := activationRequestName("growth", theCluster)
+	if name == legacyActivationRequestName("growth-"+theCluster) {
+		t.Errorf("the request name %q is the old name of cluster growth-%s", name, theCluster)
+	}
+	if !strings.HasPrefix(name, "growth-"+theCluster+"-") {
+		t.Errorf("the name %q does not start with its document and cluster", name)
+	}
+}
+
+// Regression: review of simplyblock-operator#1342. A create that finds the
+// name taken was counted as the document's own request from an earlier pass.
+// It can be an object the read did not show and the document does not control,
+// so the step is done only once the object is read and is the document's.
+func TestACreateThatFindsTheNameTakenIsNotTakenForTheDocumentsOwn(t *testing.T) {
+	ctx := context.Background()
+	config, r := anExpandedDocument(t, simplyblockv1alpha2.StorageNodePhaseOnline)
+	foreign := &simplyblockv1alpha2.StorageClusterOps{
+		ObjectMeta: metav1.ObjectMeta{Name: theDocumentsRequest, Namespace: theNamespace},
+		Spec: simplyblockv1alpha2.StorageClusterOpsSpec{
+			ClusterRef: theCluster,
+			Action:     simplyblockv1alpha2.StorageClusterOpsActionActivate,
+		},
+	}
+	if err := r.Create(ctx, foreign); err != nil {
+		t.Fatalf("write the object by hand: %v", err)
+	}
+	// The first read of the name does not show it, as a cache behind would.
+	hidden := true
+	r.Client = interceptor.NewClient(r.Client.(client.WithWatch), interceptor.Funcs{
+		Get: func(
+			ctx context.Context, c client.WithWatch, key client.ObjectKey, obj client.Object, opts ...client.GetOption,
+		) error {
+			if _, isOps := obj.(*simplyblockv1alpha2.StorageClusterOps); isOps && key.Name == theDocumentsRequest && hidden {
+				hidden = false
+				return apierrors.NewNotFound(schema.GroupResource{Resource: "storageclusterops"}, key.Name)
+			}
+			return c.Get(ctx, key, obj, opts...)
+		},
+	})
+
+	done, err := r.activateCluster(ctx, config)
+	if err != nil {
+		t.Fatalf("activate: %v", err)
+	}
+	if done {
+		t.Error("the step finished on an object the document does not control")
+	}
+	if !emitted(r, ActivationRequestTaken) {
+		t.Error("the document does not say what holds its request's name")
 	}
 }

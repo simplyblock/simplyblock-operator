@@ -246,8 +246,8 @@ func (r *ClusterDeploymentConfigReconciler) activateCluster(
 
 // activateTargets is activateCluster, and also reports for how many of the
 // document's clusters it asked for the activation, and how many clusters it
-// has. A cluster it asked nothing for is one whose nodes of this document were
-// all removed.
+// has. A cluster it asked nothing for is one that is activated already, or one
+// whose nodes of this document were all removed.
 //
 // The step says so itself because nothing read afterward can: the request this
 // pass created is not in the cache yet (second review of
@@ -346,12 +346,6 @@ func (r *ClusterDeploymentConfigReconciler) nodeNamesOf(
 // filled it. The control plane makes the same check before it activates
 // (simplyblock/sbcli#1868), which is what covers these, and an activation
 // somebody asks for by hand.
-//
-// A cluster that is serving is not held for at all. The request raised for it
-// makes no call to the control plane (StorageClusterOpsReconciler.request),
-// so there is no activation for the tail of an add to spoil, and a node_add
-// task names no document: a document that adds workers to a serving cluster
-// would otherwise wait on every other document's adds, past its own deadline.
 func (r *ClusterDeploymentConfigReconciler) nodeAddInFlight(
 	ctx context.Context, config *simplyblockv1alpha2.ClusterDeploymentConfig, cluster string,
 ) (bool, error) {
@@ -363,9 +357,6 @@ func (r *ClusterDeploymentConfigReconciler) nodeAddInFlight(
 		}
 		return false, fmt.Errorf("reading StorageCluster %s: %w", cluster, err)
 	}
-	if clusterServes(object.Status.Phase) {
-		return false, nil
-	}
 	task, inFlight := utils.UnfinishedTask(&object, utils.TaskTypeNodeAdd)
 	if !inFlight {
 		return false, nil
@@ -376,17 +367,24 @@ func (r *ClusterDeploymentConfigReconciler) nodeAddInFlight(
 	return true, nil
 }
 
-// clusterServes reports a phase only an activated cluster has: the control
-// plane reports it active, with or without a removal, a rebalance, or lost
-// redundancy under way.
-func clusterServes(phase simplyblockv1alpha2.StorageClusterPhase) bool {
-	switch phase {
-	case simplyblockv1alpha2.StorageClusterPhaseOnline, simplyblockv1alpha2.StorageClusterPhaseShrinking,
-		simplyblockv1alpha2.StorageClusterPhaseRebalancing, simplyblockv1alpha2.StorageClusterPhaseDegraded:
-		return true
-	default:
-		return false
+// clusterActivated reports whether the cluster's object says the control plane
+// has it activated. A cluster object that is gone says nothing.
+//
+// It reads status.status, the control plane's own word, and not the phase:
+// a cluster under a node add is in_expansion, which the phase reports as
+// Provisioning, and that is the status an activated cluster has exactly when a
+// document that adds workers to it reaches the Activating step.
+func (r *ClusterDeploymentConfigReconciler) clusterActivated(
+	ctx context.Context, namespace, cluster string,
+) (bool, error) {
+	var object simplyblockv1alpha2.StorageCluster
+	if err := r.Get(ctx, client.ObjectKey{Namespace: namespace, Name: cluster}, &object); err != nil {
+		if apierrors.IsNotFound(err) {
+			return false, nil
+		}
+		return false, fmt.Errorf("reading StorageCluster %s: %w", cluster, err)
 	}
+	return utils.ClusterActivated(object.Status.Status), nil
 }
 
 // activateTarget asks for one cluster to be activated once every node the
@@ -504,21 +502,32 @@ func (r *ClusterDeploymentConfigReconciler) activateTarget(
 			"the document records no node for cluster %s, so its activation is not asked for", cluster))
 		return false, false, nil
 	}
+	// An activated cluster needs no activation, so none is asked for, and
+	// there is nothing the tail of a node add could spoil: the hold below is
+	// for an activation that would run inside it. Raising a request and
+	// skipping the hold would not be the same. The request acts on what the
+	// control plane says when it runs, and the object read here is older: a
+	// cluster that had left its serving status in between would be activated
+	// inside an add. A document that adds workers would also wait on every
+	// other document's adds, since a node_add task names no document.
+	//
+	// The reverse error is the harmless one. A cluster that was serving and
+	// is not any more was shut down by somebody, and bringing it back is not
+	// this document's to ask for.
+	if activated, err := r.clusterActivated(ctx, config.Namespace, cluster); err != nil {
+		return false, false, err
+	} else if activated {
+		r.emit(config, corev1.EventTypeNormal, ActivationNotNeeded, fmt.Sprintf(
+			"Every node is online and cluster %s is activated already, so no activation was asked for", cluster))
+		return true, false, nil
+	}
 	if held, err := r.nodeAddInFlight(ctx, config, cluster); err != nil || held {
 		return false, false, err
 	}
 	if taken {
-		// An object carries the name of this document's request and is not
-		// this document's: one written by hand, or what a deleted document of
-		// the same name left and the garbage collector has not removed yet.
-		// Its outcome says nothing about this document's nodes, and a second
-		// object cannot take the name, so the step waits and names it.
-		r.emit(config, corev1.EventTypeWarning, ActivationRequestTaken, fmt.Sprintf(
-			"StorageClusterOps %s carries the name of this document's activation request for cluster %s "+
-				"and is not this document's; the activation is asked for once it is deleted", opName, cluster))
+		r.emitRequestTaken(config, opName, cluster)
 		return false, false, nil
 	}
-
 	ops := &simplyblockv1alpha2.StorageClusterOps{
 		ObjectMeta: metav1.ObjectMeta{Name: opName, Namespace: config.Namespace},
 		Spec: simplyblockv1alpha2.StorageClusterOpsSpec{
@@ -533,17 +542,39 @@ func (r *ClusterDeploymentConfigReconciler) activateTarget(
 		if !apierrors.IsAlreadyExists(err) {
 			return false, false, fmt.Errorf("asking for cluster %s to be activated: %w", cluster, err)
 		}
-		// Raised on an earlier pass, which is the step being re-entered rather
-		// than anything having gone wrong. The read above did not show it, so
-		// it is newer than the cache, which is what the request an earlier
-		// pass of this document raised is. No other document raises one under
-		// this name.
-		return true, true, nil
+		// Usually raised on an earlier pass, which is the step being
+		// re-entered rather than anything having gone wrong: the read above
+		// did not show it, so it is newer than the cache. That is not known
+		// until it is read, though. An object somebody wrote under the name
+		// reads the same from here, and its outcome answers for nothing of
+		// this document, so the step is done only once the object is read and
+		// is this document's.
+		asked, taken, err := r.activationAskedFor(ctx, config, cluster, opName)
+		if err != nil {
+			return false, false, err
+		}
+		if taken {
+			r.emitRequestTaken(config, opName, cluster)
+		}
+		return asked, asked, nil
 	}
 
 	r.emit(config, corev1.EventTypeNormal, ActivationRequested, fmt.Sprintf(
 		"Every node is online, so cluster %s was asked to activate", cluster))
 	return true, true, nil
+}
+
+// emitRequestTaken says that an object carries the name of this document's
+// activation request and is not this document's: one written by hand, or what
+// a deleted document of the same name left and the garbage collector has not
+// removed yet. Its outcome says nothing about this document's nodes, and a
+// second object cannot take the name, so the step waits and names it.
+func (r *ClusterDeploymentConfigReconciler) emitRequestTaken(
+	config *simplyblockv1alpha2.ClusterDeploymentConfig, opName, cluster string,
+) {
+	r.emit(config, corev1.EventTypeWarning, ActivationRequestTaken, fmt.Sprintf(
+		"StorageClusterOps %s carries the name of this document's activation request for cluster %s "+
+			"and is not this document's; the activation is asked for once it is deleted", opName, cluster))
 }
 
 // activationRequestSuffix ends the name of every activation request a document
@@ -554,7 +585,7 @@ const activationRequestSuffix = "-activate"
 const maxActivationRequestName = 253
 
 // activationRequestName is the name of the request a document raises for the
-// activation of one of its clusters: <document>-<cluster>-activate.
+// activation of one of its clusters: <document>-<cluster>-<hash>-activate.
 //
 // It carries the document's name because the request is the document's. Named
 // for the cluster alone, the documents of one cluster shared it, so only one
@@ -562,18 +593,22 @@ const maxActivationRequestName = 253
 // request that failed from one that did what they needed
 // (simplyblock-operator#1342).
 //
-// A document's name may be as long as an object's name may be, so a name that
-// does not fit is cut and ends in a hash of the document and the cluster. Two
-// long names that differ still give two names, and the same two always give
-// the same one, which is what lets a later pass find the request.
+// The hash is of the document and the cluster, and every name carries it. The
+// two names are joined with a hyphen and may each hold one, so the joined name
+// alone does not say where the document's ends: document a-b with cluster c
+// and document a with cluster b-c would share it, and so would a document and
+// the old name of a cluster called <document>-<cluster>. A document's name may
+// also be as long as an object's name may be, and a name that does not fit is
+// cut ahead of the hash. The same two names always give the same request name,
+// which is what lets a later pass find the request.
 func activationRequestName(document, cluster string) string {
-	name := document + "-" + cluster + activationRequestSuffix
-	if len(name) <= maxActivationRequestName {
-		return name
-	}
 	sum := sha256.Sum256([]byte(document + "/" + cluster))
 	tail := "-" + hex.EncodeToString(sum[:])[:10] + activationRequestSuffix
-	return strings.TrimRight(name[:maxActivationRequestName-len(tail)], "-.") + tail
+	head := document + "-" + cluster
+	if len(head)+len(tail) > maxActivationRequestName {
+		head = strings.TrimRight(head[:maxActivationRequestName-len(tail)], "-.")
+	}
+	return head + tail
 }
 
 // legacyActivationRequestName is the name the request had when it was named
