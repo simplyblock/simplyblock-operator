@@ -265,10 +265,17 @@ func (r *StorageNodeOpsReconciler) migratePrepare(
 	if err != nil || !published {
 		return false, err
 	}
-	// Preparing is through, and the restart aimed at the target is next: the
-	// label stays from here on, whatever becomes of this operation.
-	if err := r.Workload.KeepTarget(ctx, node.Namespace, node.Spec.ClusterRef, target); err != nil {
+	// The label is asked about once more, of the API server: the write above
+	// goes by the cache, and writes nothing over a label a release removed a
+	// moment ago. The mark stays until the restart is made (migrateRelocate):
+	// this step is Preparing until its advance is stored, and may run again.
+	labeled, err := r.Workload.TargetLabeled(ctx, node.Spec.ClusterRef, target)
+	if err != nil {
 		return false, err
+	}
+	if !labeled {
+		return false, blockedf(TargetNotPrepared,
+			"target worker %s has left the storage plane again and is being labeled", target)
 	}
 	return true, nil
 }
@@ -326,6 +333,17 @@ func (r *StorageNodeOpsReconciler) migrateRelocate(
 	}
 	if err := refusedFor(reading, ops, target); err != nil {
 		return false, err
+	}
+
+	// From here on the target keeps its label whatever becomes of this
+	// operation: the mark of its preparation goes before the restart is made.
+	kept, err := r.Workload.KeepTarget(ctx, node.Namespace, node.Spec.ClusterRef, target)
+	if err != nil {
+		return false, err
+	}
+	if !kept {
+		return false, blockedf(TargetNotPrepared,
+			"target worker %s had left the storage plane and was labeled again", target)
 	}
 
 	return false, r.issueRelocation(ctx, ops, node, target, clusterID, nodeID)
