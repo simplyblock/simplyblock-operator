@@ -178,7 +178,7 @@ func TestASiblingSocketOfTheSameWorkerIsNotASecondWorker(t *testing.T) {
 // Another cluster's maintenance is another cluster's business.
 func TestAWindowInAnotherClusterDoesNotHoldThisOneBack(t *testing.T) {
 	elsewhere, itsNode := aRunningWindow("another-clusters-window", "another-node", opsElsewhere)
-	itsNode.Spec.ClusterRef = "another-cluster"
+	itsNode.Spec.ClusterRef = opsOtherCluster
 	r, _ := anOpsWorld(t, aControlPlane(), elsewhere, itsNode)
 
 	if held(t, r, aWindow("a-window")) {

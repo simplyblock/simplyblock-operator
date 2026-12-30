@@ -183,7 +183,7 @@ func TestARestartSpellsAddressesInLowerCase(t *testing.T) {
 func TestARestartListsItsDevicesOnEveryNodeOfTheClusterOnTheWorker(t *testing.T) {
 	api := aControlPlane().reporting(nodeStatusOnline)
 	slot := aNodeOf("a-node-slot-1", opsCluster, opsWorker, "0000:02:00.0")
-	other := aNodeOf("another-clusters-node", "another-cluster", opsWorker, "0000:09:00.0")
+	other := aNodeOf("another-clusters-node", opsOtherCluster, opsWorker, "0000:09:00.0")
 	elsewhere := aNodeOf("a-node-elsewhere", opsCluster, "worker-2", "0000:02:00.0")
 	r, apiClient := anOpsWorld(t, api, slot, other, elsewhere)
 	listingDevices(t, apiClient, "0000:02:00.0")

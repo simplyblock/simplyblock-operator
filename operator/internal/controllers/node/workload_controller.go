@@ -27,7 +27,9 @@ package node
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	appsv1 "k8s.io/api/apps/v1"
@@ -54,6 +56,11 @@ import (
 	"github.com/simplyblock/simplyblock-operator/internal/controllers/controlplane"
 	"github.com/simplyblock/simplyblock-operator/internal/utils"
 )
+
+// preparedTargetPoll is how often a cluster with a worker a Migrate prepared,
+// and a Migrate still aimed at it, is looked at again. The end of that Migrate
+// wakes the pass, and this is for the event that was missed.
+const preparedTargetPoll = time.Minute
 
 // memberServicesPoll is how often a member looks again for its supercluster's
 // Services, which are not its own objects and so send it no event.
@@ -113,6 +120,14 @@ func (r *StorageNodeWorkloadReconciler) SetupWithManager(mgr ctrl.Manager) error
 		Watches(&simplyblockv1alpha2.StorageNodeOps{},
 			handler.EnqueueRequestsFromMapFunc(r.clusterOfOperation),
 			builder.WithPredicates(migrationOpsChanged())).
+		// A worker a Migrate marked as prepared is one the pass may have to
+		// release, and the pass takes the marked workers from the cache
+		// (ReleasePreparedWorkers). The mark arriving in the cache is what
+		// this watch wakes the pass on, so a pass that ran before it arrived
+		// is followed by one that sees it.
+		Watches(&corev1.Node{},
+			handler.EnqueueRequestsFromMapFunc(clusterPreparedFor),
+			builder.WithPredicates(markedAsPreparedNow())).
 		// The spdk-proxy EndpointSlices are built from the pod list, so a pod
 		// appearing -- or reappearing on a different RPC port -- is the event that
 		// makes them wrong. Without this watch the pass only reruns when something
@@ -263,10 +278,35 @@ func (r *StorageNodeWorkloadReconciler) Reconcile(
 		return ctrl.Result{}, nil
 	}
 
+	// A worker a Migrate labeled ahead of its node, and that no node came to,
+	// leaves the storage plane again once no Migrate is aimed at it
+	// (simplyblock-operator#1321). Whatever becomes of the rest of the pass: it
+	// may have nothing to build yet, wait on another cluster, or fail on an
+	// object that has nothing to do with the worker, and none of that is a
+	// reason to leave a prepared worker labeled.
+	result, err := r.reconcileWorkload(ctx, &cluster)
+	waiting, releaseErr := r.Workload.ReleasePreparedWorkers(ctx, cluster.Namespace, cluster.Name)
+	if releaseErr != nil {
+		releaseErr = fmt.Errorf("reconcile the workers prepared by a migration: %w", releaseErr)
+	}
+	if err := errors.Join(err, releaseErr); err != nil {
+		return ctrl.Result{}, err
+	}
+	if waiting > 0 && (result.RequeueAfter == 0 || result.RequeueAfter > preparedTargetPoll) {
+		result.RequeueAfter = preparedTargetPoll
+	}
+	return result, nil
+}
+
+// reconcileWorkload builds the workload of a cluster that is not on its way
+// out.
+func (r *StorageNodeWorkloadReconciler) reconcileWorkload(
+	ctx context.Context, cluster *simplyblockv1alpha2.StorageCluster,
+) (ctrl.Result, error) {
 	// Every object here is named from the cluster's workload names, which its
 	// own reconciler records before anything else. Until then there is nothing
 	// to build, and the status write that records them brings the cluster back.
-	if _, recorded := utils.WorkloadNamesOf(&cluster); !recorded {
+	if _, recorded := utils.WorkloadNamesOf(cluster); !recorded {
 		logf.FromContext(ctx).V(1).Info("the cluster has not recorded its workload names yet",
 			"cluster", cluster.Name)
 		return ctrl.Result{}, nil
@@ -277,7 +317,7 @@ func (r *StorageNodeWorkloadReconciler) Reconcile(
 	// that came up first would wait on a name that resolves to nothing. Those
 	// objects are the supercluster's and wake nothing here, so the wait polls.
 	if cluster.Spec.SuperclusterRef != "" {
-		ready, waiting, err := utils.WorkloadServicesReady(ctx, r.Client, &cluster, r.TLS.Settings(ctx).Enabled)
+		ready, waiting, err := utils.WorkloadServicesReady(ctx, r.Client, cluster, r.TLS.Settings(ctx).Enabled)
 		if err != nil {
 			return ctrl.Result{}, err
 		}
@@ -296,16 +336,16 @@ func (r *StorageNodeWorkloadReconciler) Reconcile(
 	// worker enrolled by a pass that never wrote its entry, and the pod then
 	// reached the node configuration script with no sizing and failed there,
 	// which is a long way from the cause (§5.3).
-	nodes, err := r.clusterNodes(ctx, &cluster)
+	nodes, err := r.clusterNodes(ctx, cluster)
 	if err != nil {
 		return ctrl.Result{}, err
 	}
-	if err := r.Workload.ReconcileConfig(ctx, &cluster, nodes); err != nil {
+	if err := r.Workload.ReconcileConfig(ctx, cluster, nodes); err != nil {
 		return ctrl.Result{}, err
 	}
 
 	for _, step := range r.workloadSteps(nodes) {
-		if err := step.run(ctx, &cluster); err != nil {
+		if err := step.run(ctx, cluster); err != nil {
 			return ctrl.Result{}, fmt.Errorf("reconcile %s: %w", step.what, err)
 		}
 	}
@@ -722,6 +762,56 @@ func (r *StorageNodeWorkloadReconciler) migrationTargets(
 	return targets, nil
 }
 
+// markedAsPreparedNow is the worker watch's filter: a worker that appears with
+// the mark of a Migrate's preparation, which is every marked worker when the
+// operator starts, or one whose mark was just written or changed.
+//
+// So is a marked worker whose storage-plane label was just written or changed.
+// The release looks for the mark among the workers the cache shows labeled,
+// and a mark can be on a worker without the label: the release of a worker a
+// node left removes the label alone, and so does an administrator. Labeled
+// again by a Migrate, the worker gets the mark it already has, and it is the
+// label arriving that makes it one the release can find.
+//
+// Nothing else about a worker wakes the pass. A kubelet rewrites its Node's
+// status every few minutes on every machine of the Kubernetes cluster, and a
+// mark that is going or gone leaves nothing to release.
+func markedAsPreparedNow() predicate.Predicate {
+	mark := func(object client.Object) string {
+		if object == nil {
+			return ""
+		}
+		return object.GetAnnotations()[AnnotationPreparedByMigrate]
+	}
+	plane := func(object client.Object) string {
+		if object == nil {
+			return ""
+		}
+		return object.GetLabels()[atlaskube.LabelStorageNodeSet]
+	}
+	return predicate.Funcs{
+		CreateFunc: func(e event.CreateEvent) bool { return mark(e.Object) != "" },
+		UpdateFunc: func(e event.UpdateEvent) bool {
+			now := mark(e.ObjectNew)
+			if now == "" {
+				return false
+			}
+			return now != mark(e.ObjectOld) || plane(e.ObjectNew) != plane(e.ObjectOld)
+		},
+		DeleteFunc:  func(event.DeleteEvent) bool { return false },
+		GenericFunc: func(event.GenericEvent) bool { return false },
+	}
+}
+
+// clusterPreparedFor maps a marked worker to the cluster its mark names.
+func clusterPreparedFor(_ context.Context, object client.Object) []reconcile.Request {
+	namespace, cluster, found := strings.Cut(object.GetAnnotations()[AnnotationPreparedByMigrate], "/")
+	if !found || namespace == "" || cluster == "" {
+		return nil
+	}
+	return []reconcile.Request{{NamespacedName: types.NamespacedName{Namespace: namespace, Name: cluster}}}
+}
+
 // migrationOpsChanged is the StorageNodeOps watch's filter: an operation
 // appearing, disappearing, or changing phase.
 //
@@ -750,7 +840,10 @@ func (r *StorageNodeWorkloadReconciler) clusterOfOperation(
 	var node simplyblockv1alpha2.StorageNode
 	key := types.NamespacedName{Namespace: op.Namespace, Name: op.Spec.NodeRef}
 	if err := r.Get(ctx, key, &node); err != nil {
-		return nil
+		// The node is gone, and the worker its Migrate prepared may still be
+		// labeled: that is released by the pass of the cluster, which the
+		// operation no longer leads to. Every cluster of the namespace is asked.
+		return r.clustersInNamespace(ctx, op)
 	}
 	return r.clusterOf(ctx, &node)
 }

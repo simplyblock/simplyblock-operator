@@ -51,6 +51,8 @@ const (
 	opsTarget    = "worker-2"
 	// opsPeer names a second storage node of the same cluster.
 	opsPeer = "a-peer"
+	// opsOtherCluster is a cluster of the same namespace that is not the suite's.
+	opsOtherCluster = "another-cluster"
 
 	// opsElsewhere is a worker none of the fixtures' objects are on: where another
 	// node's window runs, or where the manager runs when it is not on opsWorker.
