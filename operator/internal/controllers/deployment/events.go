@@ -76,6 +76,9 @@ const (
 	// control plane to finish adding the last of them before it asks for the
 	// activation.
 	AwaitingNodeAdds = "AwaitingNodeAdds"
+	// AwaitingClusterRecovery is the expansion with every node online, waiting
+	// for the control plane to bring a suspended cluster back.
+	AwaitingClusterRecovery = "AwaitingClusterRecovery"
 	// ActivatedLate is a document that failed waiting for its nodes and whose
 	// nodes then came online: the activation it still owed was asked for.
 	ActivatedLate = "ActivatedLate"

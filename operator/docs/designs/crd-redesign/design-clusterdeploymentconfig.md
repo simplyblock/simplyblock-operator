@@ -693,6 +693,12 @@ document, so held for it the document would wait on every other document's
 adds. The status decides and not the phase, because a cluster under a node add
 is `in_expansion`, which the phase reports as `Provisioning`.
 
+**A suspended cluster is left to the control plane.** The control plane
+activates a suspended cluster itself, once its nodes are back. A document's
+request would take that activation over without the check of the nodes, so the
+document waits with `AwaitingClusterRecovery` and raises nothing. The step's
+deadline bounds the wait.
+
 ### 4.3 Deletion
 
 **There is no finalizer, and that is deliberate.** Deleting a

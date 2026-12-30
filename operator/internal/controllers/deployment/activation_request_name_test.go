@@ -183,7 +183,7 @@ func TestADocumentOfAnActivatedClusterAsksForNoActivation(t *testing.T) {
 // says, and the activation is asked for once the add is through.
 func TestAClusterNotActivatedIsHeldForANodeAdd(t *testing.T) {
 	for _, status := range []string{
-		"", utils.ClusterStatusUnready, utils.ClusterStatusSuspended, utils.ClusterStatusInActivation,
+		"", utils.ClusterStatusUnready, utils.ClusterStatusInActivation,
 	} {
 		t.Run("status "+status, func(t *testing.T) {
 			config, r := anExpandedDocument(t, simplyblockv1alpha2.StorageNodePhaseOnline)
@@ -206,6 +206,45 @@ func TestAClusterNotActivatedIsHeldForANodeAdd(t *testing.T) {
 			}
 			if requestNamed(t, r, theDocumentsRequest) == nil {
 				t.Error("the document raised no request once the add was through")
+			}
+		})
+	}
+}
+
+// A suspended cluster is recovered by the control plane, which activates it only
+// once its nodes are back. A document's request would replace that activation
+// and skip the check, so the document waits and asks for nothing.
+//
+// Regression: review of simplyblock-operator#1350.
+func TestASuspendedClusterIsLeftToTheControlPlane(t *testing.T) {
+	for _, tc := range []struct {
+		name, recovered string
+		asked           int
+	}{
+		{"the control plane brings it back", utils.ClusterStatusActive, 0},
+		{"it is unready afterward", utils.ClusterStatusUnready, 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			config, r := anExpandedDocument(t, simplyblockv1alpha2.StorageNodePhaseOnline)
+			withClusterStatus(t, r, utils.ClusterStatusSuspended)
+
+			done, err := r.activateCluster(context.Background(), config)
+			if err != nil {
+				t.Fatalf("activate: %v", err)
+			}
+			if n := activationsAsked(t, r); done || n != 0 {
+				t.Errorf("done = %v with %d operations raised, want the document waiting with none", done, n)
+			}
+			if !emitted(r, AwaitingClusterRecovery) {
+				t.Error("the document does not say what it waits for")
+			}
+
+			withClusterStatus(t, r, tc.recovered)
+			if done, err := r.activateCluster(context.Background(), config); err != nil || !done {
+				t.Fatalf("activate after the recovery: done = %v, err = %v", done, err)
+			}
+			if n := activationsAsked(t, r); n != tc.asked {
+				t.Errorf("%d operations raised after the recovery, want %d", n, tc.asked)
 			}
 		})
 	}

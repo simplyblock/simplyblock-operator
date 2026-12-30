@@ -367,24 +367,24 @@ func (r *ClusterDeploymentConfigReconciler) nodeAddInFlight(
 	return true, nil
 }
 
-// clusterActivated reports whether the cluster's object says the control plane
-// has it activated. A cluster object that is gone says nothing.
+// clusterStatus is the control plane's status of the cluster, as its object
+// reports it. A cluster object that is gone says nothing.
 //
 // It reads status.status, the control plane's own word, and not the phase:
 // a cluster under a node add is in_expansion, which the phase reports as
 // Provisioning, and that is the status an activated cluster has exactly when a
 // document that adds workers to it reaches the Activating step.
-func (r *ClusterDeploymentConfigReconciler) clusterActivated(
+func (r *ClusterDeploymentConfigReconciler) clusterStatus(
 	ctx context.Context, namespace, cluster string,
-) (bool, error) {
+) (string, error) {
 	var object simplyblockv1alpha2.StorageCluster
 	if err := r.Get(ctx, client.ObjectKey{Namespace: namespace, Name: cluster}, &object); err != nil {
 		if apierrors.IsNotFound(err) {
-			return false, nil
+			return "", nil
 		}
-		return false, fmt.Errorf("reading StorageCluster %s: %w", cluster, err)
+		return "", fmt.Errorf("reading StorageCluster %s: %w", cluster, err)
 	}
-	return utils.ClusterActivated(object.Status.Status), nil
+	return object.Status.Status, nil
 }
 
 // activateTarget asks for one cluster to be activated once every node the
@@ -514,12 +514,22 @@ func (r *ClusterDeploymentConfigReconciler) activateTarget(
 	// The reverse error is the harmless one. A cluster that was serving and
 	// is not any more was shut down by somebody, and bringing it back is not
 	// this document's to ask for.
-	if activated, err := r.clusterActivated(ctx, config.Namespace, cluster); err != nil {
+	status, err := r.clusterStatus(ctx, config.Namespace, cluster)
+	if err != nil {
 		return false, false, err
-	} else if activated {
+	}
+	if utils.ClusterActivated(status) {
 		r.emit(config, corev1.EventTypeNormal, ActivationNotNeeded, fmt.Sprintf(
 			"Every node is online and cluster %s is activated already, so no activation was asked for", cluster))
 		return true, false, nil
+	}
+	// The control plane re-activates a suspended cluster itself, once its nodes
+	// are back. A request from here would take that activation over and skip the
+	// check of the nodes (sbcli tasks_controller._take_over_gated_activation).
+	if status == utils.ClusterStatusSuspended {
+		r.emit(config, corev1.EventTypeNormal, AwaitingClusterRecovery, fmt.Sprintf(
+			"Every node is online and cluster %s is suspended, so its activation is left to the control plane", cluster))
+		return false, false, nil
 	}
 	if held, err := r.nodeAddInFlight(ctx, config, cluster); err != nil || held {
 		return false, false, err
