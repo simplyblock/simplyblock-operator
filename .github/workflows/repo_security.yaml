@@ -58,7 +58,7 @@ jobs:
       # The first checkout only supplies git remote access for the tag lookup.
       # The scan itself runs from the second checkout.
       - name: Checkout default branch
-        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v4
 
       # A release branch carries its own .grype.yaml, so scanning from that
       # checkout lets the exceptions of each line diverge through ordinary
@@ -115,20 +115,20 @@ jobs:
       # Not the local registry-login action: the second checkout replaces the
       # workspace, and the action's post step then cannot find its own files.
       - name: Log in to Docker Hub
-        uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           username: ${{ secrets.DOCKERHUB_USERNAME }}
           password: ${{ secrets.DOCKERHUB_TOKEN }}
 
       - name: Log in to registry.simplyblock.ai
-        uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           registry: registry.simplyblock.ai
           username: ${{ secrets.INTERNAL_USERNAME }}
           password: ${{ secrets.INTERNAL_PASSWORD }}
 
       - name: Checkout branch
-        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v4
         with:
           ref: ${{ steps.tags.outputs.branch }}
 
@@ -162,7 +162,7 @@ jobs:
       - name: Run Grype on branch image (gating)
         id: grype-branch
         continue-on-error: true
-        uses: anchore/scan-action@1638637db639e0ade3258b51db49a9a137574c3e # v6
+        uses: anchore/scan-action@11983a512817154c80a9db660c1a184be7513ed6 # v7.4.3
         with:
           image: ${{ steps.branch-image.outputs.ref }}
           severity-cutoff: medium
@@ -173,7 +173,7 @@ jobs:
 
       - name: Run Grype on released image (informational)
         if: matrix.line != 'main'
-        uses: anchore/scan-action@1638637db639e0ade3258b51db49a9a137574c3e # v6
+        uses: anchore/scan-action@11983a512817154c80a9db660c1a184be7513ed6 # v7.4.3
         with:
           image: ${{ matrix.image }}:${{ steps.tags.outputs.release_tag }}
           severity-cutoff: medium
@@ -288,7 +288,7 @@ jobs:
           skip-setup-trivy: true
 
       - name: Upload SBOM artifact
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: sbom-${{ matrix.component }}-${{ matrix.line }}-${{ steps.tags.outputs.branch_tag }}
           path: sbom.cdx.json
@@ -314,7 +314,7 @@ jobs:
       # step would always be skipped, silently.
       - name: Notify Slack on gating scan failure
         if: always() && (steps.grype-branch.outcome == 'failure' || steps.trivy-branch.outcome == 'failure')
-        uses: slackapi/slack-github-action@91efab103c0de0a537f72a35f6b8cda0ee76bf0a # v2
+        uses: slackapi/slack-github-action@0bc3581177d9a0f8d555e07689384b376528e8fa # v4.1.0
         with:
           webhook: ${{ secrets.SLACK_WEBHOOK_URL }}
           webhook-type: incoming-webhook
@@ -338,7 +338,7 @@ jobs:
       # as an infra failure rather than a false CVE alert.
       - name: Notify Slack on workflow failure
         if: failure() && steps.grype-branch.outcome != 'failure' && steps.trivy-branch.outcome != 'failure'
-        uses: slackapi/slack-github-action@91efab103c0de0a537f72a35f6b8cda0ee76bf0a # v2
+        uses: slackapi/slack-github-action@0bc3581177d9a0f8d555e07689384b376528e8fa # v4.1.0
         with:
           webhook: ${{ secrets.SLACK_WEBHOOK_URL }}
           webhook-type: incoming-webhook
@@ -358,7 +358,7 @@ jobs:
 
       - name: Notify Slack on pending-release CVEs
         if: always() && steps.diff.outputs.has_pending == 'true'
-        uses: slackapi/slack-github-action@91efab103c0de0a537f72a35f6b8cda0ee76bf0a # v2
+        uses: slackapi/slack-github-action@0bc3581177d9a0f8d555e07689384b376528e8fa # v4.1.0
         with:
           webhook: ${{ secrets.SLACK_WEBHOOK_URL }}
           webhook-type: incoming-webhook
