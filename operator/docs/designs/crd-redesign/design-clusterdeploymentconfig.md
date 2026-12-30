@@ -660,6 +660,11 @@ it runs and whatever its phase, and is asked for before the slot's present
 node: the node another document gave the worker afterward is that document's.
 A recorded node whose object was deleted is created again.
 
+A node of another document that is being removed from the slot, in phase
+`Removing` or deleted, is neither recorded nor built beside. The step waits for it
+to be gone, with an `AwaitingNodes` event that names it, and then creates the
+slot's node. A removal that outlives the step's deadline fails the document.
+
 **`Activating` waits for this document's own nodes and then asks for the
 cluster.** A document knows how many nodes it made, so it knows when the
 deployment it describes is whole, and stopping at "the objects exist" would leave

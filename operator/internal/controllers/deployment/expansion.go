@@ -312,7 +312,11 @@ func (r *ClusterDeploymentConfigReconciler) nodeNamesOf(
 	// The visit returns no error, so the walk returns none.
 	_ = eachNodeSlot(target.document, &cluster,
 		func(_ simplyblockv1alpha2.NodeSet, _ simplyblockv1alpha2.NodeGroup, worker string, slot int32) error {
-			names[nodeName(cluster.Name, worker, slot)] = true
+			// Any of the slot's names: the first one can be held by a node that
+			// moved or was removed (createUnderAFreeName).
+			for attempt := range nodeNameAttempts {
+				names[nodeNameAt(cluster.Name, worker, slot, attempt)] = true
+			}
 			return nil
 		})
 	return names, nil
@@ -821,6 +825,9 @@ func (r *ClusterDeploymentConfigReconciler) createNodes(
 		}
 		created = append(created, names...)
 		held = held || skipped
+		// A member still owed a node is not through, as one with a node that is
+		// not online yet is not.
+		open = open && !skipped
 		if !open || i == len(targets)-1 {
 			continue
 		}
@@ -927,6 +934,14 @@ func (r *ClusterDeploymentConfigReconciler) createNodesFor(
 		return nil, false, err
 	}
 
+	// The nodes on the document's record that still have an object.
+	recorded := map[string]bool{}
+	for _, name := range config.Status.NodeRefs {
+		if _, exists := byName[name]; exists {
+			recorded[name] = true
+		}
+	}
+
 	var created []string
 	skipped := false
 	err = eachNodeSlot(config, &cluster,
@@ -940,12 +955,22 @@ func (r *ClusterDeploymentConfigReconciler) createNodesFor(
 			// Asked before who fills the slot now: that can be the node another
 			// document gave the worker after this document's node left it, and
 			// it is the other document's to record.
-			if name := builtFor(config, byName, cluster.Name, worker, slot); name != "" {
+			if name := builtFor(recorded, cluster.Name, worker, slot); name != "" {
 				created = append(created, name)
 				return nil
 			}
-			if name, there := existing[slotKey{worker: worker, slot: slot}]; there {
-				created = append(created, name)
+			if holder, there := existing[slotKey{worker: worker, slot: slot}]; there {
+				if leavesItsWorker(holder) {
+					// Recorded, it would be the document's node for the slot, and
+					// the step does not run again once the node is gone: the
+					// document would finish with nothing on the worker.
+					skipped = true
+					r.emit(config, corev1.EventTypeNormal, AwaitingNodes, fmt.Sprintf(
+						"StorageNode %s is being removed from worker %s slot %d, and the slot's new node "+
+							"is created once it is gone", holder.Name, worker, slot))
+					return nil
+				}
+				created = append(created, holder.Name)
 				return nil
 			}
 			if !create {
@@ -1044,22 +1069,32 @@ func whereItIs(node *simplyblockv1alpha2.StorageNode) string {
 }
 
 // builtFor names the node the document recorded for this slot, under any of the
-// slot's names, or is empty when it recorded none or the node it recorded has
-// no object any more. A recorded node that was deleted is a node the document
+// slot's names, or is empty when recorded, the nodes on its record that have an
+// object, holds none. A recorded node that was deleted is a node the document
 // owes again, like any other of its nodes that is missing; one that moved or
 // was removed still has its object, and stays on the record.
-func builtFor(
-	config *simplyblockv1alpha2.ClusterDeploymentConfig,
-	byName map[string]struct{},
-	cluster, worker string, slot int32,
-) string {
-	for attempt := 0; attempt < nodeNameAttempts; attempt++ {
-		name := nodeNameAt(cluster, worker, slot, attempt)
-		if _, exists := byName[name]; exists && slices.Contains(config.Status.NodeRefs, name) {
+//
+// Every name is looked at, and the search does not end at the first one nobody
+// holds: the object of an earlier name can have been deleted while the node
+// under a later one is the document's.
+func builtFor(recorded map[string]bool, cluster, worker string, slot int32) string {
+	if len(recorded) == 0 {
+		return ""
+	}
+	for attempt := range nodeNameAttempts {
+		if name := nodeNameAt(cluster, worker, slot, attempt); recorded[name] {
 			return name
 		}
 	}
 	return ""
+}
+
+// leavesItsWorker reports whether a node that fills its slot is being removed
+// from it. The phase is written from the control plane's status, so it still
+// says Removing for the moment after the removal has finished.
+func leavesItsWorker(node *simplyblockv1alpha2.StorageNode) bool {
+	return !node.DeletionTimestamp.IsZero() ||
+		node.Status.Phase == simplyblockv1alpha2.StorageNodePhaseRemoving
 }
 
 // fillsSlot reports whether node is the cluster's node in this slot of worker.
@@ -1068,7 +1103,7 @@ func builtFor(
 // A node that is being deleted still fills its slot. Its backend node is on
 // the worker until the deletion is through, and a replacement created beside
 // it would post an add against a worker that still runs the node it replaces.
-// The slot is owed again once the object is gone (builtFor). The device claims
+// A document waits for such a slot (leavesItsWorker). The device claims
 // skip a node being deleted (deviceclaim.Conflicts), which is a different
 // question: whether its devices may be named by another node, not whether its
 // place may be taken.
@@ -1109,12 +1144,12 @@ func (r *ClusterDeploymentConfigReconciler) liveNodes() client.Reader {
 // fills. Read from the API server (liveNodes).
 func (r *ClusterDeploymentConfigReconciler) nodesOfCluster(
 	ctx context.Context, namespace, cluster string,
-) (map[slotKey]string, map[string]struct{}, error) {
+) (map[slotKey]*simplyblockv1alpha2.StorageNode, map[string]struct{}, error) {
 	var nodes simplyblockv1alpha2.StorageNodeList
 	if err := r.liveNodes().List(ctx, &nodes, client.InNamespace(namespace)); err != nil {
 		return nil, nil, fmt.Errorf("listing the cluster's nodes: %w", err)
 	}
-	filled := map[slotKey]string{}
+	filled := map[slotKey]*simplyblockv1alpha2.StorageNode{}
 	byName := make(map[string]struct{}, len(nodes.Items))
 	for i := range nodes.Items {
 		node := &nodes.Items[i]
@@ -1123,7 +1158,7 @@ func (r *ClusterDeploymentConfigReconciler) nodesOfCluster(
 		if !fillsSlot(node, cluster, node.Spec.WorkerNode, slot) {
 			continue
 		}
-		filled[slotKey{worker: node.Spec.WorkerNode, slot: slot}] = node.Name
+		filled[slotKey{worker: node.Spec.WorkerNode, slot: slot}] = node
 	}
 	return filled, byName, nil
 }
