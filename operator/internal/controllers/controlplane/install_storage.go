@@ -18,6 +18,7 @@ import (
 	storagev1 "k8s.io/api/storage/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/resource"
+	corev1helpers "k8s.io/component-helpers/scheduling/corev1"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/log"
 
@@ -54,6 +55,7 @@ func (r *ControlPlaneReconciler) applyLocalStorage(ctx context.Context, cp *simp
 	if err != nil {
 		return err
 	}
+	nodes = r.holdersOutsidePlacement(ctx, cp, nodes)
 	objects, err := localStorageObjects(cp, r.OpenShift, nodes)
 	if err != nil {
 		return err
@@ -85,6 +87,55 @@ func (r *ControlPlaneReconciler) localStorageVolumeNodes(ctx context.Context) ([
 		}
 	}
 	return nodes, nil
+}
+
+// holdersOutsidePlacement drops the holders one of the two placements already
+// selects, which in a running control plane is nearly all of them: FoundationDB
+// claims land where the FoundationDB selector points.
+//
+// A holder's term is part of the plugin's pod template, so every term that
+// comes or goes restarts the plugin on every node, one at a time. Naming the
+// holders the placement covers anyway would do that once for each FoundationDB
+// volume as it is provisioned, while the others are still being created.
+//
+// "Selected" is what the DaemonSet controller will decide: the node is matched
+// against the very term localStorageAffinity renders for the placement, with
+// the scheduler's own matcher. A selector asking for an empty value therefore
+// needs the label to be there, as the rendered term does.
+//
+// A node that cannot be read stays in the list: a term too many is harmless,
+// and a term too few takes the plugin away from a mounted volume. With either
+// placement unconstrained no affinity is rendered at all, so no node is read.
+func (r *ControlPlaneReconciler) holdersOutsidePlacement(
+	ctx context.Context, cp *simplyblockv1alpha2.ControlPlane, holders []string,
+) []string {
+	controlPlane, fdb := cp.Spec.Source.Local.NodeSelector, foundationDBNodeSelector(cp)
+	if len(controlPlane) == 0 || len(fdb) == 0 {
+		return holders
+	}
+	placements := &corev1.NodeSelector{NodeSelectorTerms: []corev1.NodeSelectorTerm{
+		selectorTerm(controlPlane), selectorTerm(fdb),
+	}}
+	logger := log.FromContext(ctx)
+	var outside []string
+	for _, name := range holders {
+		var node corev1.Node
+		if err := r.Get(ctx, client.ObjectKey{Name: name}, &node); err != nil {
+			logger.V(1).Info("keeping the storage plugin's term of a volume holder whose Node could not be read",
+				"node", name, "error", err.Error())
+			outside = append(outside, name)
+			continue
+		}
+		selected, err := corev1helpers.MatchNodeSelectorTerms(&node, placements)
+		if err != nil {
+			logger.V(1).Info("keeping the storage plugin's term of a volume holder the placements could not be matched against",
+				"node", name, "error", err.Error())
+		}
+		if err != nil || !selected {
+			outside = append(outside, name)
+		}
+	}
+	return outside
 }
 
 // volumeNode is the node a PV of the driver lives on, or empty when its

@@ -106,14 +106,18 @@ func TestAnUnconstrainedPlacementPlacesThePluginEverywhere(t *testing.T) { // U-
 func TestNodesHoldingVolumesKeepThePlugin(t *testing.T) { // U-50
 	cp := placedControlPlane(map[string]string{"role": "cp"}, map[string]string{"role": "fdb"})
 	terms := requiredTerms(storageDaemonSetFor(t, cp, "worker-2", "worker-1", "worker-2"))
-	if len(terms) != 3 {
-		t.Fatalf("terms = %+v, want the two placements and the volume holders", terms)
+	// One term for each holder: the API server refuses a metadata.name
+	// requirement that carries more than one value, and with it the DaemonSet.
+	if len(terms) != 4 {
+		t.Fatalf("terms = %+v, want the two placements and one term for each volume holder", terms)
 	}
-	want := []corev1.NodeSelectorRequirement{{
-		Key: "metadata.name", Operator: corev1.NodeSelectorOpIn, Values: []string{"worker-1", "worker-2"},
-	}}
-	if !reflect.DeepEqual(terms[2].MatchFields, want) {
-		t.Fatalf("holder term = %+v, want %+v", terms[2].MatchFields, want)
+	for i, name := range []string{"worker-1", "worker-2"} {
+		want := []corev1.NodeSelectorRequirement{{
+			Key: "metadata.name", Operator: corev1.NodeSelectorOpIn, Values: []string{name},
+		}}
+		if got := terms[2+i]; !reflect.DeepEqual(got.MatchFields, want) || len(got.MatchExpressions) > 0 {
+			t.Fatalf("holder term %d = %+v, want only %+v", i, got, want)
+		}
 	}
 
 	for _, term := range requiredTerms(storageDaemonSetFor(t, cp)) {
