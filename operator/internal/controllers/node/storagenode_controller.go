@@ -43,6 +43,7 @@ import (
 	"k8s.io/client-go/tools/events"
 	"k8s.io/client-go/util/retry"
 	ctrl "sigs.k8s.io/controller-runtime"
+	"sigs.k8s.io/controller-runtime/pkg/builder"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/controller/controllerutil"
 	"sigs.k8s.io/controller-runtime/pkg/handler"
@@ -150,11 +151,13 @@ type NodeCapacitySource interface {
 
 // SetupWithManager registers the controller.
 //
-// It watches three things beside its own kind. A StorageCluster event wakes its
+// It watches four things beside its own kind. A StorageCluster event wakes its
 // nodes, because the cluster's UUID is what provisioning waits for. A Kubernetes
 // Node event is how a cordon is seen, which is what raises a maintenance window
-// (§10). And the storage-node stream's triggers are how steady state arrives at
-// all.
+// (§10). A storage-node pod the scheduler refuses, or stops refusing, wakes the
+// nodes it can be about, so the refusal is announced when it is made
+// (podwatch.go). And the storage-node stream's triggers are how steady state
+// arrives at all.
 func (r *StorageNodeReconciler) SetupWithManager(mgr ctrl.Manager) error {
 	err := mgr.GetFieldIndexer().IndexField(context.Background(),
 		&simplyblockv1alpha2.StorageNode{}, clusterRefField,
@@ -169,19 +172,22 @@ func (r *StorageNodeReconciler) SetupWithManager(mgr ctrl.Manager) error {
 		return fmt.Errorf("index nodes by their cluster: %w", err)
 	}
 
-	builder := ctrl.NewControllerManagedBy(mgr).
+	setup := ctrl.NewControllerManagedBy(mgr).
 		For(&simplyblockv1alpha2.StorageNode{}).
 		Named("storagenode").
 		Watches(&simplyblockv1alpha2.StorageCluster{},
 			handler.EnqueueRequestsFromMapFunc(r.nodesOf)).
 		Watches(&corev1.Node{},
-			handler.EnqueueRequestsFromMapFunc(r.nodesOn))
+			handler.EnqueueRequestsFromMapFunc(r.nodesOn)).
+		Watches(&corev1.Pod{},
+			handler.EnqueueRequestsFromMapFunc(r.nodesOfPod),
+			builder.WithPredicates(refusalChanged()))
 
 	if pushed := r.pushedNodeChanges(); pushed != nil {
-		builder = builder.WatchesRawSource(pushed)
+		setup = setup.WatchesRawSource(pushed)
 	}
 
-	return builder.Complete(r)
+	return setup.Complete(r)
 }
 
 // pushedNodeChanges is the control-plane stream this controller is woken by, and
@@ -295,7 +301,7 @@ func (r *StorageNodeReconciler) Reconcile(
 	// and takes a running one offline, and neither path can name the cause from
 	// what the control plane reports. It is announced before the branch because
 	// it is the same answer on both sides of it.
-	r.reportPodScheduling(ctx, &node)
+	r.reportPodScheduling(ctx, &node, cluster)
 
 	if node.Status.UUID == "" {
 		return r.provision(ctx, &node, cluster)
