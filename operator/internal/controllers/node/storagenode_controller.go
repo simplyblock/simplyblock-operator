@@ -43,6 +43,7 @@ import (
 	"k8s.io/client-go/tools/events"
 	"k8s.io/client-go/util/retry"
 	ctrl "sigs.k8s.io/controller-runtime"
+	"sigs.k8s.io/controller-runtime/pkg/builder"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/controller/controllerutil"
 	"sigs.k8s.io/controller-runtime/pkg/handler"
@@ -150,11 +151,13 @@ type NodeCapacitySource interface {
 
 // SetupWithManager registers the controller.
 //
-// It watches three things beside its own kind. A StorageCluster event wakes its
+// It watches four things beside its own kind. A StorageCluster event wakes its
 // nodes, because the cluster's UUID is what provisioning waits for. A Kubernetes
 // Node event is how a cordon is seen, which is what raises a maintenance window
-// (§10). And the storage-node stream's triggers are how steady state arrives at
-// all.
+// (§10). A storage-node pod the scheduler refuses, or stops refusing, wakes the
+// nodes it can be about, so the refusal is announced when it is made
+// (podwatch.go). And the storage-node stream's triggers are how steady state
+// arrives at all.
 func (r *StorageNodeReconciler) SetupWithManager(mgr ctrl.Manager) error {
 	err := mgr.GetFieldIndexer().IndexField(context.Background(),
 		&simplyblockv1alpha2.StorageNode{}, clusterRefField,
@@ -169,19 +172,22 @@ func (r *StorageNodeReconciler) SetupWithManager(mgr ctrl.Manager) error {
 		return fmt.Errorf("index nodes by their cluster: %w", err)
 	}
 
-	builder := ctrl.NewControllerManagedBy(mgr).
+	setup := ctrl.NewControllerManagedBy(mgr).
 		For(&simplyblockv1alpha2.StorageNode{}).
 		Named("storagenode").
 		Watches(&simplyblockv1alpha2.StorageCluster{},
 			handler.EnqueueRequestsFromMapFunc(r.nodesOf)).
 		Watches(&corev1.Node{},
-			handler.EnqueueRequestsFromMapFunc(r.nodesOn))
+			handler.EnqueueRequestsFromMapFunc(r.nodesOn)).
+		Watches(&corev1.Pod{},
+			handler.EnqueueRequestsFromMapFunc(r.nodesOfPod),
+			builder.WithPredicates(refusalChanged()))
 
 	if pushed := r.pushedNodeChanges(); pushed != nil {
-		builder = builder.WatchesRawSource(pushed)
+		setup = setup.WatchesRawSource(pushed)
 	}
 
-	return builder.Complete(r)
+	return setup.Complete(r)
 }
 
 // pushedNodeChanges is the control-plane stream this controller is woken by, and
@@ -214,13 +220,7 @@ func (r *StorageNodeReconciler) nodesOf(
 	if err != nil {
 		return nil
 	}
-	requests := make([]reconcile.Request, 0, len(nodes.Items))
-	for i := range nodes.Items {
-		requests = append(requests, reconcile.Request{
-			NamespacedName: client.ObjectKeyFromObject(&nodes.Items[i]),
-		})
-	}
-	return requests
+	return requestsFor(nodes.Items)
 }
 
 // nodesOn enqueues every storage node running on one Kubernetes worker, which is
@@ -228,17 +228,32 @@ func (r *StorageNodeReconciler) nodesOf(
 func (r *StorageNodeReconciler) nodesOn(
 	ctx context.Context, worker client.Object,
 ) []reconcile.Request {
-	var nodes simplyblockv1alpha2.StorageNodeList
-	if err := r.List(ctx, &nodes); err != nil {
+	nodes, err := r.nodesOnWorkers(ctx, []string{worker.GetName()})
+	if err != nil {
 		return nil
 	}
-	var requests []reconcile.Request
-	for i := range nodes.Items {
-		if nodes.Items[i].Spec.WorkerNode != worker.GetName() {
-			continue
-		}
+	return requestsFor(nodes)
+}
+
+// nodesOnWorkers lists the storage nodes that run on any of the workers.
+func (r *StorageNodeReconciler) nodesOnWorkers(
+	ctx context.Context, workers []string, opts ...client.ListOption,
+) ([]simplyblockv1alpha2.StorageNode, error) {
+	var nodes simplyblockv1alpha2.StorageNodeList
+	if err := r.List(ctx, &nodes, opts...); err != nil {
+		return nil, fmt.Errorf("list the nodes of workers %v: %w", workers, err)
+	}
+	return slices.DeleteFunc(nodes.Items, func(node simplyblockv1alpha2.StorageNode) bool {
+		return !slices.Contains(workers, node.Spec.WorkerNode)
+	}), nil
+}
+
+// requestsFor asks for a reconcile of each of the nodes.
+func requestsFor(nodes []simplyblockv1alpha2.StorageNode) []reconcile.Request {
+	requests := make([]reconcile.Request, 0, len(nodes))
+	for i := range nodes {
 		requests = append(requests, reconcile.Request{
-			NamespacedName: client.ObjectKeyFromObject(&nodes.Items[i]),
+			NamespacedName: client.ObjectKeyFromObject(&nodes[i]),
 		})
 	}
 	return requests
@@ -295,21 +310,40 @@ func (r *StorageNodeReconciler) Reconcile(
 	// and takes a running one offline, and neither path can name the cause from
 	// what the control plane reports. It is announced before the branch because
 	// it is the same answer on both sides of it.
-	r.reportPodScheduling(ctx, &node, cluster)
+	unread := r.reportPodScheduling(ctx, &node, cluster)
 
+	result, err := r.provisionOrSync(ctx, &node, cluster)
+	if unread != nil {
+		logf.FromContext(ctx).Error(unread, "a refused pod could not be looked for; trying again",
+			"node", node.Name)
+		// A node whose provisioning has failed asks for no other pass, and the
+		// refusal that woke it does not come twice.
+		if err == nil && result.IsZero() {
+			result.RequeueAfter = nodeRetry
+		}
+	}
+	return result, err
+}
+
+// provisionOrSync runs the path the node's UUID chooses.
+func (r *StorageNodeReconciler) provisionOrSync(
+	ctx context.Context,
+	node *simplyblockv1alpha2.StorageNode,
+	cluster *simplyblockv1alpha2.StorageCluster,
+) (ctrl.Result, error) {
 	if node.Status.UUID == "" {
-		return r.provision(ctx, &node, cluster)
+		return r.provision(ctx, node, cluster)
 	}
 
 	// A cordoned worker takes its storage-node pod with it, so the node is taken
 	// down deliberately rather than killed underneath a running SPDK process. The
 	// window is raised before the status sync, because a node whose host is going
 	// away should not first be reported healthy.
-	if raised, err := r.raiseMaintenance(ctx, &node); err != nil || raised {
+	if raised, err := r.raiseMaintenance(ctx, node); err != nil || raised {
 		return ctrl.Result{RequeueAfter: nodeAdvance}, err
 	}
 
-	return r.syncStatus(ctx, &node, cluster)
+	return r.syncStatus(ctx, node, cluster)
 }
 
 // cluster resolves the node's parent. A node whose cluster does not exist is held
