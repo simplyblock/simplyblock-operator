@@ -116,7 +116,12 @@ cluster has a worker for every storage process, and one spare beyond the log
 processes (a log pod is replaced, new before old), and a *preferred* one where
 it does not (`fdb_placement.go`), and writes the cluster file into the ConfigMap
 `simplyblock-fdb-cluster-config` under the key `cluster-file`. The fault domain
-key is `kubernetes.io/hostname`, so a zone is a worker. The coordinators are DNS
+key is `kubernetes.io/hostname`, so a zone is a worker, unless the control plane
+names a failure-domain label (`spec.source.local.foundationDB.faultDomainLabel`):
+the zone is then the worker's failure domain, the window's maintenance mode and
+coordinator move are over that whole domain, the window still takes roles off
+and waits for the worker's own processes only, and of two windows on workers of
+one domain the last to end clears the zone. The coordinators are DNS
 names of the form `<pod>.simplyblock-fdb-cluster.<namespace>.svc.<dnsDomain>`,
 because the cluster is applied with `routing.defineDNSLocalityFields`.
 

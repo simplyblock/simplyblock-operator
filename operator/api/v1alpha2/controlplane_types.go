@@ -102,6 +102,23 @@ const (
 	// operator reports the database runs, not by the count last handed to it,
 	// so it turns True only once a grow has been carried out.
 	ControlPlaneConditionFaultTolerant = "FaultTolerant"
+	// ControlPlaneConditionFaultDomainApplied is written while
+	// spec.source.local.foundationDB.faultDomainLabel is set. True is a
+	// database whose fault domain is that label and whose workers all carry
+	// it. False is a label the workers do not support: one that was refused,
+	// the database keeping the fault domain it had, or one in use on a fleet
+	// that no longer supports it.
+	ControlPlaneConditionFaultDomainApplied = "FaultDomainApplied"
+
+	// ControlPlaneReasonFaultDomainLabel is FaultDomainApplied True.
+	ControlPlaneReasonFaultDomainLabel = "FaultDomainLabel"
+	// ControlPlaneReasonFaultDomainRefused is a label not applied to a running
+	// database, because a worker the database may run on does not carry it or
+	// the workers are in fewer domains than there are coordinators.
+	ControlPlaneReasonFaultDomainRefused = "FaultDomainRefused"
+	// ControlPlaneReasonFaultDomainUnsupported is a label in use that the
+	// workers stopped supporting, for the same two causes.
+	ControlPlaneReasonFaultDomainUnsupported = "FaultDomainUnsupported"
 
 	// ControlPlaneReasonReconciled is FoundationDBScaled True: the FoundationDB
 	// operator reports the generation it was given reconciled and the
@@ -183,7 +200,8 @@ type FoundationDBSpec struct {
 	//
 	// It has to select at least as many workers as
 	// spec.source.local.foundationDB.replicas, because the worker is the
-	// database's fault domain. The anti-affinity between processes of one class
+	// database's fault domain unless faultDomainLabel names another, in which
+	// case it has to select workers in that many domains. The anti-affinity between processes of one class
 	// is a preference rather than a requirement, so a narrower selector places
 	// the coordinators anyway, several to a worker, where one worker's loss
 	// takes more of them than the redundancy mode was configured to survive.
@@ -198,6 +216,33 @@ type FoundationDBSpec struct {
 	// and the rest of the control plane does not follow it there.
 	// +optional
 	Tolerations []corev1.Toleration `json:"tolerations,omitempty"`
+
+	// FaultDomainLabel is the Node label whose value is the database's fault
+	// domain. It is optional, and it is for a deployment whose storage cluster
+	// runs in failure-domain mode (enableFailureDomains) on a fleet spread over
+	// zones, racks, or power feeds: name the label that cluster's failure
+	// domains are read from, topology.kubernetes.io/zone unless discovery was
+	// told another. Unset, the fault domain is the worker, which is right for
+	// every other deployment. Nothing sets it for you.
+	//
+	// With it, each process reads the label of the Node it runs on, FoundationDB
+	// keeps the copies of its data and of its log in different domains, and the
+	// coordinators are one to a domain, so the loss of a whole domain is one
+	// loss. Without it, two workers of one domain can hold two of three
+	// processes of a class and two of three coordinators, and the loss of that
+	// domain stops the control plane for as long as it lasts.
+	//
+	// Every worker the database may run on has to carry the label, and those
+	// workers have to be in at least as many domains as
+	// spec.source.local.foundationDB.replicas. Otherwise the label is refused:
+	// an install stops before it creates the database, and a running database
+	// keeps the fault domain it has; either way the message names the workers
+	// without the label, and the FaultDomainApplied condition is False.
+	// Setting or changing it on a running control plane restarts every
+	// database process, one at a time.
+	// +kubebuilder:validation:MaxLength=317
+	// +optional
+	FaultDomainLabel string `json:"faultDomainLabel,omitempty"`
 }
 
 // ControlPlaneTLSVersion is the lowest TLS protocol version a server accepts.

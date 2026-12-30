@@ -414,6 +414,16 @@ func (r *ControlPlaneReconciler) performInstallStep(
 		return r.awaitLocalStorage(ctx, cp)
 
 	case stepApplyingFoundationDB:
+		// Checked before the database exists and not after: a running database
+		// that loses a domain is one to keep reconciling, not one to hold.
+		if health, err := readFoundationDB(ctx, r.Client, cp.Namespace); err != nil {
+			return false, "", err
+		} else if !health.found {
+			held, err := fdbFaultDomainShortfall(ctx, r.Client, cp)
+			if err != nil || held != "" {
+				return false, held, err
+			}
+		}
 		spread, err := decideFDBSpread(ctx, r.Client, cp, coordinatorCount(foundationDBSpecOf(cp)))
 		if err != nil {
 			return false, "", err
@@ -467,10 +477,17 @@ func (r *ControlPlaneReconciler) steadyState(
 	if err != nil {
 		return ctrl.Result{}, err
 	}
-	if err := r.applySized(ctx, cp, scale.apply); err != nil {
+	// So is its fault domain: a label the workers do not support is refused,
+	// and everything is rendered with the one the database runs.
+	domain, err := decideFDBFaultDomain(ctx, r.Client, cp)
+	if err != nil {
+		return ctrl.Result{}, err
+	}
+	if err := r.applySized(ctx, withFaultDomainLabel(cp, domain.label), scale.apply); err != nil {
 		return ctrl.Result{}, err
 	}
 	r.announceScale(cp, scale)
+	r.announceFaultDomain(cp, domain)
 
 	// An installed control plane is reached on the Service this install created,
 	// so there is no token to present -- and, where it serves TLS, the CA this
@@ -515,7 +532,9 @@ func (r *ControlPlaneReconciler) steadyState(
 		probed:       true,
 		installed:    true,
 		peerAPI:      peer,
-		conditions:   scaleConditions(cp, scale),
+		conditions:   append(scaleConditions(cp, scale), domain.conditions()...),
+		// A control plane that names no label carries no word on one.
+		staleConditions: domain.staleConditions(),
 	})
 }
 
@@ -644,6 +663,8 @@ type statusUpdate struct {
 	// keeping its transition time where nothing but the time changed. A pass
 	// that computed none leaves the conditions as they are.
 	conditions []metav1.Condition
+	// staleConditions are the condition types taken off the status.
+	staleConditions []string
 }
 
 // publish writes the conclusion of one pass.
@@ -672,6 +693,9 @@ func (r *ControlPlaneReconciler) publish(
 		for _, condition := range update.conditions {
 			condition.ObservedGeneration = cp.Generation
 			meta.SetStatusCondition(&status.Conditions, condition)
+		}
+		for _, conditionType := range update.staleConditions {
+			meta.RemoveStatusCondition(&status.Conditions, conditionType)
 		}
 	})
 }

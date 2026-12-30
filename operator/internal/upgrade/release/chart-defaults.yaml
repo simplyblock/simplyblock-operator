@@ -1131,6 +1131,22 @@ controlplane:
     # workers be added in parallel during expansion. Select at least three workers for `double` and
     # five for `triple`. Empty places them with the rest of the control plane.
     nodeSelector: {}
+    # The Node label the database spreads over, for a cluster in failure-domain
+    # mode on workers in zones, racks, or power feeds. Empty spreads it over the
+    # workers, which is right for every other cluster.
+    #
+    # With it, each database process takes the label's value on its worker as
+    # its zone, so the copies of the data and the coordinators are kept in
+    # different domains and the loss of a whole domain is one loss. Every worker
+    # the database may run on has to carry the label, in at least as many
+    # domains as redundancyMode asks for coordinators. Otherwise the install
+    # waits, naming the workers without it, until they are labeled.
+    #
+    #   faultDomainLabel: topology.kubernetes.io/zone
+    # -- Node label whose value is the FoundationDB fault domain, for example
+    # `topology.kubernetes.io/zone`. Every worker the database may run on must carry it. Empty spreads
+    # the database over the workers.
+    faultDomainLabel: ""
     # What the database's own processes tolerate. Empty leaves them with the
     # tolerations the rest of the control plane has (controlplane.tolerations).
     # Stated, these replace those for the database rather than adding to them,
