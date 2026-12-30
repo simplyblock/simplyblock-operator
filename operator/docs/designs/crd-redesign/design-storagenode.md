@@ -900,7 +900,8 @@ An object held in `AwaitingSlot` because of the add in flight is not ranked agai
 the workers that wait for a slot, so a free slot goes to the next of them. The
 step's deadline is moved while it is held. An object whose slot still has the
 backend node of another object, one that is being removed for example, holds in
-`AwaitingSlot` as well until that node is `Removed`.
+`AwaitingSlot` as well until that node is `Removed`. It gives back a node-add slot
+it holds, is not ranked, and does not ask again for an add that made that node.
 
 **A worker that goes away mid-add is waited for, not counted against.** The
 storage pool's MachineConfig is applied by rebooting the machine, so the first
@@ -1033,7 +1034,9 @@ A backend node that another `StorageNode` manages is left out of the match as
 well, and the slot of that object with it: position is counted among the nodes
 nobody manages and the slots without one. A replacement would otherwise be given
 the node of the worker's other slot, which has moved up to the first position. A
-slot whose node was removed and has no replacement is not counted either.
+slot whose node was removed and has no replacement is not counted either, unless
+the object has queued for an add: one add creates every node the worker is short
+of, that slot's included.
 
 Two triggers reach the step. A Secret named `simplyblock-{cluster}-upgrade`
 declares that this deployment is being adopted wholesale, which is the migration

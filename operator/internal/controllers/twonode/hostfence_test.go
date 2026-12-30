@@ -291,7 +291,8 @@ func TestARemovedNodeBesideItsReplacementIsNotArbitrated(t *testing.T) {
 // removed, although only one node of the cluster is left, and the cluster's
 // status stops naming it. Another object that names the worker does not keep
 // them there: a replacement without a backend node, or a node of another
-// cluster. Another cluster that fences the worker does.
+// cluster. A node of another arbitrated cluster does, because the fence may be
+// that cluster's: it writes the taint before its status says so.
 //
 // Regression: the reviews of simplyblock-operator#1327. The removed node was
 // left out of the list the withdrawal walks, so its worker stayed tainted
@@ -305,14 +306,18 @@ func TestTheWorkerOfARemovedNodeIsNotLeftFenced(t *testing.T) {
 	}
 	otherNode := on("elsewhere", "sn-other", "other")
 	otherNode.Status.UUID = "id-other"
-	otherCluster := func(fenced ...string) *simplyblockv1alpha2.StorageCluster {
+	otherRemoved := otherNode.DeepCopy()
+	otherRemoved.Status.Phase = simplyblockv1alpha2.StorageNodePhaseRemoved
+	otherCluster := func(arbitrated bool) *simplyblockv1alpha2.StorageCluster {
 		return &simplyblockv1alpha2.StorageCluster{
 			ObjectMeta: metav1.ObjectMeta{Name: "other", Namespace: "elsewhere"},
-			Status: simplyblockv1alpha2.StorageClusterStatus{
-				Arbitration: &simplyblockv1alpha2.ArbitrationStatus{FencedNodes: fenced},
+			Spec: simplyblockv1alpha2.StorageClusterSpec{
+				ClusterMode: simplyblockv1alpha2.ClusterModeDual, EnableArbitration: ptr.To(arbitrated),
 			},
 		}
 	}
+	stillReported := otherCluster(true)
+	stillReported.Status.Arbitration = &simplyblockv1alpha2.ArbitrationStatus{FencedNodes: []string{workerB}}
 	for _, tc := range []struct {
 		name   string
 		beside []client.Object
@@ -320,8 +325,9 @@ func TestTheWorkerOfARemovedNodeIsNotLeftFenced(t *testing.T) {
 	}{
 		{"nothing else on the worker", nil, false},
 		{"a replacement without a backend node", []client.Object{on(ns, "sn-b-r1", "edge")}, false},
-		{"a node of another cluster", []client.Object{otherNode, otherCluster()}, false},
-		{"another cluster fences the worker", []client.Object{otherNode, otherCluster(workerB)}, true},
+		{"a node of a cluster without arbitration", []client.Object{otherNode, otherCluster(false)}, false},
+		{"a removed node of another arbitrated cluster", []client.Object{otherRemoved, stillReported}, false},
+		{"a node of another arbitrated cluster", []client.Object{otherNode, otherCluster(true)}, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			ctx := context.Background()
@@ -351,7 +357,7 @@ func TestTheWorkerOfARemovedNodeIsNotLeftFenced(t *testing.T) {
 			taint, cond := fencedTaint(t, c, workerB), storageFenced(t, c, workerB)
 			if tc.stays {
 				if taint == nil || cond == nil || cond.Status != corev1.ConditionTrue {
-					t.Errorf("taint %+v and condition %+v, want the fence of the other cluster kept", taint, cond)
+					t.Errorf("taint %+v and condition %+v, want them kept for the other cluster", taint, cond)
 				}
 				return
 			}

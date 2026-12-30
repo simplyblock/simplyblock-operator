@@ -15,6 +15,8 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
+	"github.com/simplyblock/atlas/ptr"
+
 	simplyblockv1alpha2 "github.com/simplyblock/simplyblock-operator/api/v1alpha2"
 )
 
@@ -23,53 +25,55 @@ import (
 //
 // A removed node is not one of the cluster's: its object keeps the UUID it had
 // and the worker it ran on, and the worker may run the node that replaced it.
-// Until that one has a backend node of its own, nothing follows the fence of the
-// worker, and what this controller put there is withdrawn by the removed node.
+// Until a node with a backend node of its own is there, nothing follows the
+// fence of the worker, and what this controller put on it is withdrawn by the
+// removed node. A node of another arbitrated cluster counts as well: the fence
+// may be that cluster's, and it withdraws it itself.
 func (r *ArbitrationReconciler) storageNodes(
 	ctx context.Context, cluster *simplyblockv1alpha2.StorageCluster,
 ) (nodes, vacated []simplyblockv1alpha2.StorageNode, err error) {
 	var list simplyblockv1alpha2.StorageNodeList
-	if err := r.List(ctx, &list, client.InNamespace(cluster.Namespace)); err != nil {
+	if err := r.List(ctx, &list); err != nil {
 		return nil, nil, err
 	}
-	followed := map[string]bool{}
-	for _, n := range list.Items {
-		if n.Spec.ClusterRef != cluster.Name {
-			continue
-		}
-		if n.Status.Phase == simplyblockv1alpha2.StorageNodePhaseRemoved {
-			vacated = append(vacated, n)
-			continue
-		}
-		nodes = append(nodes, n)
-		followed[n.Spec.WorkerNode] = followed[n.Spec.WorkerNode] || n.Status.UUID != ""
-	}
-	sort.Slice(nodes, func(i, j int) bool { return nodes[i].Name < nodes[j].Name })
-	if len(vacated) == 0 {
-		return nodes, nil, nil
-	}
-
-	// A worker another cluster reports as fenced carries that cluster's fence.
 	var clusters simplyblockv1alpha2.StorageClusterList
 	if err := r.List(ctx, &clusters); err != nil {
 		return nil, nil, err
 	}
+	own := client.ObjectKeyFromObject(cluster)
+	arbitrated := map[client.ObjectKey]bool{own: true}
 	for i := range clusters.Items {
-		other := &clusters.Items[i]
-		if client.ObjectKeyFromObject(other) == client.ObjectKeyFromObject(cluster) || other.Status.Arbitration == nil {
-			continue
-		}
-		for _, worker := range other.Status.Arbitration.FencedNodes {
-			followed[worker] = true
-		}
-		for _, fence := range other.Status.Arbitration.HostFences {
-			followed[fence.Node] = true
+		if other := &clusters.Items[i]; arbitrationOn(other) {
+			arbitrated[client.ObjectKeyFromObject(other)] = true
 		}
 	}
+
+	followed := map[string]bool{}
+	for _, n := range list.Items {
+		of := client.ObjectKey{Namespace: n.Namespace, Name: n.Spec.ClusterRef}
+		removed := n.Status.Phase == simplyblockv1alpha2.StorageNodePhaseRemoved
+		if !removed && n.Status.UUID != "" && arbitrated[of] {
+			followed[n.Spec.WorkerNode] = true
+		}
+		switch {
+		case of != own:
+		case removed:
+			vacated = append(vacated, n)
+		default:
+			nodes = append(nodes, n)
+		}
+	}
+	sort.Slice(nodes, func(i, j int) bool { return nodes[i].Name < nodes[j].Name })
 	vacated = slices.DeleteFunc(vacated, func(n simplyblockv1alpha2.StorageNode) bool {
 		return followed[n.Spec.WorkerNode]
 	})
 	return nodes, vacated, nil
+}
+
+// arbitrationOn reports whether the two-node arbiter decides for a cluster.
+func arbitrationOn(cluster *simplyblockv1alpha2.StorageCluster) bool {
+	return cluster.Spec.ClusterMode == simplyblockv1alpha2.ClusterModeDual &&
+		ptr.BoolFromOrFalse(cluster.Spec.EnableArbitration)
 }
 
 // withdraw takes what this controller put on the nodes' workers off them.

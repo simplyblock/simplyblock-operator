@@ -314,6 +314,7 @@ func TestTheHigherSlotIsMatchedWhenTheLowerOneStaysEmpty(t *testing.T) {
 					SocketsToUse: []string{"0", "1"}, NodesPerSocket: ptr.To(shape.perSocket),
 				}
 				node.Spec.Slot = ptr.To(int32(1))
+				node.Status.Step.State = string(stepCheckingHost)
 				manages(t, r, node, "removed", 0, "removed-node", phase)
 
 				reading, found, err := r.matchBackendNode(context.Background(), node, cluster)
@@ -322,6 +323,42 @@ func TestTheHigherSlotIsMatchedWhenTheLowerOneStaysEmpty(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+// One add creates every node its worker is short of, so a node that has queued
+// for an add does not take the one that comes up for an empty lower slot.
+//
+// Regression: fourth review of simplyblock-operator#1327. The empty slot was
+// skipped here too, and the first node of the add went to the higher slot.
+func TestTheNodeAnAddMakesForALowerSlotIsNotTaken(t *testing.T) {
+	for _, tc := range []struct {
+		name, task string
+		step       nodeStep
+	}{
+		{"held for the add in flight", "", stepAwaitingSlot},
+		{"its answer was lost", "", stepPosting},
+		{"waiting for its add", "", stepResolving},
+		{"back from a reboot during its add", "task-1", stepCheckingHost},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			readings := []NodeReading{removedOn("removed-node", 4422), onSocket("lower-node", 0, 4430)}
+			r, node, cluster := aMatcher(t, readings)
+			cluster.Spec.StorageNodes = &simplyblockv1alpha2.StorageNodesSpec{NodesPerSocket: ptr.To(int32(2))}
+			node.Spec.Slot = ptr.To(int32(1))
+			node.Status.Step.State, node.Status.NodeAddTaskID = string(tc.step), tc.task
+			manages(t, r, node, "removed", 0, "removed-node", simplyblockv1alpha2.StorageNodePhaseRemoved)
+
+			reading, found, err := r.matchBackendNode(context.Background(), node, cluster)
+			if err != nil || found {
+				t.Fatalf("matched %q (found=%v, err=%v), want none yet", reading.UUID, found, err)
+			}
+			r.API = backendNodes{readings: append(readings, onSocket("higher-node", 0, 4440))}
+			reading, found, err = r.matchBackendNode(context.Background(), node, cluster)
+			if err != nil || !found || reading.UUID != "higher-node" {
+				t.Fatalf("matched %q (found=%v, err=%v), want higher-node", reading.UUID, found, err)
+			}
+		})
 	}
 }
 

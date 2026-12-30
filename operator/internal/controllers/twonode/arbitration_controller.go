@@ -28,8 +28,6 @@ import (
 	logf "sigs.k8s.io/controller-runtime/pkg/log"
 	"sigs.k8s.io/controller-runtime/pkg/predicate"
 
-	"github.com/simplyblock/atlas/ptr"
-
 	simplyblockv1alpha2 "github.com/simplyblock/simplyblock-operator/api/v1alpha2"
 )
 
@@ -140,7 +138,7 @@ func (r *ArbitrationReconciler) Reconcile(ctx context.Context, req ctrl.Request)
 	if err := r.withdraw(ctx, vacated); err != nil {
 		return ctrl.Result{}, err
 	}
-	if cluster.Spec.ClusterMode != simplyblockv1alpha2.ClusterModeDual || !ptr.BoolFromOrFalse(cluster.Spec.EnableArbitration) {
+	if !arbitrationOn(&cluster) {
 		// Off: withdraw what this controller put on the nodes.
 		if err := r.withdraw(ctx, nodes); err != nil {
 			return ctrl.Result{}, err

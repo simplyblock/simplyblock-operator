@@ -691,12 +691,14 @@ func (r *StorageNodeReconciler) awaitSlot(
 	if err != nil {
 		return stepAwaitingSlot, false, err
 	}
-	// The slot's node still runs under another object, which happens when this
-	// one is written by hand while that node is being removed. An add now would
-	// run beside it.
-	if other := slotFilledBy(node, siblings); other != "" {
+	adding := addInFlight(cluster)
+	waitsFor, filled := addWaitsFor(node, siblings, adding)
+	if filled {
+		if err := r.releaseSlot(ctx, node); err != nil {
+			return stepAwaitingSlot, false, err
+		}
 		return stepAwaitingSlot, false, blockedf(AwaitingSlot,
-			"node %s still runs in slot %d of worker %s", other, slotOf(node), node.Spec.WorkerNode)
+			"node %s still runs in slot %d of worker %s", waitsFor, slotOf(node), node.Spec.WorkerNode)
 	}
 
 	// A slot held for this worker settles this node's answer, whichever object
@@ -716,19 +718,15 @@ func (r *StorageNodeReconciler) awaitSlot(
 		return stepResolving, true, nil
 	}
 
-	// The slot is given back when the first node of an add is through, and the
-	// same add can still be creating the worker's next node. The tasks do not
-	// say which worker they are for, so any add in flight is waited for here
-	// before a second one is asked for beside the first. The node is out of the
-	// queue meanwhile, so its time in the queue does not run.
-	adding := addInFlight(cluster)
-	if adding && workerHasAnotherNode(node, siblings) {
+	// The node is out of the queue while it waits for the add in flight, so its
+	// time in the queue does not run.
+	if waitsFor != "" {
 		if err := r.moveDeadline(ctx, node, stepAwaitingSlot, awaitingSlotDeadline); err != nil {
 			return stepAwaitingSlot, false, err
 		}
 		return stepAwaitingSlot, false, blockedf(AwaitingSlot,
-			"worker %s already has a node, and the node add in flight may be the one creating this node",
-			node.Spec.WorkerNode)
+			"worker %s already has node %s, and the node add in flight may be the one creating this node",
+			node.Spec.WorkerNode, waitsFor)
 	}
 
 	if int32(len(held)) >= limit {
@@ -758,9 +756,10 @@ func (r *StorageNodeReconciler) awaitSlot(
 			// Not waiting for a slot yet, so not competing for this one.
 			continue
 		}
-		if adding && workerHasAnotherNode(sibling, siblings) {
-			// Held above until the add in flight is over, so it would leave the
-			// slot it was ranked first for unused.
+		if other, _ := addWaitsFor(sibling, siblings, adding); other != "" ||
+			sibling.Status.Phase == simplyblockv1alpha2.StorageNodePhaseFailed {
+			// It takes no slot, so it would leave the one it was ranked first
+			// for unused.
 			continue
 		}
 		if slices.Contains(holders, sibling.Spec.WorkerNode) {
@@ -803,27 +802,34 @@ func (r *StorageNodeReconciler) awaitSlot(
 	return stepPosting, true, nil
 }
 
-// workerHasAnotherNode reports whether another node of this node's worker has
-// claimed it, by an add or by its backend node.
-func workerHasAnotherNode(
-	node *simplyblockv1alpha2.StorageNode, siblings []simplyblockv1alpha2.StorageNode,
-) bool {
-	return slices.ContainsFunc(siblings, func(sibling simplyblockv1alpha2.StorageNode) bool {
-		return sibling.Name != node.Name && sibling.Spec.WorkerNode == node.Spec.WorkerNode &&
-			claimedWorker(&sibling)
-	})
-}
-
-// slotFilledBy names another object that has a backend node in this node's slot,
-// or is empty when none has. A removed node fills no slot.
-func slotFilledBy(node *simplyblockv1alpha2.StorageNode, siblings []simplyblockv1alpha2.StorageNode) string {
+// addWaitsFor names the node of the same worker that a node waits for before it
+// starts an add or asks for one again, or is empty when it waits for none.
+//
+// filled says that the other object's backend node is in this node's slot, as
+// when this object is written by hand while that node is being removed. There is
+// nothing to add until it has left.
+//
+// Otherwise, the wait is for the add in flight (adding). The slot is given back
+// when the first node of an add is through, and the same add can still be
+// creating the worker's next node. The tasks do not say which worker they are
+// for, so any add in flight is waited for before a second one is asked for
+// beside the first.
+func addWaitsFor(
+	node *simplyblockv1alpha2.StorageNode, siblings []simplyblockv1alpha2.StorageNode, adding bool,
+) (other string, filled bool) {
 	for i := range siblings {
-		if sibling := &siblings[i]; sibling.Status.UUID != "" && inTheSlotOf(sibling, node) &&
-			sibling.Spec.WorkerNode == node.Spec.WorkerNode {
-			return sibling.Name
+		sibling := &siblings[i]
+		if sibling.Name == node.Name || sibling.Spec.WorkerNode != node.Spec.WorkerNode || !claimedWorker(sibling) {
+			continue
+		}
+		if sibling.Status.UUID != "" && slotOf(sibling) == slotOf(node) {
+			return sibling.Name, true
+		}
+		if adding {
+			other = sibling.Name
 		}
 	}
-	return ""
+	return other, false
 }
 
 // claimedWorker reports whether an object has claimed its worker, which is the
@@ -922,6 +928,16 @@ func (r *StorageNodeReconciler) resolve(
 		return stepResolving, false, nil
 	}
 
+	siblings, err := r.clusterNodeObjects(ctx, node)
+	if err != nil {
+		return stepResolving, false, err
+	}
+	if _, filled := addWaitsFor(node, siblings, false); filled {
+		// The add did make the slot's node, and another object has it. Asked
+		// for again, the add would make none, without end.
+		return stepAwaitingSlot, true, r.releaseSlot(ctx, node)
+	}
+
 	held, err := r.heldSlots(ctx, cluster)
 	if err != nil {
 		return stepResolving, false, err
@@ -942,11 +958,6 @@ func (r *StorageNodeReconciler) resolve(
 				return stepResolving, false, nil
 			}
 			return stepResolving, false, r.moveDeadline(ctx, node, stepResolving, resolvingDeadline)
-		}
-		if inTheSlotOf(&other, node) {
-			// The holder's backend node is the one of this node's slot, so there
-			// is none left to ask for.
-			return stepResolving, false, nil
 		}
 		// A holder that has its backend node asks for nothing again, and one the
 		// control plane left in_creation keeps the slot with no step to bound
@@ -1045,7 +1056,8 @@ func (r *StorageNodeReconciler) resolveUUID(
 // against the slots that have none. Port order alone gives a replacement the
 // node of the worker's other slot, because the removed node has left the order
 // and the other one has moved up. A slot whose node was removed and has no
-// replacement is not in the order either, because no node is coming for it.
+// replacement is not in the order either, unless this node has queued for an add:
+// one add creates every node its worker is short of, that slot's included.
 func (r *StorageNodeReconciler) matchBackendNode(
 	ctx context.Context,
 	node *simplyblockv1alpha2.StorageNode,
@@ -1113,9 +1125,12 @@ func (r *StorageNodeReconciler) matchBackendNode(
 			waiting[at] = true
 		}
 	}
+	// A node that already ran is matched before it reaches the queue.
+	queued := node.Status.NodeAddTaskID != "" || slices.Contains(
+		[]nodeStep{stepAwaitingSlot, stepPosting, stepResolving}, nodeStep(node.Status.Step.State))
 	position := slot - firstSlot
 	for lower := firstSlot; lower < slot; lower++ {
-		if managed[lower] || vacated[lower] && !waiting[lower] {
+		if managed[lower] || vacated[lower] && !waiting[lower] && !queued {
 			position--
 		}
 	}

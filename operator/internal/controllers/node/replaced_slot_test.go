@@ -287,16 +287,72 @@ func TestASlotWhoseNodeStillRunsIsNotAddedAgain(t *testing.T) {
 	if next, done, err := r.awaitSlot(ctx, node, cluster); err != nil || !done || next != stepPosting {
 		t.Fatalf("awaitSlot once it is removed: %s, %v, %v, want %s", next, done, err, stepPosting)
 	}
+}
 
-	cluster.Status.ProvisioningSlots = nil
-	setHolder(t, r, old, "backend-1", 0)
-	old.Status.Phase = simplyblockv1alpha2.StorageNodePhaseProvisioning
-	if err := r.Status().Update(ctx, old); err != nil {
-		t.Fatalf("writing the other node: %v", err)
-	}
-	heldBy(cluster, old)
-	if next, done, err := r.resolve(ctx, node, cluster); err != nil || done || next != stepResolving {
-		t.Fatalf("resolve beside the slot's node in creation: %s, %v, %v, want to wait", next, done, err)
+// A node whose slot is filled by another object's node gives its node-add slot
+// back and asks for nothing again, whoever holds the slot of the worker.
+//
+// Regression: fourth review of simplyblock-operator#1327. The add of the first
+// object made the node, a second object for the same slot was matched to it, and
+// the first one saw no node and no add in flight and asked again without end.
+func TestANodeWhoseSlotWasFilledDoesNotRepeatItsAdd(t *testing.T) {
+	for _, holds := range []string{"itself", "the other object"} {
+		t.Run(holds+" holds the slot", func(t *testing.T) {
+			ctx := context.Background()
+			r, node, cluster, other := besideARunningNode(t)
+			other.Spec.Slot = nil
+			if err := r.Update(ctx, other); err != nil {
+				t.Fatalf("moving the other object into the slot: %v", err)
+			}
+			holder := node
+			if holds != "itself" {
+				holder = other
+				setHolder(t, r, other, "backend-1", 0)
+			}
+			hold := func() {
+				t.Helper()
+				cluster.Status.ProvisioningSlots = nil
+				heldBy(cluster, holder)
+				if err := r.Status().Update(ctx, cluster); err != nil {
+					t.Fatalf("recording the slot: %v", err)
+				}
+			}
+			ownSlots := func() (own int) {
+				t.Helper()
+				var stored simplyblockv1alpha2.StorageCluster
+				if err := r.Get(ctx, client.ObjectKeyFromObject(cluster), &stored); err != nil {
+					t.Fatalf("reading the cluster: %v", err)
+				}
+				for _, slot := range stored.Status.ProvisioningSlots {
+					if slot.Node == node.Name {
+						own++
+					}
+				}
+				return own
+			}
+
+			hold()
+			if next, done, err := r.resolve(ctx, node, cluster); err != nil || !done || next != stepAwaitingSlot {
+				t.Fatalf("resolve: %s, %v, %v, want %s", next, done, err, stepAwaitingSlot)
+			}
+			if ownSlots() != 0 {
+				t.Error("resolve left the node its slot")
+			}
+			if said := eventsOf(r); len(said) != 0 {
+				t.Errorf("the node said %q, want nothing about an add that made its node", said)
+			}
+
+			if err := r.Get(ctx, client.ObjectKeyFromObject(cluster), cluster); err != nil {
+				t.Fatalf("reading the cluster: %v", err)
+			}
+			hold()
+			if next, done, err := r.awaitSlot(ctx, node, cluster); done || next != stepAwaitingSlot || err == nil {
+				t.Fatalf("awaitSlot: %s, %v, %v, want it held", next, done, err)
+			}
+			if ownSlots() != 0 {
+				t.Error("awaitSlot left the node its slot")
+			}
+		})
 	}
 }
 
@@ -330,34 +386,57 @@ func TestTheHoldForAnAddInFlightDoesNotUseUpTheDeadline(t *testing.T) {
 	}
 }
 
-// A node held back because an add in flight may be its own takes no slot, so it
-// is not ahead of the workers that would.
+// A node that takes no slot however free one is does not stand ahead of the
+// workers that would: one held because an add in flight may be its own, one held
+// because another object's node fills its slot, and one that has failed.
 //
-// Regression: second review of simplyblock-operator#1327. The replacement on w1
-// waits for the add in flight and was still ranked first, so w2 waited behind it
-// with the slot free, for as long as a suspended task stayed in the window.
-func TestAHeldReplacementDoesNotKeepTheFreeSlot(t *testing.T) {
-	r, held, cluster, _ := besideARunningNode(t,
-		simplyblockv1alpha2.ClusterTask{ID: "task-1", Type: nodeAddTask, Status: taskSuspended})
-	other := waitingNode("w2")
-	worker := &corev1.Node{
-		ObjectMeta: metav1.ObjectMeta{Name: "w2"},
-		Status: corev1.NodeStatus{
-			Addresses:  []corev1.NodeAddress{{Type: corev1.NodeInternalIP, Address: "10.0.0.99"}},
-			Conditions: []corev1.NodeCondition{{Type: corev1.NodeReady, Status: corev1.ConditionTrue}},
-		},
-	}
-	for _, object := range []client.Object{worker, other} {
-		if err := r.Create(context.Background(), object); err != nil {
-			t.Fatalf("creating %s: %v", object.GetName(), err)
-		}
-	}
+// Regression: the reviews of simplyblock-operator#1327. The node on w1 waits for
+// something else and was still ranked first, so w2 waited behind it with the
+// slot free.
+func TestANodeThatTakesNoSlotDoesNotKeepTheFreeOne(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		tasks  []simplyblockv1alpha2.ClusterTask
+		filled bool
+		phase  simplyblockv1alpha2.StorageNodePhase
+	}{
+		{name: "an add is in flight", tasks: []simplyblockv1alpha2.ClusterTask{
+			{ID: "task-1", Type: nodeAddTask, Status: taskSuspended}}},
+		{name: "its slot is filled", filled: true},
+		{name: "it has failed", phase: simplyblockv1alpha2.StorageNodePhaseFailed},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx := context.Background()
+			r, first, cluster, sibling := besideARunningNode(t, tc.tasks...)
+			if tc.filled {
+				sibling.Spec.Slot = nil
+				if err := r.Update(ctx, sibling); err != nil {
+					t.Fatalf("moving the other object into the slot: %v", err)
+				}
+			}
+			first.Status.Phase = tc.phase
+			if err := r.Status().Update(ctx, first); err != nil {
+				t.Fatalf("writing the node on w1: %v", err)
+			}
+			other := waitingNode("w2")
+			worker := &corev1.Node{
+				ObjectMeta: metav1.ObjectMeta{Name: "w2"},
+				Status: corev1.NodeStatus{
+					Addresses:  []corev1.NodeAddress{{Type: corev1.NodeInternalIP, Address: "10.0.0.99"}},
+					Conditions: []corev1.NodeCondition{{Type: corev1.NodeReady, Status: corev1.ConditionTrue}},
+				},
+			}
+			for _, object := range []client.Object{worker, other} {
+				if err := r.Create(ctx, object); err != nil {
+					t.Fatalf("creating %s: %v", object.GetName(), err)
+				}
+			}
 
-	if next, done, _ := r.awaitSlot(context.Background(), held, cluster); done || next != stepAwaitingSlot {
-		t.Fatalf("awaitSlot of the replacement: %s, %v, want it held", next, done)
-	}
-	if next, done, err := r.awaitSlot(context.Background(), other, cluster); err != nil || !done || next != stepPosting {
-		t.Fatalf("awaitSlot of w2: %s, %v, %v, want %s: the slot is free", next, done, err, stepPosting)
+			next, done, err := r.awaitSlot(ctx, other, cluster)
+			if err != nil || !done || next != stepPosting {
+				t.Fatalf("awaitSlot of w2: %s, %v, %v, want %s: the slot is free", next, done, err, stepPosting)
+			}
+		})
 	}
 }
 
