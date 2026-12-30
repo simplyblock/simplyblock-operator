@@ -76,6 +76,9 @@ const (
 	// control plane to finish adding the last of them before it asks for the
 	// activation.
 	AwaitingNodeAdds = "AwaitingNodeAdds"
+	// AwaitingClusterRecovery is the expansion with every node online, waiting
+	// for the control plane to bring a suspended cluster back.
+	AwaitingClusterRecovery = "AwaitingClusterRecovery"
 	// ActivatedLate is a document that failed waiting for its nodes and whose
 	// nodes then came online: the activation it still owed was asked for.
 	ActivatedLate = "ActivatedLate"
@@ -83,8 +86,15 @@ const (
 	// ActivationRequested is the expansion having asked, which is the last thing
 	// a document does.
 	ActivationRequested = "ActivationRequested"
-	DeviceNotFound      = "DeviceNotFound"
-	DeviceClassMismatch = "DeviceClassMismatch"
+	// ActivationNotNeeded is the expansion finding its cluster activated
+	// already, so it asks for no activation.
+	ActivationNotNeeded = "ActivationNotNeeded"
+	// ActivationRequestTaken is an object under the name of the document's
+	// activation request that is not the document's, so the request cannot be
+	// raised until it is deleted.
+	ActivationRequestTaken = "ActivationRequestTaken"
+	DeviceNotFound         = "DeviceNotFound"
+	DeviceClassMismatch    = "DeviceClassMismatch"
 
 	// AwaitingApproval is the one that changes how the kind is used. A valid draft
 	// nobody has approved looks identical to a controller that has not noticed it,
