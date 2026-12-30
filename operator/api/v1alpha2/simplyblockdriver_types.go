@@ -400,6 +400,22 @@ type SimplyblockDriverSpec struct {
 	RemoteClusters []RemoteStorageCluster `json:"remoteClusters,omitempty"`
 }
 
+// RemoteStorageClusterSite is which site a remote storage cluster belongs to,
+// seen from this Kubernetes cluster.
+// +kubebuilder:validation:Enum=Local;Peer
+type RemoteStorageClusterSite string
+
+const (
+	// RemoteStorageClusterSiteLocal is this site's storage cluster, run by
+	// another Kubernetes cluster of the site: the storage host of a cluster
+	// that runs the CSI driver only.
+	RemoteStorageClusterSiteLocal RemoteStorageClusterSite = "Local"
+
+	// RemoteStorageClusterSitePeer is another site's storage cluster, on that
+	// site's own control plane.
+	RemoteStorageClusterSitePeer RemoteStorageClusterSite = "Peer"
+)
+
 // RemoteStorageCluster is a storage cluster whose control plane runs outside
 // this Kubernetes cluster, and which the CSI driver provisions volumes on.
 // +kubebuilder:validation:XValidation:rule="!has(self.caBundleSecretRef) || url(self.endpoint).getScheme() == 'https'",message="caBundleSecretRef requires an https endpoint"
@@ -425,6 +441,16 @@ type RemoteStorageCluster struct {
 	// and the endpoint must be an HTTPS URL.
 	// +optional
 	CABundleSecretRef *corev1.LocalObjectReference `json:"caBundleSecretRef,omitempty"`
+
+	// Site is which site the cluster belongs to, for disaster recovery between
+	// two sites that each run their own control plane. A cluster that runs the
+	// CSI driver only lists its own site's storage cluster as Local and the
+	// other site's as Peer: promoting a volume group of the Peer cluster then
+	// fails it over from the copies on this site's control plane, which is
+	// what a failover needs while the other site is unreachable. Unset: the
+	// cluster is used as named, on its own control plane.
+	// +optional
+	Site RemoteStorageClusterSite `json:"site,omitempty"`
 }
 
 // RemoteStorageClusterState is the outcome of the last check of a remote cluster.

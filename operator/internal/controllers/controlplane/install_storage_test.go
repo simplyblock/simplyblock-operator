@@ -27,7 +27,9 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
+	"sigs.k8s.io/controller-runtime/pkg/log"
 
+	"github.com/go-logr/logr/funcr"
 	"github.com/simplyblock/atlas/statemachine"
 
 	simplyblockv1alpha2 "github.com/simplyblock/simplyblock-operator/api/v1alpha2"
@@ -369,6 +371,99 @@ func TestTheDriversVolumesPlaceThePlugin(t *testing.T) {
 	terms := requiredTerms(&ds)
 	if len(terms) != 2 || len(terms[1].MatchFields) != 1 || terms[1].MatchFields[0].Values[0] != "old-worker" {
 		t.Fatalf("terms = %+v, want the placement and old-worker", terms)
+	}
+}
+
+// A holder the placement already selects gets no term of its own. Each term is
+// part of the pod template, so one for every FoundationDB volume would restart
+// the plugin on every node as each volume is provisioned (U-229).
+func TestAHolderThePlacementSelectsAddsNoTerm(t *testing.T) {
+	cp := localClassControlPlane()
+	cp.Spec.Source.Local.NodeSelector = map[string]string{"role": "cp"}
+	held := func(name, node string) *corev1.PersistentVolume {
+		return &corev1.PersistentVolume{
+			ObjectMeta: metav1.ObjectMeta{Name: name},
+			Spec: corev1.PersistentVolumeSpec{
+				PersistentVolumeSource: corev1.PersistentVolumeSource{CSI: &corev1.CSIPersistentVolumeSource{
+					Driver: LocalStorageDriverName, VolumeHandle: name,
+				}},
+				NodeAffinity: &corev1.VolumeNodeAffinity{Required: &corev1.NodeSelector{
+					NodeSelectorTerms: []corev1.NodeSelectorTerm{{MatchExpressions: []corev1.NodeSelectorRequirement{{
+						Key: localStorageTopologyKey, Operator: corev1.NodeSelectorOpIn, Values: []string{node},
+					}}}},
+				}},
+			},
+		}
+	}
+	placed := &corev1.Node{ObjectMeta: metav1.ObjectMeta{Name: "cp-1", Labels: map[string]string{"role": "cp"}}}
+	moved := &corev1.Node{ObjectMeta: metav1.ObjectMeta{Name: "old-worker", Labels: map[string]string{"role": "storage"}}}
+	r, _ := storageReconciler(t, cp, placed, moved, held("pvc-1", "cp-1"), held("pvc-2", "old-worker"))
+	ctx := context.Background()
+	if err := r.applyLocalStorage(ctx, cp); err != nil {
+		t.Fatal(err)
+	}
+	var ds appsv1.DaemonSet
+	if err := r.Get(ctx, client.ObjectKey{Namespace: testNamespace, Name: localStorageName}, &ds); err != nil {
+		t.Fatal(err)
+	}
+	terms := requiredTerms(&ds)
+	if len(terms) != 2 || len(terms[1].MatchFields) != 1 || terms[1].MatchFields[0].Values[0] != "old-worker" {
+		t.Fatalf("terms = %+v, want the placement and only old-worker, which it no longer selects", terms)
+	}
+}
+
+// A selector may ask for a label with an empty value, and a node without the
+// label reads as empty too. The term rendered from the selector needs the
+// label to be there, so a holder without it is not selected and keeps a term
+// of its own (U-230).
+func TestAHolderWithoutAnEmptyValuedLabelKeepsItsTerm(t *testing.T) {
+	cp := localClassControlPlane()
+	cp.Spec.Source.Local.NodeSelector = map[string]string{"example.com/control-plane": ""}
+	unlabeled := &corev1.Node{ObjectMeta: metav1.ObjectMeta{Name: "old-worker"}}
+	r, _ := storageReconciler(t, cp, unlabeled)
+	if got := r.holdersOutsidePlacement(context.Background(), cp, []string{"old-worker"}); len(got) != 1 {
+		t.Fatalf("outside = %v, want old-worker, which does not carry the label", got)
+	}
+	labeled := &corev1.Node{ObjectMeta: metav1.ObjectMeta{
+		Name: "cp-1", Labels: map[string]string{"example.com/control-plane": ""},
+	}}
+	r, _ = storageReconciler(t, cp, labeled)
+	if got := r.holdersOutsidePlacement(context.Background(), cp, []string{"cp-1"}); len(got) != 0 {
+		t.Fatalf("outside = %v, want none: the node carries the label", got)
+	}
+}
+
+// A holder whose Node cannot be read keeps its term, and the pass says why at
+// verbosity 1: kept silently, a term nobody expected had no explanation
+// (U-231).
+func TestAHolderWhoseNodeCannotBeReadKeepsItsTermAndSaysWhy(t *testing.T) {
+	cp := localClassControlPlane()
+	cp.Spec.Source.Local.NodeSelector = map[string]string{"role": "cp"}
+	r, _ := storageReconciler(t, cp)
+	var lines []string
+	ctx := log.IntoContext(context.Background(), funcr.New(func(_, args string) {
+		lines = append(lines, args)
+	}, funcr.Options{Verbosity: 1}))
+	if got := r.holdersOutsidePlacement(ctx, cp, []string{"gone-worker"}); len(got) != 1 {
+		t.Fatalf("outside = %v, want gone-worker, whose Node cannot be read", got)
+	}
+	if !slices.ContainsFunc(lines, func(line string) bool {
+		return strings.Contains(line, "gone-worker") && strings.Contains(line, "not found")
+	}) {
+		t.Fatalf("log = %q, want a line naming gone-worker and the error", lines)
+	}
+}
+
+// With either placement unconstrained the plugin runs everywhere and no
+// affinity is rendered, so no holder's Node is read to decide a term that is
+// never written (U-232).
+func TestAnUnconstrainedPlacementReadsNoHolderNodes(t *testing.T) {
+	cp := localClassControlPlane()
+	node := &corev1.Node{ObjectMeta: metav1.ObjectMeta{Name: "old-worker"}}
+	r, tr := storageReconciler(t, cp, node)
+	got := r.holdersOutsidePlacement(context.Background(), cp, []string{"old-worker"})
+	if len(got) != 1 || tr.read("Node") != 0 {
+		t.Fatalf("outside = %v with %d Node reads, want old-worker and no read", got, tr.read("Node"))
 	}
 }
 

@@ -163,7 +163,7 @@ func TestARepointLeavesAStoredEmptyListTakingEveryDevice(t *testing.T) {
 // A node stored with an empty list takes every device wherever it runs, so
 // moving it next to another cluster's list is a double claim.
 func TestAMigrationOfAStoredEmptyListClaimsEveryDeviceOfTheTarget(t *testing.T) {
-	other := aNodeOf("another-clusters-node", "another-cluster", opsTarget, "0000:09:00.0")
+	other := aNodeOf("another-clusters-node", opsOtherCluster, opsTarget, "0000:09:00.0")
 	r, apiClient := anOpsWorld(t, aControlPlane(), aWorker(opsTarget, true), other)
 	storingAnEmptyList(t, apiClient)
 
@@ -177,9 +177,9 @@ func TestAMigrationOfAStoredEmptyListClaimsEveryDeviceOfTheTarget(t *testing.T) 
 // worker, so a restart adding one there is stopped.
 func TestAStoredEmptyListOfAnotherClusterClaimsEveryDevice(t *testing.T) {
 	otherCluster := &simplyblockv1alpha2.StorageCluster{
-		ObjectMeta: metav1.ObjectMeta{Name: "another-cluster", Namespace: opsNamespace},
+		ObjectMeta: metav1.ObjectMeta{Name: opsOtherCluster, Namespace: opsNamespace},
 	}
-	other := storedWithAnEmptyList(t, aNodeOf("another-clusters-node", "another-cluster", opsWorker))
+	other := storedWithAnEmptyList(t, aNodeOf("another-clusters-node", opsOtherCluster, opsWorker))
 	api := aControlPlane().reporting(nodeStatusOffline)
 	r, apiClient := anOpsWorld(t, api, otherCluster, other)
 	listingDevices(t, apiClient, "0000:02:00.0")

@@ -7,8 +7,9 @@
 //
 // On CREATE it refuses a migration or a restart whose devices are not the
 // cluster's class or are listed by another node of the worker they land on
-// (admitMigration, admitRestart), and a migration of a node naming its disks by
-// their identity that names no device for the target.
+// (admitMigration, admitRestart), a migration of a node naming its disks by
+// their identity that names no device for the target, and a migration onto a
+// worker where a node of the cluster holds the moved node's slot.
 //
 // The operation's finalizer is the other half of this, and it is the weaker
 // half: it releases the node's lock and aborts the fan-out, but it runs only on
@@ -146,6 +147,17 @@ func (v *StorageNodeOpsValidator) admitCreate(ctx context.Context, req admission
 // (nodecontroller.RelocationRefusal), and they are not counted as brought
 // (nodecontroller.RelocationClaim).
 //
+// A target on which a node of the cluster holds the moved node's slot is
+// refused too (nodecontroller.SlotRefusal). That is the case the node list
+// shows, refused before an operation object exists, and no more: a node that
+// is being deleted or removed, or that an operation holds, may be gone by the
+// time this migration has its node's lock, and is not refused over. The nodes
+// other migrations are bringing there, and the order among migrations created
+// together, are read by the operation's controller in Preparing, whose answer
+// is the one that counts: an admitted migration is still judged there, and
+// refused when the node is still on the target. A migration onto the worker the
+// node is on moves nothing and is not asked.
+//
 // It runs on create because past it there is no refusing: a migration at
 // Promoting has no abort edge, and the re-point that writes the merged list is
 // the operator's.
@@ -159,6 +171,15 @@ func (v *StorageNodeOpsValidator) admitMigration(
 	}
 	if refusal := nodecontroller.RelocationRefusal(node, cluster, params.TargetWorkerNode, params.NewSsdPcie); refusal != "" {
 		return admission.Denied(refusal)
+	}
+	if node.Spec.WorkerNode != params.TargetWorkerNode {
+		var nodes simplyblockv1alpha2.StorageNodeList
+		if err := v.Client.List(ctx, &nodes, client.InNamespace(node.Namespace)); err != nil {
+			return admission.Errored(http.StatusInternalServerError, err)
+		}
+		if refusal := nodecontroller.SlotRefusal(nodes.Items, node, params.TargetWorkerNode); refusal != "" {
+			return admission.Denied(refusal)
+		}
 	}
 
 	// A node that lists no device takes every eligible device wherever it

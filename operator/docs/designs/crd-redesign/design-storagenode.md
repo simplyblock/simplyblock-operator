@@ -2294,6 +2294,130 @@ not on OpenShift and is not waited on. A target that is not `Ready` is refused
 before it has been labeled and waited on after, because the reboot is the
 preparation.
 
+**`Preparing` refuses a target on which the node's slot is taken, and waits for
+a slot another Migrate is still preparing for.** A relocation re-points the
+worker and leaves `spec.slot` as it was, so the target has to have that slot
+free, and a free slot of another number is no room for the node. The slot is
+taken by a node of the cluster that names the target in the same slot, and by
+one that another Migrate past `Preparing` is moving there, because a node is
+re-pointed only once it has arrived. A node in phase `Removed` runs nothing on
+its worker and fills no slot. A node that is being deleted still does, until its
+removal has succeeded.
+
+A node on the target that is on its way off it refuses the Migrate like any
+other: one that another Migrate is taking to another worker holds the slot until
+it has arrived there, and one that a Remove is removing, or that is in phase
+`Removing` or being deleted, holds it until it is removed. The refusal names
+what is taking the node off and says that the migration can be created again
+once the node has left. The Migrate does not wait for it. Whether and when the
+node leaves is another operation's to decide, and nothing records that the slot
+is then this Migrate's.
+
+Of two Migrates that are both preparing for one slot, the one that started first
+keeps it: `status.startedAt` decides, and the object names when the two are
+equal, so a Migrate waiting in `Preparing` is never held up by one created after
+it. An operation is under way from the moment it takes its node's lock, which is
+when the start is written, and its first step is written after that, so one that
+has started and shows no step yet counts as preparing. The Migrate that started
+later waits in `Preparing`, with the reason `TargetSlotHeld` and a message of
+one sentence that names the slot, the node, and the operation it waits for, and
+it has not written or labeled the target. It is not failed, because the first may end in `Preparing`
+for a reason of its own, and the slot is then free: the one that waited goes on.
+When the first reaches `Relocating`, its restart has been asked of the control
+plane, the slot is that node's whenever either started, and the one that waited
+fails.
+
+The wait has two limits, and the message states neither: it is kept short enough
+to read in `kubectl get`, and this section is where they are described. The wait
+runs inside the deadline of the waiting Migrate's own `Preparing`, which is not
+moved for it: when the first uses up the whole of its step, the one that waited
+fails on its own deadline, with the wait as its last message, and has to be
+created again. And it does not undo what the waiting Migrate has put on the
+target. A Migrate normally waits from its first pass, before it has written or
+labeled anything. One whose earlier pass did not read the first Migrate yet has
+labeled the target and written its entry by the time it waits, and the worker
+keeps the storage-plane label and the configuration entry while it does.
+
+The start that decides the order is written once, when the operation takes its
+node's lock. A pass that read a copy of the operation from before the start
+leaves the recorded start as it is.
+
+The target is refused before it is written or labeled on the first pass. The
+question is asked again on every pass of `Preparing`, so a refusal can also come
+after an earlier pass labeled the target, and the message says what that pass
+left there. It names the slot, the worker, the cluster, and what holds the slot.
+The control plane refuses such a restart as well, for want of a free group of
+cores, and the operation does not rely on that: by then the restart call has
+been made, and what becomes of the node is the control plane's to decide.
+
+The admission webhook refuses the plain case when the operation is created: a
+node of the cluster that names the target in the moved node's slot, is not
+`Removed`, and is there to stay. Admission asks when the operation is created
+and the controller asks when it starts, after it has waited for its node's lock,
+so a Migrate created to run once the slot's node has left is admitted. A node
+may leave when it is being deleted, is in phase `Removing`, or has a
+`status.activeOpsRef`: the node does not say which operation holds it, and a
+Remove or a Migrate away is among them. The webhook reads the nodes and not the
+operations. Admission is no promise: the Migrate is judged in `Preparing`, and
+is refused there when the node is still on the target, leaving or not.
+
+The check reads the objects, from a cache. A node the control plane runs on a
+worker its object does not name, a node of another cluster on the target, and a
+Migrate whose start the cache does not show yet are left to the control plane's
+refusal. The slot has no record of who holds it, and each Migrate works that out
+from the lists it reads.
+**A target that was prepared and that no node came to leaves the storage plane
+again.** `Preparing` labels the target, and the label is what starts the agent
+pod there. An operation that is aborted, fails, or is deleted in that step has
+moved no node, so the label is removed once it has ended.
+
+The label a Migrate writes is marked on the worker `Node`, with the annotation
+`storage.simplyblock.io/prepared-by-migrate` naming the cluster as
+`namespace/name`. The mark is written by the same update that adds the label,
+so it exists exactly when a Migrate put the worker into the storage plane. Only
+a worker that carried no storage-plane label is marked. One that carried this
+cluster's label before, or another cluster's, is not marked and is never taken
+out: it is there for a reason of its own, and on OpenShift taking it out reboots
+it.
+
+The workload pass of the cluster removes the label, and not the operation that
+ends. Whether a worker still needs the label is a question about the cluster,
+and the passes of one cluster run one at a time. The pass runs when a Migrate
+appears, changes phase, or is deleted, and again after one minute while a marked
+worker is still waited on. The release runs whatever becomes of the rest of the
+pass: a pass that has nothing to build yet, waits on its supercluster, or fails
+on another object still releases. It reads the cluster's storage workers, its
+nodes, and the operations from the API server, and for each marked worker:
+
+- keeps the label and the mark while a Migrate of one of this cluster's nodes
+  that has not ended is aimed at the worker, started or still queued. A Migrate
+  whose `StorageNode` is gone counts for every cluster of the namespace until
+  it has ended,
+- keeps the label and removes the mark when a `StorageNode` of the cluster names
+  the worker, a node that is being deleted included, because the label is that
+  node's from then on,
+- otherwise removes the label and the mark in one update of the worker, which is
+  refused if the worker changed since it was read and is then tried again.
+
+The mark is also removed by `Relocating`, before it makes the restart aimed at
+the target: from there on nothing is removed, because a restart may be on its
+way. It is not removed at the end of `Preparing`, because that step runs again
+when the write that advances it is refused or the operator restarts. The worker
+is read from the API server for this and written back at the version read. A
+worker found without the label there is labeled again, unmarked, and the restart
+waits a pass. `Preparing` itself is through only when the API server shows the
+label on the target. Of two Migrates aimed at one worker, the first to make its
+restart therefore ends the mark for both, and the label then stays if neither
+moves a node there.
+
+The configuration entry written for the target stays. Only the selector label is
+removed, and the slot labels of other clusters on the worker are not touched.
+
+On OpenShift the label moves the worker into the storage nodes' machine-config
+pool, which reboots it. An abort while `Preparing` waits on that first reboot
+removes a label the Migrate wrote, which moves the worker back and starts a
+second rollout and reboot of it.
+
 **`AwaitingNode` completes on where the node is, and not only on its status.** A
 relocation restart that fails leaves the node `offline`, and the control plane's
 own restart of an offline node brings it back where its record says it is, which
@@ -2698,7 +2822,7 @@ The phase-change events (`NodeOnline` to `BackendNodeMissing`) are raised once, 
 | The control plane is restarting the node                                                            | `Normal`  | `NodeRestarting`              | `StorageNode`    |
 | The control plane is removing the node, or has removed it                                           | `Normal`  | `NodeRemoving`, `NodeRemoved` | `StorageNode`    |
 | The control plane no longer reports the node, and the object goes back to provisioning              | `Warning` | `BackendNodeMissing`          | `StorageNode`    |
-| The node's pod reported a scheduling failure                                                        | `Warning` | `PodSchedulingFailed`         | `StorageNode`    |
+| The node's agent pod or SPDK pod cannot be scheduled                                                | `Warning` | `PodSchedulingFailed`         | `StorageNode`    |
 | The operation is waiting for another to release the node's lock                                     | `Normal`  | `OperationQueued`             | `StorageNodeOps` |
 | The operation is holding because the cluster is not ready                                           | `Warning` | `ClusterNotReady`             | `StorageNodeOps` |
 | The operation acquired the lock and started                                                         | `Normal`  | `OperationStarted`            | `StorageNodeOps` |

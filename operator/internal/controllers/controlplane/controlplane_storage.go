@@ -466,10 +466,11 @@ func localStorageAffinity(cp *simplyblockv1alpha2.ControlPlane, volumeNodes []st
 	if !maps.Equal(controlPlane, fdb) {
 		terms = append(terms, selectorTerm(fdb))
 	}
-	if len(volumeNodes) > 0 {
-		names := slices.Compact(slices.Sorted(slices.Values(volumeNodes)))
+	// One term for each holder. A requirement on metadata.name takes exactly
+	// one value, and the API server refuses the whole DaemonSet over a second.
+	for _, name := range slices.Compact(slices.Sorted(slices.Values(volumeNodes))) {
 		terms = append(terms, corev1.NodeSelectorTerm{MatchFields: []corev1.NodeSelectorRequirement{{
-			Key: "metadata.name", Operator: corev1.NodeSelectorOpIn, Values: names,
+			Key: "metadata.name", Operator: corev1.NodeSelectorOpIn, Values: []string{name},
 		}}})
 	}
 	return &corev1.Affinity{NodeAffinity: &corev1.NodeAffinity{

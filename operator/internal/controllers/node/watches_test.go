@@ -36,7 +36,7 @@ import (
 func TestAClusterEventWakesItsOwnNodes(t *testing.T) {
 	elsewhere := anOpsNode()
 	elsewhere.Name = "another-clusters-node"
-	elsewhere.Spec.ClusterRef = "another-cluster"
+	elsewhere.Spec.ClusterRef = opsOtherCluster
 	r, _ := aSteadyNode(t, aControlPlane(), elsewhere)
 
 	requests := r.nodesOf(context.Background(), anOpsCluster())
