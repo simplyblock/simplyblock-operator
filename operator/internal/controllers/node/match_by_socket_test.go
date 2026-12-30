@@ -192,10 +192,16 @@ func TestNoSocketListMeansSocketZero(t *testing.T) {
 	}
 }
 
-// removedOn is a reading of a node of worker-1 that was removed. The control
+// The backend nodes of a worker whose one node was removed and whose other runs.
+const (
+	removedNodeID = "removed-node"
+	runningNodeID = "running-node"
+)
+
+// removedOn is a reading of the node of worker-1 that was removed. The control
 // plane keeps listing it.
-func removedOn(uuid string, rpcPort int32) NodeReading {
-	reading := onSocket(uuid, 0, rpcPort)
+func removedOn(rpcPort int32) NodeReading {
+	reading := onSocket(removedNodeID, 0, rpcPort)
 	reading.Status = nodeStatusRemoved
 	return reading
 }
@@ -207,7 +213,7 @@ func removedOn(uuid string, rpcPort int32) NodeReading {
 // Regression: 2026-12-25, simplyblock-operator#1326.
 func TestANewObjectIsNotGivenTheRemovedNodeOfItsWorker(t *testing.T) {
 	reading, found := matchAtSlot(t,
-		[]NodeReading{removedOn("removed-node", 4420)},
+		[]NodeReading{removedOn(4420)},
 		[]string{"0"}, 0, 0)
 	if found {
 		t.Errorf("slot 0 was matched to %q, a node that was removed", reading.UUID)
@@ -218,13 +224,13 @@ func TestANewObjectIsNotGivenTheRemovedNodeOfItsWorker(t *testing.T) {
 // its slot.
 func TestARemovedNodeTakesNoPlaceInThePortOrder(t *testing.T) {
 	readings := []NodeReading{
-		removedOn("removed-node", 4420),
-		onSocket("running-node", 0, 4436),
+		removedOn(4420),
+		onSocket(runningNodeID, 0, 4436),
 	}
 	readings[0].Socket, readings[1].Socket = nil, nil
 
 	reading, found := matchAtSlot(t, readings, []string{"0"}, 0, 0)
-	if !found || reading.UUID != "running-node" {
+	if !found || reading.UUID != runningNodeID {
 		t.Errorf("slot 0 matched %q (found=%v), want the running node", reading.UUID, found)
 	}
 }
@@ -254,10 +260,10 @@ func TestAReplacementIsNotGivenTheNodeOfTheWorkersOtherSlot(t *testing.T) {
 		for replaced := range int32(2) {
 			for _, port := range []int32{4420, 4440} {
 				t.Run(fmt.Sprintf("%s, slot %d, port %d", shape.name, replaced, port), func(t *testing.T) {
-					readings := []NodeReading{
-						shape.reading(removedOn("removed-node", 4422)),
-						shape.reading(onSocket("running-node", 0, 4430)),
-					}
+					readings := make([]NodeReading, 0, 3)
+					readings = append(readings,
+						shape.reading(removedOn(4422)),
+						shape.reading(onSocket(runningNodeID, 0, 4430)))
 					r, node, cluster := aMatcher(t, readings)
 					cluster.Spec.StorageNodes = &simplyblockv1alpha2.StorageNodesSpec{
 						NodesPerSocket: ptr.To(shape.perSocket),
@@ -266,8 +272,8 @@ func TestAReplacementIsNotGivenTheNodeOfTheWorkersOtherSlot(t *testing.T) {
 						cluster.Spec.StorageNodes.SocketsToUse = []string{"0", "1"}
 					}
 					node.Spec.Slot = ptr.To(replaced)
-					manages(t, r, node, "running", 1-replaced, "running-node", simplyblockv1alpha2.StorageNodePhaseOnline)
-					manages(t, r, node, "removed", replaced, "removed-node", simplyblockv1alpha2.StorageNodePhaseRemoved)
+					manages(t, r, node, "running", 1-replaced, runningNodeID, simplyblockv1alpha2.StorageNodePhaseOnline)
+					manages(t, r, node, "removed", replaced, removedNodeID, simplyblockv1alpha2.StorageNodePhaseRemoved)
 
 					reading, found, err := r.matchBackendNode(context.Background(), node, cluster)
 					if err != nil || found {
@@ -305,7 +311,7 @@ func TestTheHigherSlotIsMatchedWhenTheLowerOneStaysEmpty(t *testing.T) {
 			simplyblockv1alpha2.StorageNodePhaseRemoved, simplyblockv1alpha2.StorageNodePhaseRemoving,
 		} {
 			t.Run(fmt.Sprintf("%s, %s", shape.name, phase), func(t *testing.T) {
-				readings := []NodeReading{removedOn("removed-node", 4422), onSocket("running-node", 0, 4430)}
+				readings := []NodeReading{removedOn(4422), onSocket(runningNodeID, 0, 4430)}
 				if !shape.reported {
 					readings[0].Socket, readings[1].Socket = nil, nil
 				}
@@ -315,10 +321,10 @@ func TestTheHigherSlotIsMatchedWhenTheLowerOneStaysEmpty(t *testing.T) {
 				}
 				node.Spec.Slot = ptr.To(int32(1))
 				node.Status.Step.State = string(stepCheckingHost)
-				manages(t, r, node, "removed", 0, "removed-node", phase)
+				manages(t, r, node, "removed", 0, removedNodeID, phase)
 
 				reading, found, err := r.matchBackendNode(context.Background(), node, cluster)
-				if err != nil || !found || reading.UUID != "running-node" {
+				if err != nil || !found || reading.UUID != runningNodeID {
 					t.Fatalf("matched %q (found=%v, err=%v), want running-node", reading.UUID, found, err)
 				}
 			})
@@ -337,14 +343,14 @@ func TestTheMatchIsTheSameOnEveryStep(t *testing.T) {
 		for _, task := range []string{"", "task-1"} {
 			t.Run(fmt.Sprintf("%s, task %q", step, task), func(t *testing.T) {
 				r, node, cluster := aMatcher(t,
-					[]NodeReading{removedOn("removed-node", 4422), onSocket("running-node", 0, 4430)})
+					[]NodeReading{removedOn(4422), onSocket(runningNodeID, 0, 4430)})
 				cluster.Spec.StorageNodes = &simplyblockv1alpha2.StorageNodesSpec{NodesPerSocket: ptr.To(int32(2))}
 				node.Spec.Slot = ptr.To(int32(1))
 				node.Status.Step.State, node.Status.NodeAddTaskID = string(step), task
-				manages(t, r, node, "removed", 0, "removed-node", simplyblockv1alpha2.StorageNodePhaseRemoved)
+				manages(t, r, node, "removed", 0, removedNodeID, simplyblockv1alpha2.StorageNodePhaseRemoved)
 
 				reading, found, err := r.matchBackendNode(context.Background(), node, cluster)
-				if err != nil || !found || reading.UUID != "running-node" {
+				if err != nil || !found || reading.UUID != runningNodeID {
 					t.Fatalf("matched %q (found=%v, err=%v), want running-node", reading.UUID, found, err)
 				}
 			})

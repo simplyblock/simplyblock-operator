@@ -299,7 +299,7 @@ func TestASlotTakenFromAStaleReadIsRefused(t *testing.T) {
 func TestASecondSocketDoesNotTakeASecondSlot(t *testing.T) {
 	first := waitingNode("w1")
 	second := waitingNode("w1")
-	second.Name = "c-w1-1"
+	second.Name = secondOnW1
 	cluster := slotCluster(2)
 	reconcilers := blindReconcilers(t, cluster, first, second)
 

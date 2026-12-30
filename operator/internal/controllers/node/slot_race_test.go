@@ -40,6 +40,9 @@ import (
 // aBackendClusterID is the id the control plane knows these fixtures' cluster by.
 const aBackendClusterID = "cluster-uuid"
 
+// secondOnW1 is the name of the node in the second slot of worker w1.
+const secondOnW1 = "c-w1-1"
+
 // waitingNode is a node that has reached AwaitingSlot and claimed nothing.
 func waitingNode(worker string) *simplyblockv1alpha2.StorageNode {
 	node := &simplyblockv1alpha2.StorageNode{

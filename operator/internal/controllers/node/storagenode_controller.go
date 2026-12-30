@@ -750,31 +750,7 @@ func (r *StorageNodeReconciler) awaitSlot(
 	// cache read different sets and each is alone in its own. The patch below is
 	// what holds the cap.
 	holders := slotHolders(held)
-	contenders := []string{node.Spec.WorkerNode}
-	for i := range siblings {
-		sibling := &siblings[i]
-		if sibling.Spec.WorkerNode == node.Spec.WorkerNode || claimedWorker(sibling) {
-			continue
-		}
-		if nodeStep(sibling.Status.Step.State) != stepAwaitingSlot {
-			// Not waiting for a slot yet, so not competing for this one.
-			continue
-		}
-		if other, _ := addWaitsFor(sibling, siblings, adding); other != "" ||
-			sibling.Status.Phase == simplyblockv1alpha2.StorageNodePhaseFailed {
-			// It takes no slot, so it would leave the one it was ranked first
-			// for unused.
-			continue
-		}
-		if slices.Contains(holders, sibling.Spec.WorkerNode) {
-			// Already holding one, and the free slots are counted net of it, so
-			// ranking against it would charge this node for the same add twice.
-			// A worker is still at this step for the pass between taking its slot
-			// and the transition out being written.
-			continue
-		}
-		contenders = append(contenders, sibling.Spec.WorkerNode)
-	}
+	contenders := waitingWorkers(node, siblings, holders, adding)
 	contenders = rankContenders(contenders, cluster, slices.Concat(siblings, []simplyblockv1alpha2.StorageNode{*node}), holders)
 
 	if rank := slices.Index(contenders, node.Spec.WorkerNode); int32(rank) >= available {
@@ -804,6 +780,39 @@ func (r *StorageNodeReconciler) awaitSlot(
 			"another node took the last free node-add slot first")
 	}
 	return stepPosting, true, nil
+}
+
+// waitingWorkers is the worker of a node and those of the siblings that compete
+// with it for the free node-add slots. holders are the workers that hold one.
+func waitingWorkers(
+	node *simplyblockv1alpha2.StorageNode, siblings []simplyblockv1alpha2.StorageNode, holders []string, adding bool,
+) []string {
+	contenders := []string{node.Spec.WorkerNode}
+	for i := range siblings {
+		sibling := &siblings[i]
+		if sibling.Spec.WorkerNode == node.Spec.WorkerNode || claimedWorker(sibling) {
+			continue
+		}
+		if nodeStep(sibling.Status.Step.State) != stepAwaitingSlot {
+			// Not waiting for a slot yet, so not competing for this one.
+			continue
+		}
+		if other, _ := addWaitsFor(sibling, siblings, adding); other != "" ||
+			sibling.Status.Phase == simplyblockv1alpha2.StorageNodePhaseFailed {
+			// It takes no slot, so it would leave the one it was ranked first
+			// for unused.
+			continue
+		}
+		if slices.Contains(holders, sibling.Spec.WorkerNode) {
+			// Already holding one, and the free slots are counted net of it, so
+			// ranking against it would charge this node for the same add twice.
+			// A worker is still at this step for the pass between taking its slot
+			// and the transition out being written.
+			continue
+		}
+		contenders = append(contenders, sibling.Spec.WorkerNode)
+	}
+	return contenders
 }
 
 // addWaitsFor names the node of the same worker that a node waits for before it

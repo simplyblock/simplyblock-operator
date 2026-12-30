@@ -65,7 +65,7 @@ func besideARunningNode(t *testing.T, tasks ...simplyblockv1alpha2.ClusterTask) 
 	r, node, cluster := aQueueWithABackendNode(t, nil)
 	cluster.Status.Tasks = tasks
 	sibling := addedNode("w1", "")
-	sibling.Name = "c-w1-1"
+	sibling.Name = secondOnW1
 	sibling.Spec.Slot = ptr.To(int32(1))
 	sibling.Status.Phase = simplyblockv1alpha2.StorageNodePhaseOnline
 	if err := r.Create(context.Background(), sibling); err != nil {
@@ -173,7 +173,7 @@ func TestASocketItsWorkersAddLeftOutWarnsAndQueuesForItsOwn(t *testing.T) {
 func TestASocketWaitsWhileItsWorkersAddHoldsTheSlot(t *testing.T) {
 	r, node, cluster := aQueueWithABackendNode(t, nil)
 	posted := waitingNode("w1")
-	posted.Name = "c-w1-1"
+	posted.Name = secondOnW1
 	posted.Spec.Slot = ptr.To(int32(1))
 	posted.Status.Step.State = string(stepResolving)
 	if err := r.Create(context.Background(), posted); err != nil {
@@ -234,7 +234,7 @@ func TestTheWaitForTheHolderOfTheSlotEnds(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			r, node, cluster := aQueueWithABackendNode(t, nil)
 			posted := waitingNode("w1")
-			posted.Name = "c-w1-1"
+			posted.Name = secondOnW1
 			posted.Spec.Slot = ptr.To(int32(1))
 			posted.Status.Step.State = string(stepResolving)
 			if err := r.Create(context.Background(), posted); err != nil {
