@@ -392,7 +392,11 @@ func provisioningGraph() statemachine.Config[nodeStep] {
 				// again, and asking is re-entering the step that posts. Without
 				// the edge the transition is refused and the retry the step
 				// exists for never happens.
-				To:      []nodeStep{stepPosting, stepAwaitingWorker},
+				//
+				// AwaitingSlot is an exit for the node that waited here on the add
+				// of another node of its worker and got none from it: the add it
+				// needs is its own, and it holds no slot for one.
+				To:      []nodeStep{stepPosting, stepAwaitingSlot, stepAwaitingWorker},
 				OnEnter: deadline[nodeStep](resolvingDeadline),
 			},
 			stepAwaitingWorker: {

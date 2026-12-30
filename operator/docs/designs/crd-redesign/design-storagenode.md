@@ -879,9 +879,19 @@ today.
 
 The sibling problem is what the `Posting` step also solves. One `POST` adds every
 socket of the worker, so the second socket's object must not post again. It reads
-its sibling's step rather than its `postedAt`: a sibling at `Posting` or beyond
-means the worker has been claimed, and the second object enters `Resolving`
-directly.
+the cluster's node-add slots rather than its sibling's `postedAt`: a slot another
+object holds for the worker means its add is under way, and the second object
+enters `Resolving` directly.
+
+A sibling that has its backend node is no add under way. A node that replaces a
+removed one beside a socket that still runs is owed an add of its own, and it
+queues in `AwaitingSlot` like any other, under the cap and the FoundationDB rule.
+The slot is given back when the first node of an add is through, while the same
+add may still be creating the worker's next one, so with a node add in flight
+anywhere in the cluster such an object holds in `AwaitingSlot` rather than asking
+for a second add beside it. An object the add left out returns from `Resolving` to
+`AwaitingSlot` with a `NodeAddGaveUp` event, because it holds no slot for the add
+it now needs.
 
 **A worker that goes away mid-add is waited for, not counted against.** The
 storage pool's MachineConfig is applied by rebooting the machine, so the first
@@ -904,9 +914,8 @@ adding it twice.
 having claimed its worker, so `nodeProvisioningBudget` stays closed and no second
 worker is handed a configuration change on top of a reboot already running — the
 same reason the cap exists at all. That is also why only the two steps that have
-claimed the worker divert into it: a claimed sibling on the same worker is read as
-an add that already happened and a reason to skip `Posting`, and a node that never
-posted must not be read that way. The steps before the claim wait where they are,
+claimed the worker divert into it: a node that never posted would count as claimed
+with no add behind it. The steps before the claim wait where they are,
 and `AwaitingSlot` declines to take a slot at all while its worker is away, which
 is what stops an add being posted against a machine that cannot answer it.
 
@@ -2769,7 +2778,6 @@ The phase-change events (`NodeOnline` to `BackendNodeMissing`) are raised once, 
 | Provisioning is held because the worker's API does not answer                                       | `Warning` | `HostUnreachable`             | `StorageNode`    |
 | Provisioning is held because no node-add slot is free                                               | `Normal`  | `AwaitingSlot`                | `StorageNode`    |
 | The worker is not Ready or is cordoned, so the step is held                                         | `Warning` | `WorkerAway`                  | `StorageNode`    |
-| The add of the worker's other node is over and left this one no node, so its own add is asked for   | `Normal`  | `WorkerAlreadyAdded`          | `StorageNode`    |
 | The worker came back and provisioning starts again                                                  | `Normal`  | `WorkerReturned`              | `StorageNode`    |
 | The node was adopted rather than added                                                              | `Normal`  | `NodeAdopted`                 | `StorageNode`    |
 | The node came online, or came back from Degraded, Offline or Failed (the message names which)       | `Normal`  | `NodeOnline`                  | `StorageNode`    |

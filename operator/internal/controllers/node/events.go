@@ -37,16 +37,6 @@ const (
 	// array is not registered yet.
 	AwaitingArray = "AwaitingArray"
 
-	// WorkerAlreadyAdded is a node asking for its own add after it waited on
-	// the add of another node of its worker: one add covers every socket of
-	// a worker, so that add was taken to be producing this node too. For a
-	// node that replaces a removed one it was not. The event is emitted when
-	// the wait ends without a node and no add is in flight, in place of
-	// NodeAddGaveUp, because no add of this node's own ever ran. An ordinary
-	// socket of a worker being added gets its node from that add and says
-	// nothing.
-	WorkerAlreadyAdded = "WorkerAlreadyAdded"
-
 	// WorkerAway is the machine this node is being added to being not Ready or
 	// cordoned, which is every MachineConfig reboot and every drain.
 	WorkerAway = "WorkerAway"

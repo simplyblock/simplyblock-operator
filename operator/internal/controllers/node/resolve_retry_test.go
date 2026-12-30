@@ -60,6 +60,10 @@ func aClusterWithTasks(tasks ...simplyblockv1alpha2.ClusterTask) *simplyblockv1a
 	}
 	cluster.Status.UUID = "cluster-uuid"
 	cluster.Status.Tasks = tasks
+	// The slot aResolvingNode took to post the add it is waiting on.
+	cluster.Status.ProvisioningSlots = []simplyblockv1alpha2.ProvisioningSlot{
+		{Worker: "worker-1", Node: "a-cluster-worker-1-0"},
+	}
 	return cluster
 }
 

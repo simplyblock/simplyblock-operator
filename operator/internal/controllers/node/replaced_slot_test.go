@@ -8,9 +8,8 @@
 // worker it ran on. Ranking the workers that wait for a node-add slot read the
 // domain of a worker off every node naming it, the removed one included, and a
 // worker added again under another domain was ranked under the old one. And a
-// replacement on a worker whose other socket still runs a node is sent to wait
-// for a node the earlier add of that worker is taken to be producing, with
-// nothing said about why.
+// replacement on a worker whose other socket still runs a node asks for an add
+// of its own, which counts against the cluster's cap like any other.
 
 package node
 
@@ -18,16 +17,24 @@ import (
 	"context"
 	"strings"
 	"testing"
+	"time"
 
+	corev1 "k8s.io/api/core/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/tools/events"
 	"k8s.io/utils/ptr"
+	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/client/fake"
+
+	"github.com/simplyblock/atlas/statemachine"
 
 	simplyblockv1alpha2 "github.com/simplyblock/simplyblock-operator/api/v1alpha2"
+	"github.com/simplyblock/simplyblock-operator/internal/controllers/testsupport"
 )
 
 // Regression: review of simplyblock-operator#1327. Worker w1 ran a node in
-// domain "old" that was removed, and is being added again in domain "new",
-// which already has a host. Worker w3 waits in domain "old", which has none
+// domain "old" that was removed, and is being added again in domain "new"
+// beside another host. Worker w3 waits in domain "old" with no host
 // left, and is the one the control plane takes first.
 func TestARemovedNodeDoesNotDecideItsWorkersFailureDomain(t *testing.T) {
 	replacement := waitingNodeIn("w1", "new")
@@ -78,68 +85,121 @@ func eventsOf(r *StorageNodeReconciler) []string {
 	}
 }
 
-// A replacement beside a running node of its worker is sent to wait on that
-// node's add, which is over and produced nothing for it. When it then asks for
-// its own add it says why, naming the other node, and does not report an add
-// that gave up: no add of its own ever ran.
-func TestAReplacementBesideARunningNodeOfItsWorkerSaysWhatItWaitsFor(t *testing.T) {
-	ctx := context.Background()
-	r, node, cluster, sibling := besideARunningNode(t)
+// A replacement beside a running node of its worker takes a node-add slot
+// before its add is asked for.
+//
+// Regression: review of simplyblock-operator#1327. The running node's UUID was
+// read as a claim on the worker, so the replacement went to Resolving and from
+// there to Posting, and no slot was ever taken for its add.
+func TestAReplacementBesideARunningNodeTakesASlot(t *testing.T) {
+	r, node, cluster, _ := besideARunningNode(t)
 
-	next, done, err := r.awaitSlot(ctx, node, cluster)
-	if err != nil {
-		t.Fatalf("awaitSlot: %v", err)
+	next, done, err := r.awaitSlot(context.Background(), node, cluster)
+	if err != nil || !done || next != stepPosting {
+		t.Fatalf("awaitSlot: %s, %v, %v, want %s: a slot is free", next, done, err, stepPosting)
 	}
-	if !done || next != stepResolving {
-		t.Fatalf("the node was sent to %s, want %s as before", next, stepResolving)
-	}
-	next, done, err = r.resolve(ctx, node, cluster)
-	if err != nil {
-		t.Fatalf("resolve: %v", err)
-	}
-	if !done || next != stepPosting {
-		t.Fatalf("the node was sent to %s, want %s: no add is in flight", next, stepPosting)
-	}
-
-	said := strings.Join(eventsOf(r), "\n")
-	if strings.Count(said, WorkerAlreadyAdded) != 1 || !strings.Contains(said, sibling.Name) {
-		t.Errorf("the events are %q, want one %s naming %s", said, WorkerAlreadyAdded, sibling.Name)
-	}
-	if strings.Contains(said, NodeAddGaveUp) {
-		t.Errorf("the events are %q: the node reports an add that gave up, and it had none", said)
+	if held := cluster.Status.ProvisioningSlots; len(held) != 1 || held[0].Node != node.Name {
+		t.Errorf("the slots held are %v, want the one of %s", held, node.Name)
 	}
 }
 
-// The add of another worker is in flight while the replacement waits. It says
-// nothing while it waits, and says why it asks once that add is over. Decided
-// when the wait began, by whether any add of the cluster was in flight, the
-// replacement said nothing at all and then reported an add that gave up.
-func TestAReplacementWaitingBehindAnotherWorkersAddStillSaysWhy(t *testing.T) {
+// With the one slot taken by another worker, whose add has not been posted or
+// is not in the mirrored tasks yet, the replacement waits for it.
+func TestAReplacementBesideARunningNodeWaitsForTheCap(t *testing.T) {
+	r, node, cluster, _ := besideARunningNode(t)
+	other := waitingNode("w2")
+	if err := r.Create(context.Background(), other); err != nil {
+		t.Fatalf("creating the node of the other worker: %v", err)
+	}
+	heldBy(cluster, other)
+
+	next, done, err := r.awaitSlot(context.Background(), node, cluster)
+	if done || next != stepAwaitingSlot || err == nil || !strings.Contains(err.Error(), "w2") {
+		t.Fatalf("awaitSlot: %s, %v, %v, want to wait for the slot of w2", next, done, err)
+	}
+}
+
+// The slot of a worker's add is given back when its first node is through, and
+// the add can still be creating the node of the next socket then. No second
+// add is asked for beside it: the node waits where it is until the add is over,
+// and takes a slot of its own only when it left the node without one.
+func TestASocketWhoseWorkersAddIsStillRunningAsksForNoSecondAdd(t *testing.T) {
 	ctx := context.Background()
-	r, node, cluster, sibling := besideARunningNode(t,
+	r, node, cluster, _ := besideARunningNode(t,
 		simplyblockv1alpha2.ClusterTask{ID: "task-1", Type: nodeAddTask, Status: "running"})
 
-	if next, done, err := r.awaitSlot(ctx, node, cluster); err != nil || !done || next != stepResolving {
-		t.Fatalf("awaitSlot: %s, %v, %v, want %s", next, done, err, stepResolving)
+	if next, done, _ := r.awaitSlot(ctx, node, cluster); done || next != stepAwaitingSlot {
+		t.Fatalf("awaitSlot beside an add in flight: %s, %v, want to wait in %s", next, done, stepAwaitingSlot)
 	}
-	if next, done, err := r.resolve(ctx, node, cluster); err != nil || done || next != stepResolving {
-		t.Fatalf("resolve beside an add in flight: %s, %v, %v, want to wait in %s", next, done, err, stepResolving)
-	}
-	if said := eventsOf(r); len(said) != 0 {
-		t.Errorf("the node said %q while an add was in flight, which is every socket of an ordinary add", said)
+	if held := cluster.Status.ProvisioningSlots; len(held) != 0 {
+		t.Errorf("the slots held are %v, want none while the add that may cover the node runs", held)
 	}
 
 	cluster.Status.Tasks[0].Status = "done"
-	if next, done, err := r.resolve(ctx, node, cluster); err != nil || !done || next != stepPosting {
-		t.Fatalf("resolve once the add is over: %s, %v, %v, want %s", next, done, err, stepPosting)
+	if next, done, err := r.awaitSlot(ctx, node, cluster); err != nil || !done || next != stepPosting {
+		t.Fatalf("awaitSlot once the add is over: %s, %v, %v, want %s", next, done, err, stepPosting)
+	}
+}
+
+// The second socket of a worker waits in Resolving on the add the first one
+// posted. That add created the first node and failed on the second.
+//
+// Regression: review of simplyblock-operator#1327. Any node without an add of
+// its own beside a node with a UUID was taken for a replacement, and the
+// failure was reported as a Normal event. The add asked for next is the node's
+// own, so it goes back for a slot.
+func TestASocketItsWorkersAddLeftOutWarnsAndQueuesForItsOwn(t *testing.T) {
+	r, node, cluster, _ := besideARunningNode(t)
+
+	next, done, err := r.resolve(context.Background(), node, cluster)
+	if err != nil || !done || next != stepAwaitingSlot {
+		t.Fatalf("resolve: %s, %v, %v, want %s: the node holds no slot", next, done, err, stepAwaitingSlot)
 	}
 	said := strings.Join(eventsOf(r), "\n")
-	if strings.Count(said, WorkerAlreadyAdded) != 1 || !strings.Contains(said, sibling.Name) {
-		t.Errorf("the events are %q, want one %s naming %s", said, WorkerAlreadyAdded, sibling.Name)
+	if !strings.Contains(said, "Warning "+NodeAddGaveUp) {
+		t.Errorf("the events are %q, want a Warning %s", said, NodeAddGaveUp)
 	}
-	if strings.Contains(said, NodeAddGaveUp) {
-		t.Errorf("the events are %q: the node reports an add that gave up, and it had none", said)
+	if err := provisioningAllows(stepResolving, stepAwaitingSlot); err != nil {
+		t.Errorf("the graph refuses the way back to the queue: %v", err)
 	}
+}
+
+// While the node that posted the worker's add holds its slot, the add is that
+// node's to wait for and to repeat, in the mirrored tasks or not. The wait does
+// not run out this node's own deadline.
+func TestASocketWaitsWhileItsWorkersAddHoldsTheSlot(t *testing.T) {
+	r, node, cluster := aQueueWithABackendNode(t, nil)
+	posted := waitingNode("w1")
+	posted.Name = "c-w1-1"
+	posted.Spec.Slot = ptr.To(int32(1))
+	posted.Status.Step.State = string(stepResolving)
+	if err := r.Create(context.Background(), posted); err != nil {
+		t.Fatalf("creating the node that posted the add: %v", err)
+	}
+	heldBy(cluster, posted)
+	soon := metav1.NewTime(time.Now().Add(time.Minute))
+	node.Status.Step.Deadline = &soon
+
+	if next, done, err := r.resolve(context.Background(), node, cluster); err != nil || done || next != stepResolving {
+		t.Fatalf("resolve: %s, %v, %v, want to wait in %s", next, done, err, stepResolving)
+	}
+	if said := eventsOf(r); len(said) != 0 {
+		t.Errorf("the node said %q while the add of its worker is under way", said)
+	}
+	if deadline, has := node.Status.Step.KubeDeadline(); !has || time.Until(deadline) < resolvingDeadline/2 {
+		t.Errorf("the deadline is %v, want it moved while the other node asks for the add", deadline)
+	}
+}
+
+// provisioningAllows is the graph's answer to one transition.
+func provisioningAllows(from, to nodeStep) error {
+	machine, err := statemachine.NewFromSnapshot(context.Background(), provisioningGraph(),
+		statemachine.Snapshot[nodeStep]{State: from})
+	if err != nil {
+		return err
+	}
+	defer machine.Close()
+	return machine.TransitionTo(context.Background(), to)
 }
 
 // finishedTaskBackend answers every task read with a task that is done.
@@ -154,13 +214,47 @@ func (finishedTaskBackend) Task(context.Context, string, string) (TaskReading, e
 func TestANodeWhoseOwnAddGaveUpStillSaysSoBesideARunningNode(t *testing.T) {
 	r, node, cluster, _ := besideARunningNode(t)
 	node.Status.NodeAddTaskID = "task-9"
+	heldBy(cluster, node)
 	r.API = finishedTaskBackend{r.API}
 
 	if next, done, err := r.resolve(context.Background(), node, cluster); err != nil || !done || next != stepPosting {
 		t.Fatalf("resolve: %s, %v, %v, want %s", next, done, err, stepPosting)
 	}
 	said := strings.Join(eventsOf(r), "\n")
-	if !strings.Contains(said, NodeAddGaveUp) || strings.Contains(said, WorkerAlreadyAdded) {
-		t.Errorf("the events are %q, want %s alone", said, NodeAddGaveUp)
+	if !strings.Contains(said, NodeAddGaveUp) {
+		t.Errorf("the events are %q, want %s", said, NodeAddGaveUp)
+	}
+}
+
+// The entry of a worker is written by the node that runs there, and by its
+// removed node only where there is no other, in whatever order they are listed.
+func TestTheWorkersEntryIsWrittenByItsLiveNode(t *testing.T) {
+	cluster := aSnapshotCluster()
+	live, removed := aClusterNode("n-w1-r1", "w1"), aClusterNode("n-w1", "w1")
+	live.Spec.Config.ReservedSystemCPU = "0-1"
+	removed.Spec.Config.ReservedSystemCPU = "6-7"
+	removed.Status.Phase = simplyblockv1alpha2.StorageNodePhaseRemoved
+	alone := aClusterNode("n-w2", "w2")
+	alone.Status.Phase = simplyblockv1alpha2.StorageNodePhaseRemoved
+
+	for _, listed := range [][]simplyblockv1alpha2.StorageNode{
+		{*live, *removed, *alone}, {*removed, *live, *alone},
+	} {
+		apiClient := fake.NewClientBuilder().WithScheme(testsupport.NewScheme(t, corev1.AddToScheme)).
+			WithObjects(cluster.DeepCopy()).Build()
+		if err := (&Workload{Client: apiClient}).ReconcileConfig(context.Background(), cluster, listed); err != nil {
+			t.Fatalf("writing the entries: %v", err)
+		}
+		var config corev1.ConfigMap
+		key := client.ObjectKey{Namespace: cluster.Namespace, Name: PerNodeConfigMapName(cluster.Name)}
+		if err := apiClient.Get(context.Background(), key, &config); err != nil {
+			t.Fatalf("reading the entries: %v", err)
+		}
+		if got, want := config.Data["w1"], renderNodeConfig(cluster, live); got != want {
+			t.Errorf("with %s listed first the entry of w1 is\n%s\nwant the live node's\n%s", listed[0].Name, got, want)
+		}
+		if config.Data["w2"] == "" {
+			t.Error("the worker with only a removed node lost its entry")
+		}
 	}
 }

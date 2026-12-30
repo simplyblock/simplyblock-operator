@@ -390,11 +390,9 @@ func (r *StorageNodeReconciler) provision(
 	// cluster's node-add cap keeps holding while the machine is away and no
 	// second worker is handed a configuration change on top of a reboot already
 	// running. A step that had not claimed anything cannot be held the same way,
-	// because a claimed sibling on the same worker is read as an add that already
-	// happened and a reason to skip Posting, and a node diverted out of
-	// AwaitingSlot never posted. Those steps wait where they are instead: AwaitingSlot declines to
-	// take a slot while the worker is away, and the host check simply does not
-	// answer.
+	// because the node would count as claimed with no add behind it. Those steps
+	// wait where they are instead: AwaitingSlot declines to take a slot while the
+	// worker is away, and the host check simply does not answer.
 	if current == stepPosting || current == stepResolving {
 		away, reason, err := r.workerAway(ctx, node.Spec.WorkerNode)
 		if err != nil {
@@ -624,8 +622,8 @@ func (r *StorageNodeReconciler) checkConfig(
 // every pass and holds rather than failing.
 //
 // The sibling check is the third thing here and it is not a serialization rule: a
-// second socket of a worker some other object has already claimed must not post
-// again, and enters Resolving directly.
+// second socket of a worker whose add another object has taken the slot for must
+// not post again, and enters Resolving directly.
 func (r *StorageNodeReconciler) awaitSlot(
 	ctx context.Context,
 	node *simplyblockv1alpha2.StorageNode,
@@ -679,12 +677,6 @@ func (r *StorageNodeReconciler) awaitSlot(
 		return stepAwaitingSlot, false, err
 	}
 
-	// One POST adds every socket of the worker, so a sibling at Posting or beyond
-	// means the worker has been claimed.
-	if workerClaimedBySibling(node, siblings) != nil {
-		return stepResolving, true, nil
-	}
-
 	limit := int32(1)
 	if spec := cluster.Spec.StorageNodes; spec != nil && spec.NodeProvisioningBudget != nil {
 		limit = *spec.NodeProvisioningBudget
@@ -704,17 +696,26 @@ func (r *StorageNodeReconciler) awaitSlot(
 	// means the add has been asked for and this object resolves against it
 	// instead of asking again.
 	//
-	// The sibling check above answers the second case a pass later than this
-	// does, because a node that has taken a slot is still recorded at
-	// AwaitingSlot until its transition is written. With more than one slot free
-	// that pass is long enough for the second socket to post an add of its own.
-	if i := slices.IndexFunc(held, func(slot simplyblockv1alpha2.ProvisioningSlot) bool {
-		return slot.Worker == node.Spec.WorkerNode
-	}); i >= 0 {
-		if held[i].Node == node.Name {
+	// The record is asked and not the sibling's step, because a node that has
+	// taken a slot is still recorded at AwaitingSlot until its transition is
+	// written, and because a sibling that has its backend node is no add under
+	// way: a node that replaces a removed one beside a socket that still runs is
+	// owed an add of its own, and it queues for a slot like any other.
+	if holder := slotHolderOn(held, node.Spec.WorkerNode); holder != "" {
+		if holder == node.Name {
 			return stepPosting, true, nil
 		}
 		return stepResolving, true, nil
+	}
+
+	// The slot is given back when the first node of an add is through, and the
+	// same add can still be creating the worker's next node. The tasks do not
+	// say which worker they are for, so any add in flight is waited for here
+	// before a second one is asked for beside the first.
+	if workerHasAnotherNode(node, siblings) && addInFlight(cluster) {
+		return stepAwaitingSlot, false, blockedf(AwaitingSlot,
+			"worker %s already has a node, and the node add in flight may be the one creating this node",
+			node.Spec.WorkerNode)
 	}
 
 	if int32(len(held)) >= limit {
@@ -784,26 +785,15 @@ func (r *StorageNodeReconciler) awaitSlot(
 	return stepPosting, true, nil
 }
 
-// workerClaimedBySibling is another node of this node's worker that has
-// claimed the worker, or nil.
-//
-// A sibling that has its backend node is every node behind another socket of a
-// worker being added, for a pass or two, and it is also the socket that still
-// runs beside a node that replaces a removed one. The second gets no node from
-// the sibling's add, and Resolving asks for one once no add is in flight
-// (resolve), which is where the node says why it waited.
-func workerClaimedBySibling(
+// workerHasAnotherNode reports whether another node of this node's worker has
+// claimed it, by an add or by its backend node.
+func workerHasAnotherNode(
 	node *simplyblockv1alpha2.StorageNode, siblings []simplyblockv1alpha2.StorageNode,
-) *simplyblockv1alpha2.StorageNode {
-	for i := range siblings {
-		sibling := &siblings[i]
-		if sibling.Name == node.Name || sibling.Spec.WorkerNode != node.Spec.WorkerNode ||
-			!claimedWorker(sibling) {
-			continue
-		}
-		return sibling
-	}
-	return nil
+) bool {
+	return slices.ContainsFunc(siblings, func(sibling simplyblockv1alpha2.StorageNode) bool {
+		return sibling.Name != node.Name && sibling.Spec.WorkerNode == node.Spec.WorkerNode &&
+			claimedWorker(&sibling)
+	})
 }
 
 // claimedWorker reports whether an object has claimed its worker, which is the
@@ -902,30 +892,29 @@ func (r *StorageNodeReconciler) resolve(
 		return stepResolving, false, nil
 	}
 
-	// A node that posted no add of its own was sent here to wait on the add
-	// of another node of its worker (awaitSlot). No add gave up on it: the
-	// add that gave that node its backend node is over, and it produced none
-	// for this one, which is the node that replaces a removed one beside a
-	// socket that still runs. It says so here and not when the wait began,
-	// because then any add of the cluster in flight, this worker's or
-	// another's, leaves it unknown whether a node is still on its way.
-	if node.Status.NodeAddTaskID == "" {
-		siblings, err := r.clusterNodeObjects(ctx, node)
-		if err != nil {
-			return stepResolving, false, err
-		}
-		if sibling := workerClaimedBySibling(node, siblings); sibling != nil && sibling.Status.UUID != "" {
-			r.emit(node, corev1.EventTypeNormal, WorkerAlreadyAdded, fmt.Sprintf(
-				"worker %s already has StorageNode %s, whose add covered every socket of the worker. "+
-					"That add is over and left no node for this one, so an add is asked for it",
-				node.Spec.WorkerNode, sibling.Name))
-			return stepPosting, true, nil
-		}
+	held, err := r.heldSlots(ctx, cluster)
+	if err != nil {
+		return stepResolving, false, err
+	}
+	holder := slotHolderOn(held, node.Spec.WorkerNode)
+	if holder != "" && holder != node.Name {
+		// The add this node waits on is another node's of its worker, which
+		// holds the slot until the add is through and asks again if it gave up.
+		// How long that takes is bounded by that node's steps, so this step's
+		// deadline is moved with them: a node that ran it out while the other
+		// one was still asking would stay failed after the add went through.
+		deadline := metav1.NewTime(time.Now().Add(resolvingDeadline))
+		return stepResolving, false, r.recordStep(ctx, node, stepResolving, &deadline)
 	}
 
 	r.emit(node, corev1.EventTypeWarning, NodeAddGaveUp, fmt.Sprintf(
 		"the node_add for worker %s finished without producing a node, so it is being asked for again",
 		node.Spec.WorkerNode))
+	if holder == "" {
+		// The add was another node's and left this one out, so this node has
+		// taken no slot, and the add it needs now is one more under the cap.
+		return stepAwaitingSlot, true, nil
+	}
 	return stepPosting, true, nil
 }
 

@@ -155,6 +155,18 @@ func (r *StorageNodeReconciler) writeSlots(
 	return nil
 }
 
+// slotHolderOn names the node that holds the slot taken for a worker, or is
+// empty when none is. One add covers every socket of a worker, so a worker has
+// one slot at most.
+func slotHolderOn(slots []simplyblockv1alpha2.ProvisioningSlot, worker string) string {
+	for _, slot := range slots {
+		if slot.Worker == worker {
+			return slot.Node
+		}
+	}
+	return ""
+}
+
 // slotHolders is the workers currently holding a slot, which is what the
 // FoundationDB rule and the blocked message are phrased over.
 func slotHolders(slots []simplyblockv1alpha2.ProvisioningSlot) []string {
