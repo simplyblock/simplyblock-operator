@@ -29,6 +29,8 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/event"
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
+	"github.com/simplyblock/atlas/statemachine"
+
 	simplyblockv1alpha2 "github.com/simplyblock/simplyblock-operator/api/v1alpha2"
 )
 
@@ -153,6 +155,53 @@ func TestANodeIsNotToldOfAPodTheControlPlaneCannotAttribute(t *testing.T) {
 
 	if wasTold(r, node) {
 		t.Error("the node was told of a pod nobody could attribute")
+	}
+}
+
+// A node whose provisioning has failed asks for no other pass, and its pod's
+// refusal wakes it once. Where that pass cannot tell whose pod it is, it asks
+// for another, and once it could tell, for no more.
+func TestAFailedNodeAsksAgainUntilItsPodIsAttributed(t *testing.T) {
+	node := aHeldNode()
+	node.Status.Phase = simplyblockv1alpha2.StorageNodePhaseFailed
+	expired := metav1.NewTime(time.Now().Add(-time.Hour))
+	node.Status.Step = statemachine.KubeSnapshot{State: string(stepResolving), Deadline: &expired}
+	r := aPodWatcher(t, node, aWorker(opsWorker, true), aStoragePod(opsWorker),
+		aPendingSpdkPodOf("0d9f6c11-0000-4000-8000-000000000001"))
+	api := aControlPlane().refusing("StorageNode", errors.New("no answer"))
+	r.API = api
+
+	pass := func() (time.Duration, bool) {
+		t.Helper()
+		result, err := r.Reconcile(context.Background(),
+			reconcile.Request{NamespacedName: client.ObjectKeyFromObject(node)})
+		if err != nil {
+			t.Fatalf("reconcile: %v", err)
+		}
+		return result.RequeueAfter, announced(r.Recorder.(*events.FakeRecorder), PodSchedulingFailed)
+	}
+
+	if after, told := pass(); after != nodeRetry || told {
+		t.Errorf("while nobody answers: next pass after %v, told %v; want %v and false",
+			after, told, nodeRetry)
+	}
+	delete(api.refuse, "StorageNode")
+	if after, told := pass(); after != 0 || !told {
+		t.Errorf("once answered: next pass after %v, told %v; want none and true", after, told)
+	}
+}
+
+// An add that is retried has a new id on the port it had, and its pod can be
+// refused before the operator has cleared the old id from the object. The port
+// still says it is that sibling's.
+func TestANodeBeingAddedIsNotToldOfTheRetriedAddOfASibling(t *testing.T) {
+	node := aHeldNode()
+	sibling := aNodeOnPort("a-cluster-worker-1-1", 4436, simplyblockv1alpha2.StorageNodePhaseProvisioning)
+	r := aSchedulingReporter(t, node, sibling, aStoragePod(opsWorker),
+		aPendingSpdkPodOf("0d9f6c11-0000-4000-8000-000000000001"))
+
+	if wasTold(r, node) {
+		t.Error("a node being added was told of the pod on its sibling's port")
 	}
 }
 

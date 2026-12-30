@@ -310,21 +310,40 @@ func (r *StorageNodeReconciler) Reconcile(
 	// and takes a running one offline, and neither path can name the cause from
 	// what the control plane reports. It is announced before the branch because
 	// it is the same answer on both sides of it.
-	r.reportPodScheduling(ctx, &node, cluster)
+	unread := r.reportPodScheduling(ctx, &node, cluster)
 
+	result, err := r.provisionOrSync(ctx, &node, cluster)
+	if unread != nil {
+		logf.FromContext(ctx).Error(unread, "a refused pod could not be looked for; trying again",
+			"node", node.Name)
+		// A node whose provisioning has failed asks for no other pass, and the
+		// refusal that woke it does not come twice.
+		if err == nil && result.IsZero() {
+			result.RequeueAfter = nodeRetry
+		}
+	}
+	return result, err
+}
+
+// provisionOrSync runs the path the node's UUID chooses.
+func (r *StorageNodeReconciler) provisionOrSync(
+	ctx context.Context,
+	node *simplyblockv1alpha2.StorageNode,
+	cluster *simplyblockv1alpha2.StorageCluster,
+) (ctrl.Result, error) {
 	if node.Status.UUID == "" {
-		return r.provision(ctx, &node, cluster)
+		return r.provision(ctx, node, cluster)
 	}
 
 	// A cordoned worker takes its storage-node pod with it, so the node is taken
 	// down deliberately rather than killed underneath a running SPDK process. The
 	// window is raised before the status sync, because a node whose host is going
 	// away should not first be reported healthy.
-	if raised, err := r.raiseMaintenance(ctx, &node); err != nil || raised {
+	if raised, err := r.raiseMaintenance(ctx, node); err != nil || raised {
 		return ctrl.Result{RequeueAfter: nodeAdvance}, err
 	}
 
-	return r.syncStatus(ctx, &node, cluster)
+	return r.syncStatus(ctx, node, cluster)
 }
 
 // cluster resolves the node's parent. A node whose cluster does not exist is held

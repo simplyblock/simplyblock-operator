@@ -948,6 +948,8 @@ cannot see, and the scheduler has already written down why.
 | U-775 | A pod wakes no node of another cluster on its worker (review of #1349)                                                                                 | Regression | `TestAPodWakesNoNodeOfAnotherCluster`                                |
 | U-776 | A wake whose list fails is mapped again until the list answers (review of #1349)                                                                       | Regression | `TestAWakeOutlivesAListThatFails`                                    |
 | U-777 | The operator's stop ends a wake that cannot be mapped                                                                                                  | Boundary   | `TestAWakeThatCannotBeMappedEndsWithTheOperator`                     |
+| U-778 | A node whose provisioning failed asks for another pass while its refused pod cannot be attributed, and for none after (review of #1349)                | Regression | `TestAFailedNodeAsksAgainUntilItsPodIsAttributed`                    |
+| U-779 | A node being added is not told of a pod with an unknown UUID on the port of a sibling (review of #1349)                                                | Regression | `TestANodeBeingAddedIsNotToldOfTheRetriedAddOfASibling`              |
 
 ### Workload: Device Partitioning (design §5.3)
 

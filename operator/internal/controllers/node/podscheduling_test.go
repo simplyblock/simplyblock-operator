@@ -142,7 +142,7 @@ const aClusterUUID = "b42229c1-7d0e-4c55-9a3f-0e6d5a1f2b3c"
 // reportScheduling runs the report as the reconcile of a node of a created
 // cluster does. The reconcile itself would go on to a node add.
 func reportScheduling(r *StorageNodeReconciler, node *simplyblockv1alpha2.StorageNode) {
-	r.reportPodScheduling(context.Background(), node, aCreatedCluster())
+	_ = r.reportPodScheduling(context.Background(), node, aCreatedCluster())
 }
 
 func reconcileNode(t *testing.T, r *StorageNodeReconciler,
