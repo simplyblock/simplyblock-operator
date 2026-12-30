@@ -694,8 +694,12 @@ func (r *StorageNodeReconciler) awaitSlot(
 	adding := addInFlight(cluster)
 	waitsFor, filled := addWaitsFor(node, siblings, adding)
 	if filled {
-		if err := r.releaseSlot(ctx, node); err != nil {
-			return stepAwaitingSlot, false, err
+		// The add in flight can be the one the slot was taken for, so the slot
+		// is given back only once none is.
+		if !adding {
+			if err := r.releaseSlot(ctx, node); err != nil {
+				return stepAwaitingSlot, false, err
+			}
 		}
 		return stepAwaitingSlot, false, blockedf(AwaitingSlot,
 			"node %s still runs in slot %d of worker %s", waitsFor, slotOf(node), node.Spec.WorkerNode)
@@ -1056,8 +1060,7 @@ func (r *StorageNodeReconciler) resolveUUID(
 // against the slots that have none. Port order alone gives a replacement the
 // node of the worker's other slot, because the removed node has left the order
 // and the other one has moved up. A slot whose node was removed and has no
-// replacement is not in the order either, unless this node has queued for an add:
-// one add creates every node its worker is short of, that slot's included.
+// replacement is not in the order either. A slot no object names is.
 func (r *StorageNodeReconciler) matchBackendNode(
 	ctx context.Context,
 	node *simplyblockv1alpha2.StorageNode,
@@ -1074,11 +1077,7 @@ func (r *StorageNodeReconciler) matchBackendNode(
 	}
 
 	var onWorker []NodeReading
-	removed := map[string]bool{}
 	for _, reading := range readings {
-		if reading.UUID != "" && reading.Status == nodeStatusRemoved {
-			removed[reading.UUID] = true
-		}
 		// A removed node stays in the control plane's list, on the worker it
 		// ran on. It fills no slot: an object matched to it would be Removed
 		// from its first pass and never ask for the node its worker is owed.
@@ -1119,18 +1118,16 @@ func (r *StorageNodeReconciler) matchBackendNode(
 		case len(onWorker) < listed:
 			managed[at] = true
 		case sibling.Spec.WorkerNode != node.Spec.WorkerNode:
-		case sibling.Status.Phase == simplyblockv1alpha2.StorageNodePhaseRemoved || removed[sibling.Status.UUID]:
+		case sibling.Status.Phase == simplyblockv1alpha2.StorageNodePhaseRemoved || sibling.Status.UUID != "":
+			// Its backend node was removed, which its phase may not say yet.
 			vacated[at] = true
 		default:
 			waiting[at] = true
 		}
 	}
-	// A node that already ran is matched before it reaches the queue.
-	queued := node.Status.NodeAddTaskID != "" || slices.Contains(
-		[]nodeStep{stepAwaitingSlot, stepPosting, stepResolving}, nodeStep(node.Status.Step.State))
 	position := slot - firstSlot
 	for lower := firstSlot; lower < slot; lower++ {
-		if managed[lower] || vacated[lower] && !waiting[lower] && !queued {
+		if managed[lower] || vacated[lower] && !waiting[lower] {
 			position--
 		}
 	}
