@@ -1039,7 +1039,9 @@ func (r *ClusterDeploymentConfigReconciler) buildNode(
 			Namespace: config.Namespace,
 			Labels: map[string]string{
 				"storage.simplyblock.io/cluster": cluster.Name,
-				"storage.simplyblock.io/worker":  worker,
+				// A worker's name can be longer than a label value, and
+				// the API server refuses the whole object for it.
+				simplyblockv1alpha2.DeviceLabelWorker: workerLabelValue(worker),
 			},
 		},
 		Spec: simplyblockv1alpha2.StorageNodeSpec{
@@ -1407,4 +1409,11 @@ func (r *ClusterDeploymentConfigReconciler) rearmActivating(
 	}
 	rearmed := metav1.NewTime(time.Now().Add(activatingDeadline))
 	return r.recordStep(ctx, config, stepActivating, &rearmed)
+}
+
+// workerLabelValue is a worker's name as a label value: as it is when it fits,
+// cut and given a digest when it does not. It is the formula the node
+// controllers label a migrated node and its devices with, so the three agree.
+func workerLabelValue(worker string) string {
+	return kube.Formula{Kind: kube.LabelValue}.Derive(worker).Value
 }

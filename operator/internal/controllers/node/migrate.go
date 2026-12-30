@@ -40,7 +40,6 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/types"
-	"k8s.io/apimachinery/pkg/util/validation"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	"github.com/simplyblock/atlas/blockdev"
@@ -1028,18 +1027,16 @@ func (r *StorageNodeOpsReconciler) repointTopology(
 // they had left, and the node the vacated worker was given next shared the
 // label with them.
 //
-// A worker whose name is not a label value gets no label rather than a failed
-// patch: the re-point is what records that the promote landed. An absent label
-// selects nothing, and one naming the old worker selects the wrong devices.
+// A worker's name comes from the cloud and may not fit a label value. It is
+// then cut and given a digest (labelValue), the spelling the node's devices are
+// labeled with anyway: the value still names one worker, and the patch that
+// records the promote cannot fail on the label. A name that fits is written as
+// it is.
 func labelWithWorker(node *simplyblockv1alpha2.StorageNode, worker string) {
-	if len(validation.IsValidLabelValue(worker)) != 0 {
-		delete(node.Labels, simplyblockv1alpha2.DeviceLabelWorker)
-		return
-	}
 	if node.Labels == nil {
 		node.Labels = map[string]string{}
 	}
-	node.Labels[simplyblockv1alpha2.DeviceLabelWorker] = worker
+	node.Labels[simplyblockv1alpha2.DeviceLabelWorker] = labelValue(worker)
 }
 
 // addedDevices is the devices the operation adds to its node, spelled the way
