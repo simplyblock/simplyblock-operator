@@ -285,6 +285,46 @@ func TestAReplacementIsNotGivenTheNodeOfTheWorkersOtherSlot(t *testing.T) {
 	}
 }
 
+// The node that runs in the higher slot is still matched to its object when the
+// node of the lower slot was removed and nothing replaces it, also on the pass
+// that reads the removal before the removed node's own object says so.
+//
+// Regression: third review of simplyblock-operator#1327. The object looked for a
+// second free node, found none, and went on to ask for an add beside the node
+// that ran.
+func TestTheHigherSlotIsMatchedWhenTheLowerOneStaysEmpty(t *testing.T) {
+	for _, shape := range []struct {
+		name      string
+		perSocket int32
+		reported  bool
+	}{
+		{"two nodes on one socket", 2, true},
+		{"a control plane that reports no socket", 1, false},
+	} {
+		for _, phase := range []simplyblockv1alpha2.StorageNodePhase{
+			simplyblockv1alpha2.StorageNodePhaseRemoved, simplyblockv1alpha2.StorageNodePhaseRemoving,
+		} {
+			t.Run(fmt.Sprintf("%s, %s", shape.name, phase), func(t *testing.T) {
+				readings := []NodeReading{removedOn("removed-node", 4422), onSocket("running-node", 0, 4430)}
+				if !shape.reported {
+					readings[0].Socket, readings[1].Socket = nil, nil
+				}
+				r, node, cluster := aMatcher(t, readings)
+				cluster.Spec.StorageNodes = &simplyblockv1alpha2.StorageNodesSpec{
+					SocketsToUse: []string{"0", "1"}, NodesPerSocket: ptr.To(shape.perSocket),
+				}
+				node.Spec.Slot = ptr.To(int32(1))
+				manages(t, r, node, "removed", 0, "removed-node", phase)
+
+				reading, found, err := r.matchBackendNode(context.Background(), node, cluster)
+				if err != nil || !found || reading.UUID != "running-node" {
+					t.Fatalf("matched %q (found=%v, err=%v), want running-node", reading.UUID, found, err)
+				}
+			})
+		}
+	}
+}
+
 // manages creates another object of the node's worker that has a backend node.
 func manages(
 	t *testing.T, r *StorageNodeReconciler, beside *simplyblockv1alpha2.StorageNode,

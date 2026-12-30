@@ -691,6 +691,14 @@ func (r *StorageNodeReconciler) awaitSlot(
 	if err != nil {
 		return stepAwaitingSlot, false, err
 	}
+	// The slot's node still runs under another object, which happens when this
+	// one is written by hand while that node is being removed. An add now would
+	// run beside it.
+	if other := slotFilledBy(node, siblings); other != "" {
+		return stepAwaitingSlot, false, blockedf(AwaitingSlot,
+			"node %s still runs in slot %d of worker %s", other, slotOf(node), node.Spec.WorkerNode)
+	}
+
 	// A slot held for this worker settles this node's answer, whichever object
 	// took it. Its own slot means it may post, and a slot its other socket took
 	// means the add has been asked for and this object resolves against it
@@ -711,9 +719,13 @@ func (r *StorageNodeReconciler) awaitSlot(
 	// The slot is given back when the first node of an add is through, and the
 	// same add can still be creating the worker's next node. The tasks do not
 	// say which worker they are for, so any add in flight is waited for here
-	// before a second one is asked for beside the first.
+	// before a second one is asked for beside the first. The node is out of the
+	// queue meanwhile, so its time in the queue does not run.
 	adding := addInFlight(cluster)
 	if adding && workerHasAnotherNode(node, siblings) {
+		if err := r.moveDeadline(ctx, node, stepAwaitingSlot, awaitingSlotDeadline); err != nil {
+			return stepAwaitingSlot, false, err
+		}
 		return stepAwaitingSlot, false, blockedf(AwaitingSlot,
 			"worker %s already has a node, and the node add in flight may be the one creating this node",
 			node.Spec.WorkerNode)
@@ -800,6 +812,18 @@ func workerHasAnotherNode(
 		return sibling.Name != node.Name && sibling.Spec.WorkerNode == node.Spec.WorkerNode &&
 			claimedWorker(&sibling)
 	})
+}
+
+// slotFilledBy names another object that has a backend node in this node's slot,
+// or is empty when none has. A removed node fills no slot.
+func slotFilledBy(node *simplyblockv1alpha2.StorageNode, siblings []simplyblockv1alpha2.StorageNode) string {
+	for i := range siblings {
+		if sibling := &siblings[i]; sibling.Status.UUID != "" && inTheSlotOf(sibling, node) &&
+			sibling.Spec.WorkerNode == node.Spec.WorkerNode {
+			return sibling.Name
+		}
+	}
+	return ""
 }
 
 // claimedWorker reports whether an object has claimed its worker, which is the
@@ -917,8 +941,12 @@ func (r *StorageNodeReconciler) resolve(
 			if until, bounded := other.Status.Step.KubeDeadline(); !bounded || !until.After(time.Now()) {
 				return stepResolving, false, nil
 			}
-			deadline := metav1.NewTime(time.Now().Add(resolvingDeadline))
-			return stepResolving, false, r.recordStep(ctx, node, stepResolving, &deadline)
+			return stepResolving, false, r.moveDeadline(ctx, node, stepResolving, resolvingDeadline)
+		}
+		if inTheSlotOf(&other, node) {
+			// The holder's backend node is the one of this node's slot, so there
+			// is none left to ask for.
+			return stepResolving, false, nil
 		}
 		// A holder that has its backend node asks for nothing again, and one the
 		// control plane left in_creation keeps the slot with no step to bound
@@ -1016,7 +1044,8 @@ func (r *StorageNodeReconciler) resolveUUID(
 // slot of the object that manages it: what is matched is the nodes nobody has
 // against the slots that have none. Port order alone gives a replacement the
 // node of the worker's other slot, because the removed node has left the order
-// and the other one has moved up.
+// and the other one has moved up. A slot whose node was removed and has no
+// replacement is not in the order either, because no node is coming for it.
 func (r *StorageNodeReconciler) matchBackendNode(
 	ctx context.Context,
 	node *simplyblockv1alpha2.StorageNode,
@@ -1033,7 +1062,11 @@ func (r *StorageNodeReconciler) matchBackendNode(
 	}
 
 	var onWorker []NodeReading
+	removed := map[string]bool{}
 	for _, reading := range readings {
+		if reading.UUID != "" && reading.Status == nodeStatusRemoved {
+			removed[reading.UUID] = true
+		}
 		// A removed node stays in the control plane's list, on the worker it
 		// ran on. It fills no slot: an object matched to it would be Removed
 		// from its first pass and never ask for the node its worker is owed.
@@ -1060,18 +1093,29 @@ func (r *StorageNodeReconciler) matchBackendNode(
 		})
 		firstSlot = slot - index
 	}
-	position := slot - firstSlot
+	managed, vacated, waiting := map[int]bool{}, map[int]bool{}, map[int]bool{}
 	for i := range siblings {
 		sibling := &siblings[i]
-		if sibling.Name == node.Name || sibling.Status.UUID == "" {
+		if sibling.Name == node.Name {
 			continue
 		}
 		listed := len(onWorker)
 		onWorker = slices.DeleteFunc(onWorker, func(reading NodeReading) bool {
 			return reading.UUID == sibling.Status.UUID
 		})
-		taken := int(slotOf(sibling))
-		if len(onWorker) < listed && taken >= firstSlot && taken < slot && position > 0 {
+		switch at := int(slotOf(sibling)); {
+		case len(onWorker) < listed:
+			managed[at] = true
+		case sibling.Spec.WorkerNode != node.Spec.WorkerNode:
+		case sibling.Status.Phase == simplyblockv1alpha2.StorageNodePhaseRemoved || removed[sibling.Status.UUID]:
+			vacated[at] = true
+		default:
+			waiting[at] = true
+		}
+	}
+	position := slot - firstSlot
+	for lower := firstSlot; lower < slot; lower++ {
+		if managed[lower] || vacated[lower] && !waiting[lower] {
 			position--
 		}
 	}
@@ -2024,6 +2068,19 @@ func (r *StorageNodeReconciler) recordStep(
 		status.Phase = simplyblockv1alpha2.StorageNodePhaseProvisioning
 		status.Step = statemachine.KubeSnapshot{State: string(next), Deadline: deadline}
 	})
+}
+
+// moveDeadline gives a step its whole budget again, for a wait on another node
+// that is not this one's to end. It writes only once half of the budget is gone,
+// so that a wait is not a status write on every pass.
+func (r *StorageNodeReconciler) moveDeadline(
+	ctx context.Context, node *simplyblockv1alpha2.StorageNode, step nodeStep, budget time.Duration,
+) error {
+	if until, bounded := node.Status.Step.KubeDeadline(); bounded && time.Until(until) > budget/2 {
+		return nil
+	}
+	deadline := metav1.NewTime(time.Now().Add(budget))
+	return r.recordStep(ctx, node, step, &deadline)
 }
 
 // hold reports a provisioning step that is waiting on something outside this

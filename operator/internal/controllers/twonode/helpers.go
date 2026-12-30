@@ -19,39 +19,56 @@ import (
 )
 
 // storageNodes returns the cluster's StorageNodes, and apart from them the
-// removed ones whose worker no node runs on any more.
+// removed ones whose worker is left with a fence nobody withdraws.
 //
 // A removed node is not one of the cluster's: its object keeps the UUID it had
 // and the worker it ran on, and the worker may run the node that replaced it.
-// Where it does not, nothing else names the worker, and what this controller put
-// on it is withdrawn by the removed node. The nodes of every namespace are read
-// for that, because a worker another cluster's node runs on carries that
-// cluster's fence.
+// Until that one has a backend node of its own, nothing follows the fence of the
+// worker, and what this controller put there is withdrawn by the removed node.
 func (r *ArbitrationReconciler) storageNodes(
 	ctx context.Context, cluster *simplyblockv1alpha2.StorageCluster,
 ) (nodes, vacated []simplyblockv1alpha2.StorageNode, err error) {
 	var list simplyblockv1alpha2.StorageNodeList
-	if err := r.List(ctx, &list); err != nil {
+	if err := r.List(ctx, &list, client.InNamespace(cluster.Namespace)); err != nil {
 		return nil, nil, err
 	}
-	occupied := map[string]bool{}
+	followed := map[string]bool{}
 	for _, n := range list.Items {
-		removed := n.Status.Phase == simplyblockv1alpha2.StorageNodePhaseRemoved
-		if !removed {
-			occupied[n.Spec.WorkerNode] = true
+		if n.Spec.ClusterRef != cluster.Name {
+			continue
 		}
-		switch {
-		case n.Namespace != cluster.Namespace || n.Spec.ClusterRef != cluster.Name:
-		case removed:
+		if n.Status.Phase == simplyblockv1alpha2.StorageNodePhaseRemoved {
 			vacated = append(vacated, n)
-		default:
-			nodes = append(nodes, n)
+			continue
+		}
+		nodes = append(nodes, n)
+		followed[n.Spec.WorkerNode] = followed[n.Spec.WorkerNode] || n.Status.UUID != ""
+	}
+	sort.Slice(nodes, func(i, j int) bool { return nodes[i].Name < nodes[j].Name })
+	if len(vacated) == 0 {
+		return nodes, nil, nil
+	}
+
+	// A worker another cluster reports as fenced carries that cluster's fence.
+	var clusters simplyblockv1alpha2.StorageClusterList
+	if err := r.List(ctx, &clusters); err != nil {
+		return nil, nil, err
+	}
+	for i := range clusters.Items {
+		other := &clusters.Items[i]
+		if client.ObjectKeyFromObject(other) == client.ObjectKeyFromObject(cluster) || other.Status.Arbitration == nil {
+			continue
+		}
+		for _, worker := range other.Status.Arbitration.FencedNodes {
+			followed[worker] = true
+		}
+		for _, fence := range other.Status.Arbitration.HostFences {
+			followed[fence.Node] = true
 		}
 	}
 	vacated = slices.DeleteFunc(vacated, func(n simplyblockv1alpha2.StorageNode) bool {
-		return occupied[n.Spec.WorkerNode]
+		return followed[n.Spec.WorkerNode]
 	})
-	sort.Slice(nodes, func(i, j int) bool { return nodes[i].Name < nodes[j].Name })
 	return nodes, vacated, nil
 }
 

@@ -289,56 +289,85 @@ func TestARemovedNodeBesideItsReplacementIsNotArbitrated(t *testing.T) {
 
 // The taint and the condition leave the worker of a fenced node that was then
 // removed, although only one node of the cluster is left, and the cluster's
-// status stops naming it. A worker another node runs on keeps its fence.
+// status stops naming it. Another object that names the worker does not keep
+// them there: a replacement without a backend node, or a node of another
+// cluster. Another cluster that fences the worker does.
 //
-// Regression: second review of simplyblock-operator#1327. The removed node was
+// Regression: the reviews of simplyblock-operator#1327. The removed node was
 // left out of the list the withdrawal walks, so its worker stayed tainted
 // NoExecute for good.
 func TestTheWorkerOfARemovedNodeIsNotLeftFenced(t *testing.T) {
-	ctx := context.Background()
-	rec := fenceRecord(HostFenceRevoked)
-	rec.FencedNodes = []string{"id-b"}
-	r, c := hostFencingSetup(t, &fakeAPI{rec: rec})
-	reconcile(t, r)
-	if fencedTaint(t, c, workerB) == nil || storageFenced(t, c, workerB) == nil {
-		t.Fatal("worker-b was not fenced to begin with")
+	on := func(namespace, name, cluster string) *simplyblockv1alpha2.StorageNode {
+		return &simplyblockv1alpha2.StorageNode{
+			ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: namespace},
+			Spec:       simplyblockv1alpha2.StorageNodeSpec{ClusterRef: cluster, WorkerNode: workerB},
+		}
 	}
+	otherNode := on("elsewhere", "sn-other", "other")
+	otherNode.Status.UUID = "id-other"
+	otherCluster := func(fenced ...string) *simplyblockv1alpha2.StorageCluster {
+		return &simplyblockv1alpha2.StorageCluster{
+			ObjectMeta: metav1.ObjectMeta{Name: "other", Namespace: "elsewhere"},
+			Status: simplyblockv1alpha2.StorageClusterStatus{
+				Arbitration: &simplyblockv1alpha2.ArbitrationStatus{FencedNodes: fenced},
+			},
+		}
+	}
+	for _, tc := range []struct {
+		name   string
+		beside []client.Object
+		stays  bool
+	}{
+		{"nothing else on the worker", nil, false},
+		{"a replacement without a backend node", []client.Object{on(ns, "sn-b-r1", "edge")}, false},
+		{"a node of another cluster", []client.Object{otherNode, otherCluster()}, false},
+		{"another cluster fences the worker", []client.Object{otherNode, otherCluster(workerB)}, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx := context.Background()
+			rec := fenceRecord(HostFenceRevoked)
+			rec.FencedNodes = []string{"id-b"}
+			r, c := hostFencingSetup(t, &fakeAPI{rec: rec})
+			reconcile(t, r)
+			if fencedTaint(t, c, workerB) == nil || storageFenced(t, c, workerB) == nil {
+				t.Fatal("worker-b was not fenced to begin with")
+			}
 
-	var node simplyblockv1alpha2.StorageNode
-	if err := c.Get(ctx, client.ObjectKey{Namespace: ns, Name: "sn-b"}, &node); err != nil {
-		t.Fatal(err)
-	}
-	node.Status.Phase = simplyblockv1alpha2.StorageNodePhaseRemoved
-	if err := c.Status().Update(ctx, &node); err != nil {
-		t.Fatal(err)
-	}
-	other := &simplyblockv1alpha2.StorageNode{
-		ObjectMeta: metav1.ObjectMeta{Name: "sn-other", Namespace: "elsewhere"},
-		Spec:       simplyblockv1alpha2.StorageNodeSpec{ClusterRef: "other", WorkerNode: workerB},
-	}
-	if err := c.Create(ctx, other); err != nil {
-		t.Fatal(err)
-	}
-	reconcile(t, r)
-	if fencedTaint(t, c, workerB) == nil {
-		t.Error("the taint left a worker that a node of another cluster runs on")
-	}
+			var node simplyblockv1alpha2.StorageNode
+			if err := c.Get(ctx, client.ObjectKey{Namespace: ns, Name: "sn-b"}, &node); err != nil {
+				t.Fatal(err)
+			}
+			node.Status.Phase = simplyblockv1alpha2.StorageNodePhaseRemoved
+			if err := c.Status().Update(ctx, &node); err != nil {
+				t.Fatal(err)
+			}
+			for _, object := range tc.beside {
+				if err := c.Create(ctx, object.DeepCopyObject().(client.Object)); err != nil {
+					t.Fatal(err)
+				}
+			}
+			reconcile(t, r)
 
-	if err := c.Delete(ctx, other); err != nil {
-		t.Fatal(err)
-	}
-	reconcile(t, r)
-	if taint := fencedTaint(t, c, workerB); taint != nil {
-		t.Errorf("worker-b keeps the taint %+v after its node was removed", taint)
-	}
-	if cond := storageFenced(t, c, workerB); cond == nil || cond.Status != corev1.ConditionFalse {
-		t.Errorf("worker-b keeps the condition %+v after its node was removed", cond)
-	}
-	var cluster simplyblockv1alpha2.StorageCluster
-	if err := c.Get(ctx, client.ObjectKey{Namespace: ns, Name: "edge"}, &cluster); err != nil {
-		t.Fatal(err)
-	}
-	if st := cluster.Status.Arbitration; st == nil || len(st.FencedNodes) != 0 || len(st.HostFences) != 0 {
-		t.Errorf("the cluster reports %+v, want no fence", st)
+			taint, cond := fencedTaint(t, c, workerB), storageFenced(t, c, workerB)
+			if tc.stays {
+				if taint == nil || cond == nil || cond.Status != corev1.ConditionTrue {
+					t.Errorf("taint %+v and condition %+v, want the fence of the other cluster kept", taint, cond)
+				}
+				return
+			}
+			if taint != nil {
+				t.Errorf("worker-b keeps the taint %+v after its node was removed", taint)
+			}
+			if cond == nil || cond.Status != corev1.ConditionFalse {
+				t.Errorf("worker-b keeps the condition %+v after its node was removed", cond)
+			}
+			var cluster simplyblockv1alpha2.StorageCluster
+			if err := c.Get(ctx, client.ObjectKey{Namespace: ns, Name: "edge"}, &cluster); err != nil {
+				t.Fatal(err)
+			}
+			if st := cluster.Status.Arbitration; st == nil || len(st.FencedNodes) != 0 || len(st.HostFences) != 0 {
+				t.Errorf("the cluster reports %+v, want no fence", st)
+			}
+		})
 	}
 }

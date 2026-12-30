@@ -17,6 +17,7 @@ import (
 	"slices"
 	"strings"
 
+	corev1 "k8s.io/api/core/v1"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	"github.com/simplyblock/atlas/inventory"
@@ -49,12 +50,20 @@ func (r *StorageNodeReconciler) assignAddresses(
 	cluster *simplyblockv1alpha2.StorageCluster, definitions map[string]definition,
 ) error {
 	networks := pooledNetworks(networkOf(cluster))
-	var siblings []simplyblockv1alpha2.StorageNode
+	var siblings, removed []simplyblockv1alpha2.StorageNode
 	if slices.ContainsFunc(networks, func(n simplyblockv1alpha2.StorageNetwork) bool { return n.Pool() != nil }) {
 		var err error
 		if siblings, err = r.poolSiblings(ctx, node); err != nil {
 			return err
 		}
+		for i := range siblings {
+			if siblings[i].Status.Phase == simplyblockv1alpha2.StorageNodePhaseRemoved {
+				removed = append(removed, siblings[i])
+			}
+		}
+		siblings = slices.DeleteFunc(siblings, func(sibling simplyblockv1alpha2.StorageNode) bool {
+			return sibling.Status.Phase == simplyblockv1alpha2.StorageNodePhaseRemoved
+		})
 	}
 
 	next := slices.Clone(node.Status.Network)
@@ -80,6 +89,13 @@ func (r *StorageNodeReconciler) assignAddresses(
 		}
 		if entry.Assigned != "" {
 			continue
+		}
+		if n.Pool() != nil {
+			left, err := r.leftOnPool(ctx, removed, node, n, held)
+			if err != nil {
+				return err
+			}
+			held = append(held, left...)
 		}
 
 		address, err := r.chooseAddress(ctx, node, cluster, n, held, definitions[n.Name()].Config)
@@ -138,6 +154,42 @@ func (r *StorageNodeReconciler) poolSiblings(
 	return siblings.Items, nil
 }
 
+// leftOnPool is the addresses of removed nodes that are not to be taken on top of
+// held, the ones other nodes hold.
+//
+// While the pool has another address, that is all of them. The control plane
+// reports a node removed whether or not its SPDK could be stopped, so an address
+// a removed node had is the last one to give away. When the pool has no other,
+// it is only those of the nodes whose SPDK pod is still there, or cannot be told
+// apart because the node reports no port: a pool sized for the cluster's nodes
+// would have no address for a replacement otherwise.
+func (r *StorageNodeReconciler) leftOnPool(
+	ctx context.Context, removed []simplyblockv1alpha2.StorageNode,
+	node *simplyblockv1alpha2.StorageNode, network simplyblockv1alpha2.StorageNetwork, held []string,
+) ([]string, error) {
+	left, _ := heldOnPool(removed, node.Name, network.Name(), network.Pool().Subnet)
+	if len(left) == 0 {
+		return nil, nil
+	}
+	if _, err := allocateAddress(*network.Pool(), slices.Concat(held, left)); !errors.Is(err, errPoolExhausted) {
+		return left, nil
+	}
+	var pods corev1.PodList
+	if err := r.List(ctx, &pods, client.InNamespace(node.Namespace),
+		client.MatchingLabels{"role": spdkPodRole}); err != nil {
+		return nil, fmt.Errorf("listing the SPDK pods: %w", err)
+	}
+	running := slices.DeleteFunc(slices.Clone(removed), func(sibling simplyblockv1alpha2.StorageNode) bool {
+		if sibling.Status.Ports == nil || sibling.Status.Ports.Rpc == nil {
+			return false
+		}
+		_, found := SPDKPodFor(pods.Items, sibling.Spec.WorkerNode, *sibling.Status.Ports.Rpc)
+		return !found
+	})
+	left, _ = heldOnPool(running, node.Name, network.Name(), network.Pool().Subnet)
+	return left, nil
+}
+
 // heldOnPool is the addresses the other nodes hold on a pool, and the subset
 // held by nodes whose names sort before name. A sibling holds an address of the
 // pool when its entry carries the same network name, or when the address lies in
@@ -157,8 +209,7 @@ func heldOnPool(siblings []simplyblockv1alpha2.StorageNode, name, network, subne
 	}
 	for i := range siblings {
 		sibling := &siblings[i]
-		// A removed node keeps the address in its status and uses it no more.
-		if sibling.Name == name || sibling.Status.Phase == simplyblockv1alpha2.StorageNodePhaseRemoved {
+		if sibling.Name == name {
 			continue
 		}
 		for _, entry := range sibling.Status.Network {

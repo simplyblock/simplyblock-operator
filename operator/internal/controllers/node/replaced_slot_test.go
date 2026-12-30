@@ -253,6 +253,83 @@ func TestTheWaitForTheHolderOfTheSlotEnds(t *testing.T) {
 	}
 }
 
+// An object for a slot whose node still runs under another object, as when it is
+// written by hand while the old node is being removed, waits for that node to
+// leave. That holds as well for the one that waited on the add of the other.
+//
+// Regression: third review of simplyblock-operator#1327. The running node is the
+// other object's and is not matched, so the object took a slot and asked for an
+// add beside it.
+func TestASlotWhoseNodeStillRunsIsNotAddedAgain(t *testing.T) {
+	ctx := context.Background()
+	r, node, cluster, old := besideARunningNode(t)
+	old.Spec.Slot = nil
+	if err := r.Update(ctx, old); err != nil {
+		t.Fatalf("moving the other node into the slot: %v", err)
+	}
+	old.Status.Phase = simplyblockv1alpha2.StorageNodePhaseRemoving
+	if err := r.Status().Update(ctx, old); err != nil {
+		t.Fatalf("starting the removal of the other node: %v", err)
+	}
+
+	next, done, err := r.awaitSlot(ctx, node, cluster)
+	if done || next != stepAwaitingSlot || err == nil || !strings.Contains(err.Error(), old.Name) {
+		t.Fatalf("awaitSlot: %s, %v, %v, want to wait for %s to leave", next, done, err, old.Name)
+	}
+	if held := cluster.Status.ProvisioningSlots; len(held) != 0 {
+		t.Errorf("the slots held are %v, want none", held)
+	}
+
+	old.Status.Phase = simplyblockv1alpha2.StorageNodePhaseRemoved
+	if err := r.Status().Update(ctx, old); err != nil {
+		t.Fatalf("ending the removal of the other node: %v", err)
+	}
+	if next, done, err := r.awaitSlot(ctx, node, cluster); err != nil || !done || next != stepPosting {
+		t.Fatalf("awaitSlot once it is removed: %s, %v, %v, want %s", next, done, err, stepPosting)
+	}
+
+	cluster.Status.ProvisioningSlots = nil
+	setHolder(t, r, old, "backend-1", 0)
+	old.Status.Phase = simplyblockv1alpha2.StorageNodePhaseProvisioning
+	if err := r.Status().Update(ctx, old); err != nil {
+		t.Fatalf("writing the other node: %v", err)
+	}
+	heldBy(cluster, old)
+	if next, done, err := r.resolve(ctx, node, cluster); err != nil || done || next != stepResolving {
+		t.Fatalf("resolve beside the slot's node in creation: %s, %v, %v, want to wait", next, done, err)
+	}
+}
+
+// The wait for an add in flight does not use up the time a node has to get a
+// slot: it is not in the queue meanwhile, and could miss every turn.
+//
+// Regression: third review of simplyblock-operator#1327.
+func TestTheHoldForAnAddInFlightDoesNotUseUpTheDeadline(t *testing.T) {
+	ctx := context.Background()
+	r, node, cluster, _ := besideARunningNode(t,
+		simplyblockv1alpha2.ClusterTask{ID: "task-1", Type: nodeAddTask, Status: "running"})
+	soon := metav1.NewTime(time.Now().Add(time.Minute))
+	node.Status.Step.Deadline = &soon
+
+	if next, done, err := r.awaitSlot(ctx, node, cluster); done || next != stepAwaitingSlot || err == nil {
+		t.Fatalf("awaitSlot: %s, %v, %v, want it held", next, done, err)
+	}
+	moved, has := node.Status.Step.KubeDeadline()
+	if !has || time.Until(moved) < awaitingSlotDeadline/2 {
+		t.Fatalf("the deadline is %v, want it moved", moved)
+	}
+
+	// It is written again only once half of it is gone, so a hold is not a
+	// status write on every pass.
+	version := node.ResourceVersion
+	if _, _, err := r.awaitSlot(ctx, node, cluster); err == nil {
+		t.Fatal("the second pass did not hold the node")
+	}
+	if node.ResourceVersion != version {
+		t.Error("the second pass wrote the deadline again")
+	}
+}
+
 // A node held back because an add in flight may be its own takes no slot, so it
 // is not ahead of the workers that would.
 //

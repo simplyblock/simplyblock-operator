@@ -12,6 +12,9 @@ import (
 	"fmt"
 	"testing"
 
+	corev1 "k8s.io/api/core/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/utils/ptr"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	simplyblockv1alpha2 "github.com/simplyblock/simplyblock-operator/api/v1alpha2"
@@ -133,28 +136,67 @@ func TestAnExhaustedPoolHoldsTheNodeNamingTheNetwork(t *testing.T) {
 	}
 }
 
-// A removed node keeps its object and the address it had, and its replacement
-// gets that address when the pool has no other.
+// A removed node keeps its object and the address it had. Its replacement gets
+// that address when the pool has no other, and not while an SPDK pod of the
+// removed node is still there: the control plane reports a node removed whether
+// or not its SPDK could be stopped, and two live processes on one address is
+// worse than a node that waits.
 //
-// Regression: second review of simplyblock-operator#1327. On a pool sized for
-// the cluster's nodes the replacement waited for an address no one gives back.
-func TestTheAddressOfARemovedNodeIsFreeForItsReplacement(t *testing.T) {
-	r, apiClient, _ := poolWorld(t)
-	for i := range 3 {
-		peer := aPeerHolding(fmt.Sprintf("peer-%d", i), fmt.Sprintf("10.10.10.%d/24", 101+i))
-		if i == 1 {
-			peer.Status.Phase = simplyblockv1alpha2.StorageNodePhaseRemoved
-		}
-		if err := r.Create(context.Background(), peer); err != nil {
-			t.Fatal(err)
-		}
-	}
+// Regression: the reviews of simplyblock-operator#1327. On a pool sized for the
+// cluster's nodes the replacement waited for an address no one gives back.
+func TestTheAddressOfARemovedNodeIsTheLastOneTaken(t *testing.T) {
+	const port = 4430
+	for _, tc := range []struct {
+		name  string
+		peers int
+		pod   bool
+		want  string
+	}{
+		{"another address is free", 2, false, "10.10.10.103/24"},
+		{"the pool has no other", 3, false, "10.10.10.102/24"},
+		{"the pool has no other and its pod is there", 3, true, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r, apiClient, _ := poolWorld(t)
+			for i := range tc.peers {
+				peer := aPeerHolding(fmt.Sprintf("peer-%d", i), fmt.Sprintf("10.10.10.%d/24", 101+i))
+				if i == 1 {
+					peer.Status.Phase = simplyblockv1alpha2.StorageNodePhaseRemoved
+					peer.Status.Ports = &simplyblockv1alpha2.StorageNodePorts{Rpc: ptr.To(int32(port))}
+				}
+				if err := r.Create(context.Background(), peer); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if tc.pod {
+				pod := &corev1.Pod{
+					ObjectMeta: metav1.ObjectMeta{
+						Name: "snode-spdk-pod", Namespace: opsNamespace,
+						Labels: map[string]string{
+							"role": spdkPodRole, spdkPodAppLabel: fmt.Sprintf("%s%d", spdkPodAppPrefix, port),
+						},
+					},
+					Spec: corev1.PodSpec{NodeName: anOpsNode().Spec.WorkerNode},
+				}
+				if err := r.Create(context.Background(), pod); err != nil {
+					t.Fatal(err)
+				}
+			}
 
-	if _, _, err := runCheck(t, r); err != nil {
-		t.Fatal(err)
-	}
-	if got := assignedOn(t, apiClient); got != "10.10.10.102/24" {
-		t.Errorf("assigned = %q, want the address of the removed node", got)
+			_, _, err := runCheck(t, r)
+			if tc.want == "" {
+				if holdReason(t, err) != NetworkAddressPoolExhausted {
+					t.Fatalf("err = %v, want the node held for %s", err, NetworkAddressPoolExhausted)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := assignedOn(t, apiClient); got != tc.want {
+				t.Errorf("assigned = %q, want %q", got, tc.want)
+			}
+		})
 	}
 }
 
