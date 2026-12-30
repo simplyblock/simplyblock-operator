@@ -154,7 +154,8 @@ const transientTaintPrefix = "node.kubernetes.io/"
 func decideFDBSpread(
 	ctx context.Context, c client.Reader, cp *simplyblockv1alpha2.ControlPlane, processes int64,
 ) (fdbSpread, error) {
-	live, err := liveFDBSpread(ctx, c, cp.Namespace)
+	label := fdbFaultDomainLabel(cp)
+	live, err := liveFDBSpread(ctx, c, cp.Namespace, label)
 	if err != nil {
 		return fdbSpread{}, err
 	}
@@ -163,7 +164,6 @@ func decideFDBSpread(
 		return fdbSpread{}, err
 	}
 	eligible := len(nodes)
-	label := fdbFaultDomainLabel(cp)
 	domainOf := map[string]string{}
 	if label != "" {
 		for i := range nodes {
@@ -384,7 +384,13 @@ func fdbFaultDomainShortfall(
 
 // liveFDBSpread is the rule the applied cluster carries. A cluster not created
 // yet carries none.
-func liveFDBSpread(ctx context.Context, c client.Reader, namespace string) (fdbSpread, error) {
+//
+// The spread over failure domains counts only when it is over the given label.
+// A rule over another label says nothing about this one: after a change of
+// label a class can be stacked in one domain of the new label, and carrying
+// "required" over would leave its recreated pod Pending on the worker its
+// volume is on.
+func liveFDBSpread(ctx context.Context, c client.Reader, namespace, label string) (fdbSpread, error) {
 	obj := &unstructured.Unstructured{}
 	obj.SetGroupVersionKind(fdbClusterGVK)
 	key := client.ObjectKey{Namespace: namespace, Name: ComponentFDBCluster}
@@ -404,7 +410,7 @@ func liveFDBSpread(ctx context.Context, c client.Reader, namespace string) (fdbS
 		constraints, _, _ := unstructured.NestedSlice(obj.Object, "spec", "processes", class,
 			"podTemplate", "spec", "topologySpreadConstraints")
 		for _, constraint := range constraints {
-			if m, ok := constraint.(map[string]any); ok &&
+			if m, ok := constraint.(map[string]any); ok && m["topologyKey"] == label &&
 				m["whenUnsatisfiable"] == string(corev1.DoNotSchedule) {
 				return true
 			}

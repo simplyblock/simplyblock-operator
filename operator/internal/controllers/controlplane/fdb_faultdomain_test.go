@@ -475,3 +475,38 @@ func TestARefusedLabelIsAppliedOnceTheWorkerIsLabeled(t *testing.T) {
 		t.Errorf("decision = %q %+v, err %v, want the label applied", decision.label, decision.condition, err)
 	}
 }
+
+// A change of label starts over: the rule that was required over the old label
+// is not carried to the new one. Here storage is one per zone and two to a
+// rack, so over racks it keeps the preference; required, the storage pod
+// recreated on the worker its volume is on would stay Pending.
+func TestARequiredSpreadOverAnotherLabelIsNotCarriedOver(t *testing.T) {
+	const rack = "example.com/rack"
+	byZone := zonedControlPlane()
+	live := foundationDBCluster(byZone, fdbSpread{log: true, storage: true, logDomain: true, storageDomain: true})
+
+	racks := []string{"r1", "r1", "r2", "r2", "r3", "r3"}
+	nodes := zonedWorkers("fd-a", "fd-b", "fd-c")
+	for i, node := range nodes {
+		node.GetLabels()[rack] = racks[i]
+	}
+	// worker-1 (fd-a, r1), worker-2 (fd-a, r1)... storage on worker-1, worker-3
+	// and worker-4: three zones, and r2 twice.
+	nodes[2].GetLabels()[rack] = "r2"
+	nodes[3].GetLabels()[rack] = "r2"
+	objects := append(nodes, live,
+		fdbPod("storage-1", "storage", "worker-1"),
+		fdbPod("storage-2", "storage", "worker-3"),
+		fdbPod("storage-3", "storage", "worker-4"),
+	)
+
+	byRack := localControlPlane()
+	byRack.Spec.Source.Local.FoundationDB = &simplyblockv1alpha2.FoundationDBSpec{FaultDomainLabel: rack}
+	spread := decide(t, byRack, objects...)
+	if spread.storageDomain {
+		t.Errorf("storage is required over %s because it was required over the zone, with two pods in r2", rack)
+	}
+	if !spread.logDomain {
+		t.Errorf("log, which has no pods stacked, is not required over %s", rack)
+	}
+}
