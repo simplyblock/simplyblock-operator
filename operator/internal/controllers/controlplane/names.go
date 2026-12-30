@@ -129,6 +129,12 @@ const (
 	fdbPodServiceAccount = "simplyblock-fdb-cluster-pods"
 	fdbPodRoleName       = "simplyblock-fdb-cluster-pods"
 	fdbPodRoleBinding    = "simplyblock-fdb-cluster-pods"
+
+	// fdbPodClusterRole and its binding let those pods read Nodes, which is
+	// how a process learns the failure domain it runs in. They exist only
+	// while the database names a failure-domain label (fdb_placement.go).
+	fdbPodClusterRole    = "simplyblock-fdb-cluster-pods-nodes"
+	fdbPodClusterBinding = "simplyblock-fdb-cluster-pods-nodes"
 )
 
 // The ports the install publishes.

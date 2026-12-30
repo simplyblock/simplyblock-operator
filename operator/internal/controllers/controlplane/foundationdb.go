@@ -123,6 +123,9 @@ func sizedFoundationDBObjects(
 		fdbOperatorDeployment(cp),
 		sizedFoundationDBCluster(cp, spread, processes),
 	}
+	if fdbFaultDomainLabel(cp) != "" {
+		objects = append(objects, fdbPodClusterRoleObject(), fdbPodClusterRoleBindingObject(ns))
+	}
 	return append(objects, fdbPeerCertificate(cp)...)
 }
 
@@ -133,6 +136,8 @@ func foundationDBClusterScoped() []client.Object {
 		fdbManagerRoleObject(),
 		fdbManagerClusterRoleObject(),
 		fdbManagerClusterRoleBindingObject(""),
+		fdbPodClusterRoleObject(),
+		fdbPodClusterRoleBindingObject(""),
 	}
 }
 
@@ -252,6 +257,32 @@ func fdbPodRoleBindingObject(namespace string) *rbacv1.RoleBinding {
 	}
 }
 
+// fdbPodClusterRoleObject is what a FoundationDB pod reads outside the
+// namespace: the Node it runs on, whose failure-domain label is the process's
+// zone. The monitor watches Nodes through a cache, which lists them.
+func fdbPodClusterRoleObject() *rbacv1.ClusterRole {
+	return &rbacv1.ClusterRole{
+		ObjectMeta: metav1.ObjectMeta{Name: fdbPodClusterRole},
+		Rules: []rbacv1.PolicyRule{{
+			APIGroups: []string{""},
+			Resources: []string{"nodes"},
+			Verbs:     []string{"get", "list", "watch"},
+		}},
+	}
+}
+
+func fdbPodClusterRoleBindingObject(namespace string) *rbacv1.ClusterRoleBinding {
+	return &rbacv1.ClusterRoleBinding{
+		ObjectMeta: metav1.ObjectMeta{Name: fdbPodClusterBinding},
+		RoleRef: rbacv1.RoleRef{
+			APIGroup: rbacv1.GroupName, Kind: "ClusterRole", Name: fdbPodClusterRole,
+		},
+		Subjects: []rbacv1.Subject{{
+			Kind: "ServiceAccount", Name: fdbPodServiceAccount, Namespace: namespace,
+		}},
+	}
+}
+
 // fdbOperatorDeployment is the controller that turns a FoundationDBCluster into
 // running pods. Its init container copies the FoundationDB client library and
 // the three command-line tools out of the monitor image, because the controller
@@ -359,8 +390,9 @@ func fdbOperatorDeployment(cp *simplyblockv1alpha2.ControlPlane) *appsv1.Deploym
 // and the shape is the chart's: the unified image type, explicit listen
 // addresses, DNS locality, and a per-class pod template that names the pods'
 // account. What varies with the spec is the coordinator count, the storage
-// class, the resources, and whether a log or storage pod may share a worker
-// with another of its class (fdb_placement.go).
+// class, the resources, the fault domain, and whether a log or storage pod may
+// share a worker or a failure domain with another of its class
+// (fdb_placement.go).
 func foundationDBCluster(cp *simplyblockv1alpha2.ControlPlane, spread fdbSpread) *unstructured.Unstructured {
 	return sizedFoundationDBCluster(cp, spread, coordinatorCount(foundationDBSpecOf(cp)))
 }
@@ -378,18 +410,25 @@ func sizedFoundationDBCluster(
 	// FoundationDB operator replaces general.podTemplate wholesale when a class
 	// override exists, so each one repeats what general already said.
 	peerTLS := fdbPeerTLS(cp)
+	domainLabel := fdbFaultDomainLabel(cp)
 	classTemplate := func(class string) map[string]any {
 		template := map[string]any{
 			"metadata": logCollectorMetadata(),
 			"spec": map[string]any{
 				"serviceAccountName": fdbPodServiceAccount,
 				"containers": []any{
-					fdbContainer(fdb, peerTLS),
+					fdbContainer(fdb, peerTLS, domainLabel != ""),
 				},
 				"affinity": map[string]any{
 					"podAntiAffinity": fdbAntiAffinity(class, spread.required(class)),
 				},
 			},
+		}
+		if domainLabel != "" {
+			template["spec"].(map[string]any)["topologySpreadConstraints"] =
+				fdbDomainSpread(class, domainLabel, spread.requiredByDomain(class))
+			template["spec"].(map[string]any)["affinity"].(map[string]any)["nodeAffinity"] =
+				fdbDomainAffinity(domainLabel)
 		}
 		if selector := foundationDBNodeSelector(cp); len(selector) > 0 {
 			template["spec"].(map[string]any)["nodeSelector"] = toAnyMap(selector)
@@ -412,7 +451,7 @@ func sizedFoundationDBCluster(
 			"metadata": logCollectorMetadata(),
 			"spec": map[string]any{
 				"serviceAccountName": fdbPodServiceAccount,
-				"containers":         []any{fdbContainer(fdb, peerTLS)},
+				"containers":         []any{fdbContainer(fdb, peerTLS, domainLabel != "")},
 				"initContainers": []any{map[string]any{
 					"name": "foundationdb-kubernetes-init",
 					"resources": map[string]any{
@@ -438,6 +477,10 @@ func sizedFoundationDBCluster(
 	if peerTLS {
 		general["podTemplate"].(map[string]any)["spec"].(map[string]any)["volumes"] = fdbPeerVolume()
 	}
+	if domainLabel != "" {
+		general["podTemplate"].(map[string]any)["spec"].(map[string]any)["affinity"] =
+			map[string]any{"nodeAffinity": fdbDomainAffinity(domainLabel)}
+	}
 
 	obj := &unstructured.Unstructured{Object: map[string]any{
 		"spec": map[string]any{
@@ -456,7 +499,7 @@ func sizedFoundationDBCluster(
 				// field, so setting it replaces no pod.
 				"maxConcurrentReplacements": int64(1),
 			},
-			"faultDomain": map[string]any{"key": "kubernetes.io/hostname"},
+			"faultDomain": fdbFaultDomain(domainLabel),
 			"labels": map[string]any{
 				"filterOnOwnerReference": false,
 				"matchLabels": map[string]any{
@@ -515,7 +558,10 @@ func logCollectorMetadata() map[string]any {
 // process. It runs as root because the FoundationDB image's data directory is
 // owned by it, which is the upstream image's arrangement rather than a choice
 // this install makes.
-func fdbContainer(fdb *simplyblockv1alpha2.FoundationDBSpec, peerTLS bool) map[string]any {
+//
+// nodeWatch has the monitor read the Node the pod runs on, which is where a
+// failure-domain label is (fdbFaultDomain).
+func fdbContainer(fdb *simplyblockv1alpha2.FoundationDBSpec, peerTLS, nodeWatch bool) map[string]any {
 	requests := map[string]any{"cpu": "100m", "memory": "1Gi"}
 	limits := map[string]any{"cpu": "500m", "memory": "4Gi"}
 	if fdb != nil {
@@ -537,9 +583,16 @@ func fdbContainer(fdb *simplyblockv1alpha2.FoundationDBSpec, peerTLS bool) map[s
 		"resources":       map[string]any{"requests": requests, "limits": limits},
 		"securityContext": map[string]any{"runAsUser": int64(0)},
 	}
+	var env []any
+	if nodeWatch {
+		env = append(env, map[string]any{"name": "ENABLE_NODE_WATCH", "value": "true"})
+	}
 	if peerTLS {
-		container["env"] = fdbPeerEnv()
+		env = append(env, fdbPeerEnv()...)
 		container["volumeMounts"] = fdbPeerMount()
+	}
+	if len(env) > 0 {
+		container["env"] = env
 	}
 	return container
 }
