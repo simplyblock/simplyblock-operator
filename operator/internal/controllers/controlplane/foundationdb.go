@@ -123,7 +123,7 @@ func sizedFoundationDBObjects(
 		fdbOperatorDeployment(cp),
 		sizedFoundationDBCluster(cp, spread, processes),
 	}
-	if fdbFaultDomainLabel(cp) != "" {
+	if fdbFaultDomainLabel(cp) != "" && !spread.zoneByWorker {
 		objects = append(objects, fdbPodClusterRoleObject(), fdbPodClusterRoleBindingObject(ns))
 	}
 	return append(objects, fdbPeerCertificate(cp)...)
@@ -411,13 +411,19 @@ func sizedFoundationDBCluster(
 	// override exists, so each one repeats what general already said.
 	peerTLS := fdbPeerTLS(cp)
 	domainLabel := fdbFaultDomainLabel(cp)
+	// zoneLabel is the label the zone is read from, which is none while the
+	// label only spreads the pods (fdbSpread.zoneByWorker).
+	zoneLabel := domainLabel
+	if spread.zoneByWorker {
+		zoneLabel = ""
+	}
 	classTemplate := func(class string) map[string]any {
 		template := map[string]any{
 			"metadata": logCollectorMetadata(),
 			"spec": map[string]any{
 				"serviceAccountName": fdbPodServiceAccount,
 				"containers": []any{
-					fdbContainer(fdb, peerTLS, domainLabel != ""),
+					fdbContainer(fdb, peerTLS, zoneLabel != ""),
 				},
 				"affinity": map[string]any{
 					"podAntiAffinity": fdbAntiAffinity(class, spread.required(class)),
@@ -451,7 +457,7 @@ func sizedFoundationDBCluster(
 			"metadata": logCollectorMetadata(),
 			"spec": map[string]any{
 				"serviceAccountName": fdbPodServiceAccount,
-				"containers":         []any{fdbContainer(fdb, peerTLS, domainLabel != "")},
+				"containers":         []any{fdbContainer(fdb, peerTLS, zoneLabel != "")},
 				"initContainers": []any{map[string]any{
 					"name": "foundationdb-kubernetes-init",
 					"resources": map[string]any{
@@ -499,7 +505,7 @@ func sizedFoundationDBCluster(
 				// field, so setting it replaces no pod.
 				"maxConcurrentReplacements": int64(1),
 			},
-			"faultDomain": fdbFaultDomain(domainLabel),
+			"faultDomain": fdbFaultDomain(zoneLabel),
 			"labels": map[string]any{
 				"filterOnOwnerReference": false,
 				"matchLabels": map[string]any{

@@ -117,9 +117,12 @@ func (r *ControlPlaneReconciler) decideFDBScale(
 			hold(simplyblockv1alpha2.ControlPlaneReasonNotEnoughWorkers, fmt.Sprintf(
 				"it needs %d workers the database may run on, one per coordinator, and %d %s",
 				desired, eligible, plural(eligible, "is eligible", "are eligible")))
-		} else if label := fdbFaultDomainLabel(cp); label != "" {
-			// One coordinator per failure domain: a count the domains cannot
-			// hold is one the FoundationDB operator never finishes electing.
+		} else if label, err := liveFDBFaultDomainLabel(ctx, r.Client, cp.Namespace); err != nil {
+			return fdbScale{}, err
+		} else if label != "" {
+			// One coordinator per failure domain, where the domain is the
+			// database's zone: a count the domains cannot hold is one the
+			// FoundationDB operator never finishes electing.
 			if domains, _ := fdbDomains(nodes, label); int64(len(domains)) < desired {
 				hold(simplyblockv1alpha2.ControlPlaneReasonNotEnoughWorkers, fmt.Sprintf(
 					"it needs %d failure domains (%s) among the workers the database may run on, one per "+

@@ -1134,9 +1134,15 @@ controlplane:
     # With it, each database process takes the label's value on its worker as
     # its zone, so the copies of the data and the coordinators are kept in
     # different domains and the loss of a whole domain is one loss. Every worker
-    # the database may run on has to carry the label, in at least as many
-    # domains as redundancyMode asks for coordinators. Otherwise the install
+    # the database may run on has to carry the label. Otherwise the install
     # waits, naming the workers without it, until they are labeled.
+    #
+    # That needs as many domains as redundancyMode asks for coordinators, three
+    # for double. With fewer, two for instance, the install goes ahead: the
+    # database's pods are spread over the domains there are and the worker
+    # stays its zone, so the loss of the domain holding most of the coordinators
+    # still stops the control plane. A small worker in a third domain is what
+    # removes that.
     #
     #   faultDomainLabel: topology.kubernetes.io/zone
     # -- Node label whose value is the FoundationDB fault domain, for example
