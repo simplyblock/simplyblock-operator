@@ -1010,11 +1010,33 @@ func (r *StorageNodeOpsReconciler) repointTopology(
 	}
 	patch := client.MergeFrom(node.DeepCopy())
 	node.Spec.WorkerNode = target
+	labelWithWorker(node, target)
 	relocateDevices(&node.Spec.Config, cluster, newSsdPcie)
 	if err := r.Patch(ctx, node, patch); err != nil {
 		return fmt.Errorf("re-point node %s onto worker %s: %w", node.Name, target, err)
 	}
 	return r.Workload.LabelWorker(ctx, node.Namespace, node.Spec.ClusterRef, target)
+}
+
+// labelWithWorker makes the node's storage.simplyblock.io/worker label name the
+// worker it is re-pointed to, in the patch that re-points it.
+//
+// The label is written when the node is created and copied onto its devices
+// (StorageDeviceReconciler.deviceLabels), where it selects the devices in one
+// machine. Left as it was, the node and its devices went on naming the machine
+// they had left, and the node the vacated worker was given next shared the
+// label with them.
+//
+// A worker's name comes from the cloud and may not fit a label value. It is
+// then cut and given a digest (labelValue), the spelling the node's devices are
+// labeled with anyway: the value still names one worker, and the patch that
+// records the promote cannot fail on the label. A name that fits is written as
+// it is.
+func labelWithWorker(node *simplyblockv1alpha2.StorageNode, worker string) {
+	if node.Labels == nil {
+		node.Labels = map[string]string{}
+	}
+	node.Labels[simplyblockv1alpha2.DeviceLabelWorker] = labelValue(worker)
 }
 
 // addedDevices is the devices the operation adds to its node, spelled the way
