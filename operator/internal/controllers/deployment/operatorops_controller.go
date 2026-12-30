@@ -124,6 +124,11 @@ const (
 	ConfigWritten  = "ConfigWritten"
 	ConfigExists   = "ConfigExists"
 	DeviceDeclined = "DeviceDeclined"
+	// NewClusterBesideExisting is a draft of a new cluster written in a
+	// namespace that already holds one. The draft is valid, and it is also what
+	// a growth run that left out spec.discover.clusterRef produces, so the run
+	// names the clusters that are there and the field that grows one.
+	NewClusterBesideExisting = "NewClusterBesideExisting"
 
 	// ConfigRefused is a fleet the run inspected and could not draft a document
 	// for. It is not a device or a worker being declined, which leaves a smaller
@@ -160,6 +165,7 @@ type OperatorOpsReconciler struct {
 // +kubebuilder:rbac:groups=storage.simplyblock.io,resources=clusterdeploymentconfigs,verbs=get;list;watch;create;update;patch
 // +kubebuilder:rbac:groups=storage.simplyblock.io,resources=clusterdeploymentconfigs/status,verbs=get;update;patch
 // +kubebuilder:rbac:groups=storage.simplyblock.io,resources=storagenodes,verbs=get;list;watch
+// +kubebuilder:rbac:groups=storage.simplyblock.io,resources=storageclusters,verbs=get;list;watch
 // +kubebuilder:rbac:groups=batch,resources=jobs,verbs=get;list;watch;create
 // +kubebuilder:rbac:groups="",resources=nodes,verbs=get;list;watch
 // +kubebuilder:rbac:groups="",resources=configmaps,verbs=get;list;watch
@@ -698,16 +704,42 @@ func (r *OperatorOpsReconciler) write(
 	if config.Spec.Cluster != nil {
 		notes = append(notes, controlPlaneTaintNotes(config.Spec.Cluster, &plan, settled)...)
 	}
+	// Not in draftFor, whose errors refuse the run: a namespace that could not
+	// be listed is a pass to repeat, and says nothing against the fleet.
+	beside, err := r.findClustersBeside(ctx, ops, spec)
+	if err != nil {
+		return false, err
+	}
 
 	if err := r.Create(ctx, config); err != nil {
 		if !apierrors.IsAlreadyExists(err) {
 			return false, err
+		}
+		// The finding is about the draft this run built. The document that
+		// stands is usually that draft: the run created it, its status update
+		// failed, and this pass is the one after. Then the finding holds, and
+		// dropping it left status.message without the warning for good (review
+		// of simplyblock-operator#1317). Any other document is another matter:
+		// it may be approved, and the cluster it made may be the one the
+		// finding would name.
+		if beside != nil {
+			own, err := r.isOwnNewClusterDraft(ctx, ops, config.Name)
+			if err != nil {
+				return false, err
+			}
+			if !own {
+				beside = nil
+			}
 		}
 		// A run whose name was reused, or one that crashed after creating the
 		// document and before recording it. The document is what matters and
 		// it exists, so the run adopts it rather than failing.
 		r.event(ops, corev1.EventTypeNormal, ConfigExists,
 			fmt.Sprintf("%s already existed and was left as it is", config.Name))
+	}
+
+	if beside != nil {
+		plan.Findings = append(plan.Findings, beside.finding())
 	}
 
 	for _, note := range notes {
@@ -732,8 +764,145 @@ func (r *OperatorOpsReconciler) write(
 
 	ops.Status.ConfigRef = config.Name
 	ops.Status.Message = fmt.Sprintf("wrote %s awaiting approval: %s", config.Name, plan.Summary())
+	// The one finding the message repeats, because it is about whether this
+	// draft should be approved at all, and an event is gone within the hour.
+	// In short: the message is one column of `kubectl get operatorops`, and the
+	// event and the log carry the whole sentence.
+	if beside != nil {
+		ops.Status.Message += "; " + beside.brief()
+	}
 	observeDevicesFound(ops.Namespace, plan.DeviceCount())
 	return true, r.status(ctx, ops)
+}
+
+// findClustersBeside is the finding of a run that drafts a new cluster in a
+// namespace that already holds one, or nil.
+//
+// A run that names no cluster drafts a new one, and the document it writes is
+// valid whatever else the namespace holds. It is also exactly what a run meant
+// to grow a cluster writes when spec.discover.clusterRef was left out, and
+// approving that one makes a second cluster of the workers that were to join
+// the first. Nothing but the run can tell a reviewer which of the two they are
+// looking at, so it names the clusters and the field.
+//
+// It is a finding and not a refusal, because a second cluster is a deployment
+// somebody may want.
+//
+// An approved document of a new cluster that has not made its StorageCluster
+// yet counts as well. The cluster is on its way, and a growth run started
+// right after the approval is when the field is most likely to be left out.
+func (r *OperatorOpsReconciler) findClustersBeside(
+	ctx context.Context,
+	ops *simplyblockv1alpha2.OperatorOps,
+	spec *simplyblockv1alpha2.DiscoverSpec,
+) (*clustersBeside, error) {
+	if spec.ClusterRef != "" || r.Client == nil {
+		return nil, nil
+	}
+	var clusters simplyblockv1alpha2.StorageClusterList
+	if err := r.List(ctx, &clusters, client.InNamespace(ops.Namespace)); err != nil {
+		return nil, fmt.Errorf("list the StorageClusters of namespace %s: %w", ops.Namespace, err)
+	}
+	held := make([]string, 0, len(clusters.Items))
+	for i := range clusters.Items {
+		// A cluster being deleted is not one to grow, and a run that follows
+		// its removal is the redeployment this finding would argue against.
+		if !clusters.Items[i].DeletionTimestamp.IsZero() {
+			continue
+		}
+		held = append(held, clusters.Items[i].Name)
+	}
+	slices.Sort(held)
+
+	var configs simplyblockv1alpha2.ClusterDeploymentConfigList
+	if err := r.List(ctx, &configs, client.InNamespace(ops.Namespace)); err != nil {
+		return nil, fmt.Errorf("list the ClusterDeploymentConfigs of namespace %s: %w", ops.Namespace, err)
+	}
+	var pending []string
+	for i := range configs.Items {
+		config := &configs.Items[i]
+		// A document that names a cluster grows it and makes none. One that
+		// records a cluster has made it: it is in the list above, or it was
+		// deleted since. One that failed before it recorded a cluster makes
+		// none, and stays Failed for as long as nobody deletes it.
+		if !config.Spec.Approved || config.Spec.ClusterRef != "" || config.Status.ClusterRef != "" ||
+			!config.DeletionTimestamp.IsZero() ||
+			config.Status.Phase == simplyblockv1alpha2.ClusterDeploymentConfigPhaseFailed {
+			continue
+		}
+		pending = append(pending, "the cluster of approved document "+config.Name)
+	}
+	slices.Sort(pending)
+	held = append(held, pending...)
+
+	if len(held) == 0 {
+		return nil, nil
+	}
+	return &clustersBeside{namespace: ops.Namespace, held: held}, nil
+}
+
+// besideNamesShown is how many clusters the finding names before it counts the
+// rest. The event is cut at its own bound (boundEventMessage); status.message
+// has none, and it is one column of a table.
+const besideNamesShown = 5
+
+// clustersBeside is what a namespace already held when a run drafted a new
+// cluster in it (findClustersBeside).
+type clustersBeside struct {
+	namespace string
+	held      []string
+}
+
+// names is the clusters, cut to the first besideNamesShown.
+func (b *clustersBeside) names() string {
+	if len(b.held) <= besideNamesShown {
+		return strings.Join(b.held, ", ")
+	}
+	return fmt.Sprintf("%s, and %d more",
+		strings.Join(b.held[:besideNamesShown], ", "), len(b.held)-besideNamesShown)
+}
+
+// finding is the whole sentence, for the event and the log.
+func (b *clustersBeside) finding() discoverypkg.Finding {
+	return discoverypkg.Finding{
+		Reason: NewClusterBesideExisting,
+		Message: fmt.Sprintf(
+			"the draft creates a new cluster, and namespace %s already holds %s. "+
+				"A run that is to add its workers to one of them names it in spec.discover.clusterRef, "+
+				"and this draft is then deleted instead of approved",
+			b.namespace, b.names()),
+	}
+}
+
+// brief is the same in the few words status.message has room for.
+func (b *clustersBeside) brief() string {
+	return fmt.Sprintf("WARNING: namespace %s already holds %s (set spec.discover.clusterRef to grow one)",
+		b.namespace, b.names())
+}
+
+// isOwnNewClusterDraft reports whether the document under name is the draft of
+// a new cluster this run wrote and nobody has approved: the document an earlier
+// pass of the same run created.
+func (r *OperatorOpsReconciler) isOwnNewClusterDraft(
+	ctx context.Context, ops *simplyblockv1alpha2.OperatorOps, name string,
+) (bool, error) {
+	var standing simplyblockv1alpha2.ClusterDeploymentConfig
+	if err := r.Get(ctx, client.ObjectKey{Namespace: ops.Namespace, Name: name}, &standing); err != nil {
+		if apierrors.IsNotFound(err) {
+			// The create has just said the document exists, and this read is
+			// of the cache, which a pass a few milliseconds after the document
+			// was created does not hold yet. That is the retry the finding is
+			// kept for, so "not this run's" would drop it for good (second
+			// review of simplyblock-operator#1317). The pass is repeated: the
+			// cache catches up, or the document was deleted and the create
+			// goes through.
+			return false, fmt.Errorf(
+				"ClusterDeploymentConfig %s exists and cannot be read yet; the pass is repeated", name)
+		}
+		return false, fmt.Errorf("read ClusterDeploymentConfig %s: %w", name, err)
+	}
+	return standing.Labels[nodeprobe.LabelRun] == ops.Name &&
+		!standing.Spec.Approved && standing.Spec.ClusterRef == "", nil
 }
 
 // refuseUnreadableFilter refuses a run whose device filter names a size range

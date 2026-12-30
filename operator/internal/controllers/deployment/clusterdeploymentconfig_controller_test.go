@@ -315,7 +315,7 @@ func TestAGrowthDocumentAddsOnlyTheMissingNodes(t *testing.T) {
 	}
 	for i := range nodes.Items {
 		if nodes.Items[i].Name != "already-there" &&
-			nodes.Items[i].Spec.WorkerNode != "worker-2" {
+			nodes.Items[i].Spec.WorkerNode != secondWorker {
 			t.Errorf("the new node is on %s, want the unfilled worker",
 				nodes.Items[i].Spec.WorkerNode)
 		}

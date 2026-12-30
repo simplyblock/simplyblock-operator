@@ -66,10 +66,21 @@ spec:
                 x-kubernetes-validations:
                 - message: targetCluster is immutable
                   rule: self == oldSelf
+              targetPoolUUID:
+                pattern: ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$
+                type: string
+                x-kubernetes-validations:
+                - message: field is immutable
+                  rule: self == oldSelf
             required:
             - sourceCluster
             - targetCluster
             type: object
+            x-kubernetes-validations:
+            - message: field targetPoolUUID is immutable once set
+              rule: '!has(oldSelf.targetPoolUUID) || has(self.targetPoolUUID)'
+            - message: targetPoolUUID is fixed when the pair is created
+              rule: has(oldSelf.targetPoolUUID) == has(self.targetPoolUUID)
           status:
             properties:
               activeOpsRef:

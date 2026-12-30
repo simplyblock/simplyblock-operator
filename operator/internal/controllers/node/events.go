@@ -135,6 +135,11 @@ const (
 	// machine configuration of the cluster's storage workers.
 	TargetNotPrepared = "TargetNotPrepared"
 
+	// TargetSlotHeld says a relocation is waiting in Preparing for the slot its
+	// node keeps, while a relocation that started before it prepares to move a
+	// node into that slot of the same worker.
+	TargetSlotHeld = "TargetSlotHeld"
+
 	// RelocationNotLanded says the node of a relocation is not on the target:
 	// its restart failed, or something else brought it back where it was.
 	RelocationNotLanded = "RelocationNotLanded"
