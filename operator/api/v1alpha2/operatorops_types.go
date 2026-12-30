@@ -145,6 +145,17 @@ const (
 	BlockDeviceUnitPartitions BlockDeviceUnit = "Partitions"
 )
 
+// DiscoverMode is what a Discover run drafts for.
+// +kubebuilder:validation:Enum=New;Grow
+type DiscoverMode string
+
+const (
+	// DiscoverModeNew drafts a cluster of its own.
+	DiscoverModeNew DiscoverMode = "New"
+	// DiscoverModeGrow drafts more workers for an existing cluster.
+	DiscoverModeGrow DiscoverMode = "Grow"
+)
+
 // DiscoverSpec parameterizes the Discover action.
 //
 // Which workers a run inspects is stated one of two ways and never both: by name
@@ -163,6 +174,8 @@ const (
 // +kubebuilder:validation:XValidation:rule="!(has(self.workers) && size(self.workers) > 0 && has(self.nodeSelector) && size(self.nodeSelector) > 0)",message="spec.discover names workers and also carries a nodeSelector; state one or the other"
 // +kubebuilder:validation:XValidation:rule="!has(self.multiAttach) || (has(self.enableLogicalBlockDevices) && self.enableLogicalBlockDevices && !has(self.clusterRef))",message="multiAttach drafts a new cluster on logical block devices: it requires enableLogicalBlockDevices and cannot be combined with clusterRef"
 // +kubebuilder:validation:XValidation:rule="!has(self.network) || !has(self.network.spdkOnHostNetwork) || !self.network.spdkOnHostNetwork || !has(self.networkAttachment)",message="network.spdkOnHostNetwork cannot be combined with networkAttachment, which attaches the storage nodes through Multus"
+// +kubebuilder:validation:XValidation:rule="!has(self.mode) || self.mode != 'Grow' || (has(self.clusterRef) && size(self.clusterRef) > 0)",message="mode Grow adds the workers to an existing cluster and requires clusterRef, the name of that cluster"
+// +kubebuilder:validation:XValidation:rule="!has(self.mode) || self.mode != 'New' || !has(self.clusterRef) || size(self.clusterRef) == 0",message="mode New drafts a new cluster and cannot be combined with clusterRef; state mode Grow to add the workers to that cluster"
 type DiscoverSpec struct {
 	// ConfigName is the ClusterDeploymentConfig to write. Absent names it
 	// `discovered-<run name>`. A run never overwrites a document: when one of
@@ -396,6 +409,20 @@ type DiscoverSpec struct {
 	// +kubebuilder:validation:MaxLength=63
 	// +optional
 	ClusterRef string `json:"clusterRef,omitempty"`
+
+	// Mode states what the run drafts for: New, a cluster of its own, or
+	// Grow, more workers for the cluster clusterRef names. It is the intent
+	// that clusterRef alone cannot carry, because a run without clusterRef is
+	// what both a run for a new cluster and a growth run that left the field
+	// out look like.
+	//
+	// Stated, it is checked against clusterRef when the run is created: Grow
+	// requires clusterRef, and New refuses it. Unstated, clusterRef alone
+	// decides as before, and a run that drafts a new cluster in a namespace
+	// that already holds one says so in a warning, which New leaves out
+	// because the second cluster was asked for.
+	// +optional
+	Mode DiscoverMode `json:"mode,omitempty"`
 
 	// Images are the container images the draft pins, copied into its
 	// spec.images, so that an installation testing an SPDK or SPDK proxy build

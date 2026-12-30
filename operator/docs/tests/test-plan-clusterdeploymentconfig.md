@@ -150,6 +150,23 @@ File: `operator/internal/controllers/deployment/operatorops_discover_test.go`
 | U-61     | `configName` unset: a generated name that cannot collide with the first run                                  | Boundary | —    |
 | U-62     | Discovery changes nothing: no cluster, no node, no control-plane write                                       | Negative | —    |
 
+### The Stated Intent of a Run (design §8.1)
+
+Files: `operator/internal/controllers/deployment/operatorops_intent_test.go`,
+`operator/config/crd/bases/discover_mode_test.go`
+
+`spec.discover.mode` is what tells a run for a second cluster from a growth run
+that left its `clusterRef` out. `U-774` is the admission rule, and `U-772` is
+what a run does that got past it.
+
+| #     | Scenario                                                                                | Type     | Test                                                               |
+|-------|-----------------------------------------------------------------------------------------|----------|--------------------------------------------------------------------|
+| U-770 | `mode: New` beside an existing cluster: no `NewClusterBesideExisting` warning           | Positive | `TestARunThatStatesANewClusterCarriesNoWarningBesideAnExistingOne` |
+| U-771 | No `mode` beside an existing cluster: the warning names `spec.discover.mode New`        | Positive | `TestTheWarningNamesTheModeThatAnswersIt`                          |
+| U-772 | `Grow` without `clusterRef`, or `New` with one, reaching the run: nothing is drafted    | Negative | `TestAModeThatContradictsTheClusterRefDraftsNothing`               |
+| U-773 | `mode: New` without `clusterRef`: the draft is the one an unstated mode gets            | Boundary | `TestAStatedModeThatHoldsDraftsAsBefore`                           |
+| U-774 | Admission: no mode is admitted with or without `clusterRef`, and each mode with its own | Negative | `TestADiscoveryModeIsHeldAgainstItsClusterRef`                     |
+
 ### The Automatic First Run (design §8.4)
 
 File: `operator/internal/controllers/deployment/bootstrap_test.go`
