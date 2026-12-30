@@ -16,9 +16,12 @@
 // belongs to the operator that holds the fleet's reports and an administrator
 // has to be able to be told why the disk they expected is not a candidate.
 //
-// It is read-only against the machine. Devices are opened O_RDONLY, the host's
-// sysfs and procfs are mounted read-only, and the only thing this process
-// writes anywhere is its own report.
+// It reads the machine and changes one thing on it. Devices are opened
+// O_RDONLY and the host's procfs is mounted read-only. The host's sysfs is
+// mounted read-write so that an NVMe controller a gone deployment left on a
+// userspace driver can be reset and handed back to the kernel (see
+// inventory.Config). Apart from that, the only thing this process writes is
+// its own report.
 //
 //	simplyblock-nodeprobe --node=worker-3 --namespace=simplyblock --run=oops-20260908
 //	    --sysfs-root=/host/sys --proc-root=/host/proc --dev-root=/dev
@@ -238,7 +241,7 @@ func parseOptions(args []string, env func(string) string) (options, error) {
 	fs.DurationVar(&opts.timeout, "timeout", 2*time.Minute,
 		"how long the whole collection may take before it is abandoned")
 	fs.StringVar(&opts.roots.SysfsRoot, "sysfs-root", inventory.DefaultSysfsRoot,
-		"the host's sysfs; the Job mounts it read-only at /host/sys")
+		"the host's sysfs; the Job mounts it read-write at /host/sys")
 	fs.StringVar(&opts.roots.ProcRoot, "proc-root", inventory.DefaultProcRoot,
 		"the host's procfs; the Job mounts it read-only at /host/proc")
 	fs.StringVar(&opts.roots.DevRoot, "dev-root", "/dev",

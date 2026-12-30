@@ -27,7 +27,7 @@ jobs:
       fail-fast: false
       matrix:
         arch: [amd64, arm64]
-        name: [operator, rebalancer]
+        name: [operator, rebalancer, upgrade]
         include:
           - name: operator
             dockerfile: operator/Dockerfile
@@ -41,6 +41,14 @@ jobs:
             ecr_image_name: simply-block/simplyblock-rebalancer
             quay_image_name: quay.io/simplyblock-io/simplyblock-rebalancer
             internal_image_name: registry.simplyblock.ai/simplyblock/simplyblock-rebalancer
+          # The image the chart's release-upgrade Jobs run. Quay only, where the
+          # chart pulls it from: there is no Docker Hub or ECR Public repository
+          # for it. Tagged with the chart version, 26.4.0 rather than v26.4.0.
+          - name: upgrade
+            dockerfile: operator/Dockerfile.simplyblock-upgrade
+            quay_image_name: quay.io/simplyblock-io/simplyblock-upgrade
+            internal_image_name: registry.simplyblock.ai/simplyblock/simplyblock-upgrade
+            bare_tag: true
 
     steps:
       - name: Checkout repository
@@ -76,7 +84,7 @@ jobs:
           ref: ${{ github.ref_name }}
 
       # Docker Hub, ECR, and Quay.io are only listed on a release run, matching
-      # the login step above.
+      # the login step above, and only those the image has a repository in.
       - name: Determine target repositories
         id: repos
         env:
@@ -84,7 +92,9 @@ jobs:
         run: |
           names="${{ matrix.internal_image_name }}"
           if [ -n "$RELEASE_VERSION" ]; then
-            names="${names},${{ matrix.image_name }},${{ steps.login.outputs.ecr-registry }}/${{ matrix.ecr_image_name }},${{ matrix.quay_image_name }}"
+            if [ -n "${{ matrix.image_name }}" ]; then names="${names},${{ matrix.image_name }}"; fi
+            if [ -n "${{ matrix.ecr_image_name }}" ]; then names="${names},${{ steps.login.outputs.ecr-registry }}/${{ matrix.ecr_image_name }}"; fi
+            names="${names},${{ matrix.quay_image_name }}"
           fi
           echo "names=${names}" >> "$GITHUB_OUTPUT"
 
@@ -139,6 +149,11 @@ jobs:
             ecr_image_name: simply-block/simplyblock-rebalancer
             quay_image_name: quay.io/simplyblock-io/simplyblock-rebalancer
             internal_image_name: registry.simplyblock.ai/simplyblock/simplyblock-rebalancer
+          - name: upgrade
+            dockerfile: operator/Dockerfile.simplyblock-upgrade
+            quay_image_name: quay.io/simplyblock-io/simplyblock-upgrade
+            internal_image_name: registry.simplyblock.ai/simplyblock/simplyblock-upgrade
+            bare_tag: true
 
     steps:
       - name: Checkout repository
@@ -174,20 +189,22 @@ jobs:
           ref: ${{ github.ref_name }}
 
       # Docker Hub, ECR, and Quay.io are only listed on a release run, matching
-      # the login step above. A branch build pushes only to the internal
-      # registry.
+      # the login step above, and only those the image has a repository in. A
+      # branch build pushes only to the internal registry. An image with
+      # bare_tag drops the tag's leading "v": the chart pulls the upgrade image
+      # by its own version, 26.4.0 rather than v26.4.0.
       - name: Determine target tags
         id: tags
         env:
           RELEASE_VERSION: ${{ inputs.version }}
-          TAG: ${{ steps.image_tag.outputs.tag }}
+          TAG: ${{ matrix.bare_tag && steps.image_tag.outputs.label_version || steps.image_tag.outputs.tag }}
         run: |
           {
             echo "tags<<EOF"
             echo "${{ matrix.internal_image_name }}:${TAG}"
             if [ -n "$RELEASE_VERSION" ]; then
-              echo "${{ matrix.image_name }}:${TAG}"
-              echo "${{ steps.login.outputs.ecr-registry }}/${{ matrix.ecr_image_name }}:${TAG}"
+              if [ -n "${{ matrix.image_name }}" ]; then echo "${{ matrix.image_name }}:${TAG}"; fi
+              if [ -n "${{ matrix.ecr_image_name }}" ]; then echo "${{ steps.login.outputs.ecr-registry }}/${{ matrix.ecr_image_name }}:${TAG}"; fi
               echo "${{ matrix.quay_image_name }}:${TAG}"
             fi
             echo "EOF"
@@ -213,7 +230,9 @@ jobs:
       #
       # Read from the internal registry rather than Docker Hub: a branch build
       # pushes only there, and the digest is the same wherever it is pulled from.
+      # The upgrade image is not in the bundle, so certification never sees it.
       - name: Run Red Hat preflight container checks
+        if: matrix.name != 'upgrade'
         env:
           PREFLIGHT_VERSION: "1.22.0"
           PREFLIGHT_SHA256: "1451ed8763f209f4d4a63848d9d62d1d40653a247db43d7606feb28eadbbd99b"

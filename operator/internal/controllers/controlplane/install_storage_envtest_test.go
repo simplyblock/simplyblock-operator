@@ -441,9 +441,11 @@ func envPV(t *testing.T, c client.Client, name, node, backing string, phase core
 }
 
 // envThePluginFollowsThePlacement: the FoundationDB selector changes, the
-// DaemonSet's affinity follows, and a node holding a volume stays (I-08).
+// DaemonSet's affinity follows, and a node holding a volume is labeled as a
+// holder, which the DaemonSet selects (I-08).
 func envThePluginFollowsThePlacement(t *testing.T, c client.Client) {
 	ctx := context.Background()
+	createTemporarily(t, c, readyNode("holder", corev1.ConditionTrue))
 	envPV(t, c, "pv-holder", "holder", "LoopFile", corev1.VolumeBound)
 	r, _ := envReconciler(c, false)
 	cp := refreshed(t, c, envInstalled)
@@ -461,8 +463,15 @@ func envThePluginFollowsThePlacement(t *testing.T, c client.Client) {
 		}
 		terms := requiredTerms(&ds)
 		if len(terms) != 3 || terms[1].MatchExpressions[0].Values[0] != selector ||
-			terms[2].MatchFields[0].Values[0] != "holder" {
-			t.Fatalf("terms = %+v, want the control plane, %s, and the holder", terms, selector)
+			len(terms[2].MatchExpressions) != 1 || terms[2].MatchExpressions[0].Key != LabelLocalStorageHolder {
+			t.Fatalf("terms = %+v, want the control plane, %s, and the holders' term", terms, selector)
+		}
+		var holder corev1.Node
+		if err := c.Get(ctx, client.ObjectKey{Name: "holder"}, &holder); err != nil {
+			t.Fatal(err)
+		}
+		if _, labeled := holder.Labels[LabelLocalStorageHolder]; !labeled {
+			t.Fatalf("labels = %v, want the holder label on the node of pv-holder", holder.Labels)
 		}
 	}
 	// The next scenarios read an unconstrained placement.

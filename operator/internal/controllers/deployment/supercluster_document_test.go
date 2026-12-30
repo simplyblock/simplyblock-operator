@@ -709,25 +709,14 @@ func TestAMemberWithNoNodeOnRecordWaitsAndSaysSo(t *testing.T) {
 	}
 }
 
-// A members document has one activation request for each member. When another
-// document holds one of them, the late finish says for how many clusters this
-// document asked. It said "the activation was asked for" for all of them.
+// A members document has one activation request for each member. When the
+// nodes it built for one member were all removed, nothing is asked for that
+// member, and the late finish says for how many clusters the document asked.
+// It said "the activation was asked for" for all of them.
 func TestALateActivationOfMembersSaysForHowManyItAsked(t *testing.T) {
 	ctx := context.Background()
 	config, r := membersWithNodes(t)
-	setNodePhase(t, r.Client, "worker-2", simplyblockv1alpha2.StorageNodePhaseOnline)
-	another := &simplyblockv1alpha2.StorageClusterOps{
-		ObjectMeta: metav1.ObjectMeta{
-			Name: config.Status.Members[1].Cluster + "-activate", Namespace: config.Namespace,
-		},
-		Spec: simplyblockv1alpha2.StorageClusterOpsSpec{
-			ClusterRef: config.Status.Members[1].Cluster,
-			Action:     simplyblockv1alpha2.StorageClusterOpsActionActivate,
-		},
-	}
-	if err := r.Create(ctx, another); err != nil {
-		t.Fatalf("create the other document's request: %v", err)
-	}
+	setNodePhase(t, r.Client, secondWorker, simplyblockv1alpha2.StorageNodePhaseRemoved)
 	config = withActivatingStep(t, r, config, time.Now().Add(-time.Minute))
 	config.Status.Phase = simplyblockv1alpha2.ClusterDeploymentConfigPhaseFailed
 	config.Status.Message = outlivedActivating

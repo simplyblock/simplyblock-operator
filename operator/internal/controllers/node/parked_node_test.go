@@ -111,7 +111,7 @@ func TestARefusedRelocationOfAServingNodeFailsWithTheReason(t *testing.T) {
 // make, and Relocating makes it.
 func TestAnOlderRefusalOfAServingNodeDoesNotStopItsRelocation(t *testing.T) {
 	api := aControlPlane().refusedServing(time.Now().Add(-time.Hour))
-	r, _ := anOpsWorld(t, api, aWorker(opsTarget, true))
+	r, _ := anOpsWorld(t, api, aLabeledTarget())
 
 	if _, err := performing(t, r, aStartedRelocation(), stepRelocating); err != nil {
 		t.Fatalf("err = %v, want the relocation made", err)
@@ -160,7 +160,7 @@ func TestANotNowAnswerDoesNotEndTheRelocation(t *testing.T) {
 				reading := api.nodes[opsNodeID]
 				reading.RestartRefused, reading.LastRestartRefusal = "", notNow
 				api.nodes[opsNodeID] = reading
-				r, _ := anOpsWorld(t, api, aWorker(opsTarget, true))
+				r, _ := anOpsWorld(t, api, aLabeledTarget())
 
 				_, err := performing(t, r, aStartedRelocation(), current)
 

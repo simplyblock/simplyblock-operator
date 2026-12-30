@@ -104,6 +104,9 @@ spec:
         {{- if .Values.controlplane.storageclass.name }}
         storageClassName: {{ .Values.controlplane.storageclass.name }}
         {{- end }}
+        {{- with .Values.controlplane.foundationdb.faultDomainLabel }}
+        faultDomainLabel: {{ . | quote }}
+        {{- end }}
         {{- with .Values.controlplane.foundationdb.nodeSelector }}
         # Where the database's processes go, which is stated apart from
         # controlplane.nodeSelector because it is the database alone that the

@@ -692,6 +692,38 @@ reconcile until the operation finishes, and the operation is named after the
 document rather than generated, so a second pass finds the one that exists rather
 than raising another.
 
+**The request is the document's own: `<document>-<cluster>-<hash>-activate`.**
+Every document that has to ask for an activation raises one of its own. Named
+for the cluster alone, the documents of a cluster shared one request, and only
+one of them could own it. The others found it, raised none, and could not tell
+a request that had failed from one that had done what they needed, so a cluster
+could stay not activated behind a document reporting `Expanded`. The hash is of
+the document and the cluster. Both names may hold a hyphen, so the joined name
+alone does not say where the document's ends, and it is what keeps two
+documents, or a document and a cluster's old request, from sharing a name. A
+name too long for an object is cut ahead of the hash.
+
+A request the document raised under the old name, `<cluster>-activate`, is still
+the document's and is not raised again. An object under the document's request
+name that the document does not control holds the step, with the Warning event
+`ActivationRequestTaken`, until it is deleted.
+
+**An activated cluster is asked for no activation.** A cluster whose
+`status.status` is `active`, `degraded`, `read_only`, `in_expansion`, or
+`in_shrink` needs none, so the document that adds workers to it ends the step
+with `ActivationNotNeeded` and raises nothing. It is therefore not held for the
+control plane's running `node_add` either: that hold exists because an
+activation asked for in the tail of an add fails, and a `node_add` task names no
+document, so held for it the document would wait on every other document's
+adds. The status decides and not the phase, because a cluster under a node add
+is `in_expansion`, which the phase reports as `Provisioning`.
+
+**A suspended cluster is left to the control plane.** The control plane
+activates a suspended cluster itself, once its nodes are back. A document's
+request would take that activation over without the check of the nodes, so the
+document waits with `AwaitingClusterRecovery` and raises nothing. The step's
+deadline bounds the wait.
+
 ### 4.3 Deletion
 
 **There is no finalizer, and that is deliberate.** Deleting a
@@ -987,6 +1019,28 @@ the worker, and the worker is a candidate again. What it writes is
 therefore a growth document (§6): the same `spec.clusterRef` and only the node
 sets that would be new. Re-running discovery after every expansion is how a fleet
 is grown without anybody writing a worker list by hand.
+
+**`spec.discover.mode` states what the run drafts for, because `clusterRef` alone
+cannot.** A run without `spec.discover.clusterRef` drafts a new cluster, and that
+is also exactly what a growth run looks like when the field was left out. The
+draft is valid either way, and approving the wrong one makes a second cluster of
+the workers that were to join the first. `mode: New` and `mode: Grow` say which
+was meant, and admission holds the two against each other: `Grow` requires
+`clusterRef`, and `New` refuses it.
+
+| `mode`   | `clusterRef` | The run                                                                                |
+|----------|--------------|----------------------------------------------------------------------------------------|
+| unstated | unstated     | Drafts a new cluster. Beside an existing cluster it warns (`NewClusterBesideExisting`) |
+| unstated | stated       | Drafts a growth document for that cluster                                              |
+| `New`    | unstated     | Drafts a new cluster and does not warn: the second cluster was asked for               |
+| `New`    | stated       | Refused at admission                                                                   |
+| `Grow`   | stated       | Drafts a growth document for that cluster                                              |
+| `Grow`   | unstated     | Refused at admission                                                                   |
+
+The field is optional so that a run written before it existed behaves as it did.
+The warning stays a warning and is not a refusal, for the same reason: a run
+without `mode` beside an existing cluster was valid, and the automatic first run
+(§8.4) and every stored manifest state none.
 
 **`spec.environment` is detected, not asked for.** A distribution leaves
 evidence in several places at once: the labels and annotations its installer puts
@@ -2375,6 +2429,16 @@ type DiscoverSpec struct {
 	// +kubebuilder:validation:MaxLength=63
 	// +optional
 	ClusterRef string `json:"clusterRef,omitempty"`
+
+	// Mode states what the run drafts for: New, a cluster of its own, or
+	// Grow, more workers for the cluster clusterRef names. Stated, it is
+	// checked against clusterRef when the run is created: Grow requires
+	// clusterRef, and New refuses it. Unstated, clusterRef alone decides, and
+	// a run that drafts a new cluster in a namespace that already holds one
+	// says so in a warning, which New leaves out.
+	// +kubebuilder:validation:Enum=New;Grow
+	// +optional
+	Mode DiscoverMode `json:"mode,omitempty"`
 }
 
 // OperatorOpsSpec is one operation to perform against the operator itself.

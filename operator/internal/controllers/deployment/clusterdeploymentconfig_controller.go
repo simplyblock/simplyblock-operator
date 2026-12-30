@@ -536,18 +536,17 @@ func (r *ClusterDeploymentConfigReconciler) activateLate(
 	if !done {
 		return ctrl.Result{RequeueAfter: lateActivationRetry}, nil
 	}
-	// The step is also done beside a request another document raised
-	// (activateTarget), and then this document asked for nothing. The step
-	// says which: the request it raised on this pass is not in the cache to be
-	// read back, and a members document has one for each member, of which
-	// some can be its own and some another document's.
+	// The step is also done for a cluster that is activated already, and for
+	// one whose nodes of this document were all removed (activateTarget), and
+	// then nothing was asked for it. The step says for how many it asked: the
+	// request it raised on this pass is not in the cache to be read back.
 	outcome := "the activation was asked for"
 	switch {
 	case asked == 0:
-		outcome = "another document had asked for the activation, so none was asked for"
+		outcome = "no activation was needed, so none was asked for"
 	case asked < clusters:
 		outcome = fmt.Sprintf("the activation was asked for %d of its %d clusters, "+
-			"and no request of this document was needed for the others", asked, clusters)
+			"and the others needed none", asked, clusters)
 	}
 	r.emit(config, corev1.EventTypeNormal, ActivatedLate, fmt.Sprintf(
 		"Every node of cluster %s came online after step %s had outlived its deadline; %s",

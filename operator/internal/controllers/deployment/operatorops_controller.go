@@ -786,7 +786,9 @@ func (r *OperatorOpsReconciler) write(
 // looking at, so it names the clusters and the field.
 //
 // It is a finding and not a refusal, because a second cluster is a deployment
-// somebody may want.
+// somebody may want. A run that states spec.discover.mode New has said that it
+// is, so it carries no finding: the warning is for the run that left the
+// intent out.
 //
 // An approved document of a new cluster that has not made its StorageCluster
 // yet counts as well. The cluster is on its way, and a growth run started
@@ -796,7 +798,7 @@ func (r *OperatorOpsReconciler) findClustersBeside(
 	ops *simplyblockv1alpha2.OperatorOps,
 	spec *simplyblockv1alpha2.DiscoverSpec,
 ) (*clustersBeside, error) {
-	if spec.ClusterRef != "" || r.Client == nil {
+	if spec.ClusterRef != "" || spec.Mode == simplyblockv1alpha2.DiscoverModeNew || r.Client == nil {
 		return nil, nil
 	}
 	var clusters simplyblockv1alpha2.StorageClusterList
@@ -841,6 +843,22 @@ func (r *OperatorOpsReconciler) findClustersBeside(
 	return &clustersBeside{namespace: ops.Namespace, held: held}, nil
 }
 
+// statedIntentHolds refuses a run whose spec.discover.mode contradicts its
+// clusterRef. Admission refuses the same two shapes when the run is created
+// (the rules on DiscoverSpec), so this is reached only by a run that got past
+// it, and what it guards is the worse of the two: mode Grow without a cluster
+// would otherwise draft the new cluster the run said it did not want.
+func statedIntentHolds(spec *simplyblockv1alpha2.DiscoverSpec) error {
+	switch {
+	case spec.Mode == simplyblockv1alpha2.DiscoverModeGrow && spec.ClusterRef == "":
+		return errors.New("spec.discover.mode is Grow and spec.discover.clusterRef names no cluster to grow")
+	case spec.Mode == simplyblockv1alpha2.DiscoverModeNew && spec.ClusterRef != "":
+		return fmt.Errorf("spec.discover.mode is New and spec.discover.clusterRef names cluster %s to grow",
+			spec.ClusterRef)
+	}
+	return nil
+}
+
 // besideNamesShown is how many clusters the finding names before it counts the
 // rest. The event is cut at its own bound (boundEventMessage); status.message
 // has none, and it is one column of a table.
@@ -869,14 +887,16 @@ func (b *clustersBeside) finding() discoverypkg.Finding {
 		Message: fmt.Sprintf(
 			"the draft creates a new cluster, and namespace %s already holds %s. "+
 				"A run that is to add its workers to one of them names it in spec.discover.clusterRef, "+
-				"and this draft is then deleted instead of approved",
+				"and this draft is then deleted instead of approved. "+
+				"A run that is to make a second cluster says so with spec.discover.mode New",
 			b.namespace, b.names()),
 	}
 }
 
 // brief is the same in the few words status.message has room for.
 func (b *clustersBeside) brief() string {
-	return fmt.Sprintf("WARNING: namespace %s already holds %s (set spec.discover.clusterRef to grow one)",
+	return fmt.Sprintf(
+		"WARNING: namespace %s already holds %s (set spec.discover.clusterRef to grow one, or mode New)",
 		b.namespace, b.names())
 }
 
@@ -1007,6 +1027,10 @@ func (r *OperatorOpsReconciler) draftFor(
 			NodeSets:    plan.NodeSets,
 			Images:      spec.Images.DeepCopy(),
 		},
+	}
+
+	if err := statedIntentHolds(spec); err != nil {
+		return nil, nil, err
 	}
 
 	var notes []string
