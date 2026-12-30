@@ -417,6 +417,29 @@ func TestBindToDoesNotResetAControllerMovingBetweenUserspaceDrivers(t *testing.T
 	}
 }
 
+func TestBindToResetsAControllerWithNoDriver(t *testing.T) {
+	// A failed reset leaves the controller without a driver, as SPDK left it,
+	// and nothing tells it apart from one that never had a driver. A later
+	// hand-back resets it all the same.
+	h := resettable(takenWorker())
+	delete(h.links, "bus/pci/devices/0000:00:03.0/driver")
+	h.dirs = slices.DeleteFunc(h.dirs, func(d string) bool {
+		return strings.HasPrefix(d, "bus/pci/devices/0000:00:03.0/uio")
+	})
+	root := h.write(t)
+	cfg := Config{SysfsRoot: root, ProcRoot: root}
+
+	if err := BindTo(cfg, "0000:00:03.0", ""); err != nil {
+		t.Fatalf("hand the controller back: %v", err)
+	}
+	if got := readAttr(t, root, "bus/pci/devices/0000:00:03.0/reset"); got != "1" {
+		t.Errorf("the reset of a controller with no driver reads %q, and it was probed unreset", got)
+	}
+	if got := readAttr(t, root, "bus/pci/drivers_probe"); got != "0000:00:03.0" {
+		t.Errorf("drivers_probe reads %q, and the controller was not handed back", got)
+	}
+}
+
 func TestBindToRefusesAnAddressThatIsNotOne(t *testing.T) {
 	root := takenWorker().write(t)
 	cfg := Config{SysfsRoot: root, ProcRoot: root}

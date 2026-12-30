@@ -51,7 +51,9 @@ var ErrDeviceHeld = errors.New("pci: a process is holding the device")
 //
 // A device leaving a userspace driver for the kernel is reset between the
 // unbind and the probe (see resetFunction): the kernel driver is then the first
-// to drive it since its reset, rather than the next after SPDK.
+// to drive it since its reset, rather than the next after SPDK. So is a device
+// with no driver: a failed reset leaves one as SPDK left it, and nothing tells
+// it apart from a device that never had a driver.
 func BindTo(cfg Config, addr, driver string) error {
 	address, err := ParseAddress(addr)
 	if err != nil {
@@ -84,7 +86,7 @@ func BindTo(cfg Config, addr, driver string) error {
 			return err
 		}
 	}
-	if device.BoundToUserspace() && !isUserspaceDriver(driver) {
+	if (device.Driver == "" || device.BoundToUserspace()) && !isUserspaceDriver(driver) {
 		if err := resetFunction(cfg, address); err != nil {
 			return err
 		}
@@ -131,8 +133,8 @@ func isUserspaceDriver(driver string) bool {
 	return driver == DriverUIOGeneric || driver == DriverVFIO
 }
 
-// resetFunction resets the PCI function of a device a userspace driver has just
-// released, before a kernel driver probes it.
+// resetFunction resets the PCI function of a device that a userspace driver has
+// just released, or that has no driver, before a kernel driver probes it.
 //
 // A controller SPDK drove keeps what SPDK's session left in it, even through the
 // controller reset the NVMe driver's probe starts with. A Samsung PM983 handed
