@@ -26,6 +26,9 @@
 # The upgrade tool's two-version copies of the converted kinds (embedded by
 # config/crd/conversion/conversion.go).
 !operator/config/crd/conversion/*.yaml
+# The chart defaults the upgrade tool compares a release's values against
+# (embedded by operator/internal/upgrade/release/defaults.go).
+!operator/internal/upgrade/release/chart-defaults.yaml
 # Re-include the manifest the manager embeds (go:embed in controlplane/numaplugin.go)
 !operator/internal/controllers/controlplane/manifests/numa-resource-plugin.yaml
 
