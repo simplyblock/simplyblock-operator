@@ -49,6 +49,8 @@ const (
 	opsCluster   = "a-cluster"
 	opsWorker    = "worker-1"
 	opsTarget    = "worker-2"
+	// opsWorkerFQDN is a node name that differs from its hostname label.
+	opsWorkerFQDN = "worker-1.example.internal"
 	// opsPeer names a second storage node of the same cluster.
 	opsPeer = "a-peer"
 	// opsOtherCluster is a cluster of the same namespace that is not the suite's.
