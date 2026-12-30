@@ -533,6 +533,8 @@ func (r *ControlPlaneReconciler) steadyState(
 		installed:    true,
 		peerAPI:      peer,
 		conditions:   append(scaleConditions(cp, scale), domain.conditions()...),
+		// A control plane that names no label carries no word on one.
+		staleConditions: domain.staleConditions(),
 	})
 }
 
@@ -651,6 +653,8 @@ type statusUpdate struct {
 	// keeping its transition time where nothing but the time changed. A pass
 	// that computed none leaves the conditions as they are.
 	conditions []metav1.Condition
+	// staleConditions are the condition types taken off the status.
+	staleConditions []string
 }
 
 // publish writes the conclusion of one pass.
@@ -679,6 +683,9 @@ func (r *ControlPlaneReconciler) publish(
 		for _, condition := range update.conditions {
 			condition.ObservedGeneration = cp.Generation
 			meta.SetStatusCondition(&status.Conditions, condition)
+		}
+		for _, conditionType := range update.staleConditions {
+			meta.RemoveStatusCondition(&status.Conditions, conditionType)
 		}
 	})
 }

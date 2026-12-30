@@ -277,6 +277,15 @@ func (d fdbFaultDomainDecision) conditions() []metav1.Condition {
 	return []metav1.Condition{*d.condition}
 }
 
+// staleConditions are the condition types the decision takes off the status:
+// FaultDomainApplied, once the spec names no label any more.
+func (d fdbFaultDomainDecision) staleConditions() []string {
+	if d.condition != nil {
+		return nil
+	}
+	return []string{simplyblockv1alpha2.ControlPlaneConditionFaultDomainApplied}
+}
+
 // decideFDBFaultDomain is the decision for a running database. A label the
 // workers do not support is not handed to the FoundationDB operator: a process
 // on a worker without it would have no zone, and with fewer domains than

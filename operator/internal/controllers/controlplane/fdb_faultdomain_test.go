@@ -433,6 +433,17 @@ func TestNoLabelWritesNoFaultDomainCondition(t *testing.T) {
 	if err != nil || decision.label != "" || decision.condition != nil {
 		t.Errorf("decision = %+v, err %v, want nothing", decision, err)
 	}
+	// A label that was set and then removed leaves no condition behind. Seen
+	// live 2026-12-30: FaultDomainApplied stayed False after the field was unset.
+	stale := decision.staleConditions()
+	if len(stale) != 1 || stale[0] != simplyblockv1alpha2.ControlPlaneConditionFaultDomainApplied {
+		t.Errorf("staleConditions = %v, want FaultDomainApplied removed", stale)
+	}
+	zoned, err := decideFDBFaultDomain(t.Context(),
+		newClient(t, zonedWorkers("fd-a", "fd-b", "fd-c")...), zonedControlPlane())
+	if err != nil || len(zoned.staleConditions()) != 0 {
+		t.Errorf("a label in the spec removes %v, err %v, want nothing removed", zoned.staleConditions(), err)
+	}
 }
 
 // A refusal is not final: every pass decides again, so labeling the worker is
