@@ -301,6 +301,38 @@ func TestTheStoragePlaneWaitsForTheClustersToReportTheTarget(t *testing.T) {
 	}
 }
 
+// Regression: 2026-12-30-image-registry-prefix: a cluster with a registry prefix
+// reports its default image behind it, and a rollout given --spdk-image without
+// the prefix waited for the plain name until its timeout, a day by default. A
+// cluster that reports no default yet is still waited for.
+func TestTheStoragePlaneAcceptsTheTargetBehindARegistryPrefix(t *testing.T) {
+	const image = "simplyblock-io/ultra:26.4.0-beta7"
+	target := MustVersion("26.4.0-beta7")
+	o := fastOptions()
+	o.SpdkImage = image
+
+	for _, tc := range []struct {
+		reported string
+		settled  bool
+	}{
+		{"registry.example.com/" + image, true},
+		{"registry.example.com/simplyblock-io/ultra:26.4.0-beta6.1", false},
+		{"", false},
+	} {
+		t.Run("reported "+tc.reported, func(t *testing.T) {
+			cluster := aCluster("prod", simplyblockv1alpha2.StorageClusterPhaseOnline)
+			cluster.Status.DefaultSpdkImage = tc.reported
+			node := aNode("n1", "prod", simplyblockv1alpha2.StorageNodePhaseOnline)
+			node.Status.DesiredSpdkImage = tc.reported
+
+			ok, why, err := clusterSettled(context.Background(), scopeWith(t, cluster, node), target, o, "prod")
+			if err != nil || ok != tc.settled {
+				t.Errorf("settled = %v, %q, %v; want %v", ok, why, err, tc.settled)
+			}
+		})
+	}
+}
+
 // A rolling restart that succeeded is not created again.
 func TestASucceededRollingRestartIsSkipped(t *testing.T) {
 	target := MustVersion("26.4.0-beta7")

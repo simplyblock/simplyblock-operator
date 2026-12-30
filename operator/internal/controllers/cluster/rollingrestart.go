@@ -1215,8 +1215,9 @@ func desiredImagesOf(node *simplyblockv1alpha2.StorageNode) NodeImages {
 // verifyImages fails the walk when a node came back on images other than the
 // ones its restart asked for. A node the control plane silently started on
 // something else is not one the walk may count as moved, and the next node is
-// better left where it is until somebody has looked. A control plane that
-// reports no images cannot be checked, and the walk carries on.
+// better left where it is until somebody has looked. A name behind the
+// cluster's registry prefix is the same image (utils.SameImage). A control plane
+// that reports no images cannot be checked, and the walk carries on.
 func (r *StorageClusterOpsReconciler) verifyImages(
 	ops *simplyblockv1alpha2.StorageClusterOps,
 	nodes []utils.NodeStatusResponse,
@@ -1236,7 +1237,7 @@ func (r *StorageClusterOpsReconciler) verifyImages(
 		{desired.SpdkImage, running.SpdkImage},
 		{desired.SpdkProxyImage, running.SpdkProxyImage},
 	} {
-		if pair[0] != "" && pair[0] != pair[1] {
+		if pair[0] != "" && !utils.SameImage(pair[0], pair[1]) {
 			rollingRestartImageMismatchTotal.WithLabelValues(ops.Spec.ClusterRef).Inc()
 			r.Recorder.Eventf(ops, nil, corev1.EventTypeWarning, ImageMismatch, ImageMismatch,
 				"Node %s came back on %s, expected %s", nodeID, pair[1], pair[0])

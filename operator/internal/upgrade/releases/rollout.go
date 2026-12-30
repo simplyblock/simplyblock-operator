@@ -57,7 +57,8 @@ type Options struct {
 
 	// SpdkImage, when set, is the SPDK image the target control plane reports
 	// as its default. The storage-plane step waits for every cluster to report
-	// it before planning a walk, which is the exact form of its readiness gate.
+	// it, with or without its registry prefix, before planning a walk, which is
+	// the exact form of its readiness gate.
 	SpdkImage string
 
 	// Settle is how long after the control-plane upgrade the storage-plane step
@@ -507,7 +508,7 @@ func clusterSettled(
 	}
 
 	if o.SpdkImage != "" {
-		if cluster.Status.DefaultSpdkImage != o.SpdkImage {
+		if !utils.SameImage(o.SpdkImage, cluster.Status.DefaultSpdkImage) {
 			return false, fmt.Sprintf("the cluster reports %q as the default SPDK image, not %q",
 				cluster.Status.DefaultSpdkImage, o.SpdkImage), nil
 		}

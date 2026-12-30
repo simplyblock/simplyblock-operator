@@ -16,6 +16,7 @@ import (
 	"k8s.io/utils/ptr"
 
 	simplyblockv1alpha2 "github.com/simplyblock/simplyblock-operator/api/v1alpha2"
+	"github.com/simplyblock/simplyblock-operator/internal/utils"
 )
 
 // applyImages records what the node runs and should run, and whether those
@@ -66,7 +67,11 @@ func desiredImages(
 		firstNonEmpty(node.Spec.Config.SpdkProxyImage, firstNonEmpty(clusterProxy, defaultProxy))
 }
 
-func agrees(desired, running string) bool { return desired == "" || desired == running }
+// agrees reports whether a node running one image needs no restart for the one
+// desired of it.
+func agrees(desired, running string) bool {
+	return desired == "" || utils.SameImage(desired, running)
+}
 
 // withDesiredImages is a restart's parameters carrying the node's desired
 // images, so the control plane starts it on them rather than on the images it
