@@ -352,6 +352,38 @@ func TestTheMatchIsTheSameOnEveryStep(t *testing.T) {
 	}
 }
 
+// A worker's node is not given to an object it does not belong to when another
+// object's slot is in doubt: one whose own slot is filled already finds nothing,
+// and a lower slot whose node the control plane did not list still counts.
+//
+// Regression: sixth review of simplyblock-operator#1327. The first took the node
+// of the next slot, and the second took a missing reading for a removal.
+func TestANodeOfAnotherSlotIsNotTaken(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		slot      int32
+		otherUUID string
+		readings  []NodeReading
+	}{
+		{"its own slot is filled", 0, "first-node",
+			[]NodeReading{onSocket("first-node", 0, 4422), onSocket("second-node", 0, 4430)}},
+		{"the lower slot's node is not listed", 1, "unlisted-node",
+			[]NodeReading{onSocket("second-node", 0, 4430)}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r, node, cluster := aMatcher(t, tc.readings)
+			cluster.Spec.StorageNodes = &simplyblockv1alpha2.StorageNodesSpec{NodesPerSocket: ptr.To(int32(2))}
+			node.Spec.Slot = ptr.To(tc.slot)
+			manages(t, r, node, "other", 0, tc.otherUUID, simplyblockv1alpha2.StorageNodePhaseOnline)
+
+			reading, found, err := r.matchBackendNode(context.Background(), node, cluster)
+			if err != nil || found {
+				t.Fatalf("matched %q (found=%v, err=%v), want none", reading.UUID, found, err)
+			}
+		})
+	}
+}
+
 // manages creates another object of the node's worker that has a backend node.
 func manages(
 	t *testing.T, r *StorageNodeReconciler, beside *simplyblockv1alpha2.StorageNode,

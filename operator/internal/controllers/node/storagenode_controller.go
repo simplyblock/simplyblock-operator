@@ -694,9 +694,8 @@ func (r *StorageNodeReconciler) awaitSlot(
 	adding := addInFlight(cluster)
 	waitsFor, filled := addWaitsFor(node, siblings, adding)
 	if filled {
-		// The add in flight can be the one the slot was taken for, so the slot
-		// is given back only once none is.
-		if !adding {
+		// The slot is held for the add it was taken for, until that is over.
+		if !ownAddInFlight(node, cluster) {
 			if err := r.releaseSlot(ctx, node); err != nil {
 				return stepAwaitingSlot, false, err
 			}
@@ -992,6 +991,17 @@ func addInFlight(cluster *simplyblockv1alpha2.StorageCluster) bool {
 	return inFlight
 }
 
+// ownAddInFlight reports whether the add a node asked for is still running. Any
+// add in flight can be that one while the node has no task on record.
+func ownAddInFlight(node *simplyblockv1alpha2.StorageNode, cluster *simplyblockv1alpha2.StorageCluster) bool {
+	if node.Status.NodeAddTaskID == "" {
+		return addInFlight(cluster)
+	}
+	return slices.ContainsFunc(cluster.Status.Tasks, func(task simplyblockv1alpha2.ClusterTask) bool {
+		return task.ID == node.Status.NodeAddTaskID && task.Status != utils.TaskStateDone
+	})
+}
+
 // eventNoteLimit is the most bytes an event note takes.
 const eventNoteLimit = 1024
 
@@ -1077,7 +1087,11 @@ func (r *StorageNodeReconciler) matchBackendNode(
 	}
 
 	var onWorker []NodeReading
+	removed := map[string]bool{}
 	for _, reading := range readings {
+		if reading.UUID != "" && reading.Status == nodeStatusRemoved {
+			removed[reading.UUID] = true
+		}
 		// A removed node stays in the control plane's list, on the worker it
 		// ran on. It fills no slot: an object matched to it would be Removed
 		// from its first pass and never ask for the node its worker is owed.
@@ -1118,12 +1132,14 @@ func (r *StorageNodeReconciler) matchBackendNode(
 		case len(onWorker) < listed:
 			managed[at] = true
 		case sibling.Spec.WorkerNode != node.Spec.WorkerNode:
-		case sibling.Status.Phase == simplyblockv1alpha2.StorageNodePhaseRemoved || sibling.Status.UUID != "":
-			// Its backend node was removed, which its phase may not say yet.
+		case sibling.Status.Phase == simplyblockv1alpha2.StorageNodePhaseRemoved || removed[sibling.Status.UUID]:
 			vacated[at] = true
 		default:
 			waiting[at] = true
 		}
+	}
+	if managed[slot] {
+		return NodeReading{}, false, nil
 	}
 	position := slot - firstSlot
 	for lower := firstSlot; lower < slot; lower++ {
