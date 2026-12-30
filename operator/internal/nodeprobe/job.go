@@ -237,7 +237,7 @@ func Job(opts JobOptions) (*batchv1.Job, error) {
 						VolumeMounts: []corev1.VolumeMount{
 							// sysfs is writable because the probe hands back
 							// the NVMe controllers a dead deployment left on a
-							// userspace driver, which is three writes under
+							// userspace driver, which is four writes under
 							// /sys/bus/pci. Scoping the write to that subtree
 							// would not do it: a device there is a symlink into
 							// /sys/devices, so the attribute the rebind sets

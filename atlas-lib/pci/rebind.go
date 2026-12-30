@@ -48,6 +48,12 @@ var ErrDeviceHeld = errors.New("pci: a process is holding the device")
 // to, by asking the bus to probe it again. That is the right way to return a
 // controller to the NVMe driver: binding it by name would work today and would
 // be a guess about a machine whose kernel may prefer something else.
+//
+// A device leaving a userspace driver for the kernel is reset between the
+// unbind and the probe (see resetFunction): the kernel driver is then the first
+// to drive it since its reset, rather than the next after SPDK. So is a device
+// with no driver: a failed reset leaves one as SPDK left it, and nothing tells
+// it apart from a device that never had a driver.
 func BindTo(cfg Config, addr, driver string) error {
 	address, err := ParseAddress(addr)
 	if err != nil {
@@ -77,6 +83,11 @@ func BindTo(cfg Config, addr, driver string) error {
 
 	if device.Driver != "" {
 		if err := Unbind(cfg, address); err != nil {
+			return err
+		}
+	}
+	if (device.Driver == "" || device.BoundToUserspace()) && !isUserspaceDriver(driver) {
+		if err := resetFunction(cfg, address); err != nil {
 			return err
 		}
 	}
@@ -113,6 +124,42 @@ func Unbind(cfg Config, addr string) error {
 	}
 	return writeAttr(cfg,
 		filepath.Join("bus", "pci", "drivers", filepath.Base(current), "unbind"), address)
+}
+
+// isUserspaceDriver reports whether a driver hands the device to a userspace
+// process. The empty driver is the kernel's choice, which for an NVMe
+// controller is the NVMe driver.
+func isUserspaceDriver(driver string) bool {
+	return driver == DriverUIOGeneric || driver == DriverVFIO
+}
+
+// resetFunction resets the PCI function of a device that a userspace driver has
+// just released, or that has no driver, before a kernel driver probes it.
+//
+// A controller SPDK drove keeps what SPDK's session left in it, even through the
+// controller reset the NVMe driver's probe starts with. A Samsung PM983 handed
+// to the NVMe driver right after SPDK was killed posted a completion on an I/O
+// queue the probe was still creating, before the queue had a tag set to look
+// it up in, and the host panicked in about 3% of the rebinds (SFAM-2894).
+// Writing the device's reset attribute makes the kernel reset the function, by
+// FLR or the first other method the device supports, and restore its config
+// space, so the probe meets the drive in its power-on state.
+//
+// The kernel presents the attribute only for a function it can reset. Without
+// one the device is handed back unreset, as it was before the reset existed:
+// leaving it unbound would leave its disks invisible to every reading. A reset
+// the kernel refuses is an error, and the device stays without a driver,
+// which nothing probes.
+func resetFunction(cfg Config, address string) error {
+	relative := filepath.Join("bus", "pci", "devices", address, "reset")
+	if _, err := os.Stat(filepath.Join(cfg.sysfs(), relative)); errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err := writeAttr(cfg, relative, "1"); err != nil {
+		return fmt.Errorf("pci: reset %s before handing it to the kernel, so it was left without a driver: %w",
+			address, err)
+	}
+	return nil
 }
 
 // deviceAt finds one device of a scan by address.
