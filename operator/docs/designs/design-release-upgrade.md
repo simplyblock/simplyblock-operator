@@ -404,6 +404,11 @@ plane silently started on a different image is not a node the walk may count as
 converged. The operation emits `ImageMismatch`. When the control plane reports
 no image (P0-2 missing), the comparison is skipped and the walk carries on.
 
+The control plane stores an image behind its cluster's registry prefix, which
+the operator does not know. A reported name that ends in `/` and the asked name
+is therefore the same image. `imagesCurrent` (§4.2), this check, and the
+rollout's wait for the image of `--spdk-image` (§6.5) all compare that way.
+
 ### 5.4 OutOfDate Selection and Resume
 
 With `selection: OutOfDate`, `planWalk` plans the nodes whose `imagesCurrent`

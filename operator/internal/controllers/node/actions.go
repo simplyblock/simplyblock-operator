@@ -41,6 +41,7 @@ import (
 	simplyblockv1alpha2 "github.com/simplyblock/simplyblock-operator/api/v1alpha2"
 	"github.com/simplyblock/simplyblock-operator/internal/controllers/stepclaim"
 	"github.com/simplyblock/simplyblock-operator/internal/deviceclaim"
+	"github.com/simplyblock/simplyblock-operator/internal/utils"
 )
 
 // perform runs one step of one action and reports whether it has finished.
@@ -482,14 +483,10 @@ func imagesAsAsked(ops *simplyblockv1alpha2.StorageNodeOps, reading NodeReading)
 	return nil
 }
 
-// sameImage reports whether the image a node runs is the image asked for.
-// The control plane stores an image behind its cluster's registry prefix, which
-// the operator does not know, so a running name that ends in "/" and the asked
-// name is the same image. That is the rule the control plane applies itself
-// where it does not read the prefix (restart_asks_only_back). An image not asked
-// for, or not reported, cannot differ.
+// sameImage reports whether the image a node runs is the image asked for
+// (utils.SameImage). An image not asked for, or not reported, cannot differ.
 func sameImage(asked, running string) bool {
-	return asked == "" || running == "" || running == asked || strings.HasSuffix(running, "/"+asked)
+	return asked == "" || running == "" || utils.SameImage(asked, running)
 }
 
 // restartNotLanded is what a Restart's wait reads in a node that is offline after

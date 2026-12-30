@@ -249,6 +249,34 @@ func TestANodeThatCameBackOnOtherImagesFailsTheWalk(t *testing.T) {
 	}
 }
 
+// Regression: 2026-12-30-image-registry-prefix: the control plane stores an
+// image behind its cluster's registry prefix, and the walk read a node back on
+// the image it asked for as one on another image. It failed after the first
+// node and left the rest of the fleet on the old images.
+func TestAWalkCarriesOnFromANodeBackBehindARegistryPrefix(t *testing.T) {
+	const prefix = "registry.example.com/proxy/"
+	fleet := newImageFleet(nodeA, nodeB)
+	api := imageAPI(fleet)
+	api.restartNode = func(_, id string) error {
+		images := api.restartImages[len(api.restartImages)-1]
+		fleet.status[id] = utils.NodeStatusOnline
+		fleet.spdk[id], fleet.proxy[id] = prefix+images.SpdkImage, prefix+images.SpdkProxyImage
+		return nil
+	}
+	rec := &recorder{}
+	r := newOpsReconciler(t, api, rec, objectsWith(rollingOps(""),
+		aStorageNode("node-a", nodeA, ptr.To(false)), aStorageNode("node-b", nodeB, ptr.To(false)))...)
+
+	ops, _ := reconcileOps(t, r, 20)
+	if ops.Status.Phase != simplyblockv1alpha2.StorageClusterOpsPhaseSucceeded {
+		t.Fatalf("phase = %q, want Succeeded (message %q)", ops.Status.Phase, ops.Status.Message)
+	}
+	if api.restartNodeCalls != 2 || rec.has(ImageMismatch) {
+		t.Errorf("restarts=%d ImageMismatch=%v, want both nodes restarted and no mismatch",
+			api.restartNodeCalls, rec.has(ImageMismatch))
+	}
+}
+
 // markCurrent records, as the node's own reconciler would, that a node now runs
 // its desired images.
 func markCurrent(t *testing.T, r *StorageClusterOpsReconciler, name string) {

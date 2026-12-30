@@ -134,6 +134,37 @@ func TestANodeOnOtherImagesIsOutOfDateOnce(t *testing.T) {
 	}
 }
 
+// Regression: 2026-12-30-image-registry-prefix: the control plane stores an
+// image behind its cluster's registry prefix, and a node asked onto an image
+// named without the prefix never counted as running it. The node stayed out of
+// date for good, and every OutOfDate walk restarted it again.
+func TestANodeOnItsDesiredImagesBehindARegistryPrefixIsCurrent(t *testing.T) {
+	const prefix = "registry.example.com/proxy/"
+	for _, tc := range []struct {
+		name        string
+		spdk, proxy string
+		current     bool
+	}{
+		{"both images behind the prefix", prefix + defaultSpdkImage, prefix + defaultProxyImage, true},
+		{"only the SPDK image behind it", prefix + defaultSpdkImage, defaultProxyImage, true},
+		{"another SPDK image behind it", prefix + oldSpdkImage, prefix + defaultProxyImage, false},
+		{"another proxy image behind it", prefix + defaultSpdkImage, prefix + oldSpdkProxyImage, false},
+		{"a longer name ending the same", "registry.example.com/not-" + defaultSpdkImage, defaultProxyImage, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			status := &simplyblockv1alpha2.StorageNodeStatus{}
+			became := applyImages(status, &simplyblockv1alpha2.StorageNode{}, imagesCluster(),
+				NodeReading{SpdkImage: tc.spdk, SpdkProxyImage: tc.proxy})
+			if status.ImagesCurrent == nil || *status.ImagesCurrent != tc.current {
+				t.Errorf("imagesCurrent = %v, want %t", ptr.Deref(status.ImagesCurrent, false), tc.current)
+			}
+			if became == tc.current {
+				t.Errorf("reported as going out of date = %t, want %t", became, !tc.current)
+			}
+		})
+	}
+}
+
 func TestANodeWhoseImagesAreNotReportedIsUnknown(t *testing.T) {
 	status := &simplyblockv1alpha2.StorageNodeStatus{}
 	if applyImages(status, &simplyblockv1alpha2.StorageNode{}, imagesCluster(), NodeReading{}) {
