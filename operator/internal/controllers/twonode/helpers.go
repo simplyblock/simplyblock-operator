@@ -51,7 +51,7 @@ func (r *ArbitrationReconciler) storageNodes(
 	followed := map[string]bool{}
 	for _, n := range list.Items {
 		of := client.ObjectKey{Namespace: n.Namespace, Name: n.Spec.ClusterRef}
-		removed := n.Status.Phase == simplyblockv1alpha2.StorageNodePhaseRemoved
+		removed := !n.HoldsWorker()
 		if !removed && n.Status.UUID != "" && arbitrated[of] {
 			followed[n.Spec.WorkerNode] = true
 		}

@@ -1186,7 +1186,7 @@ func (r *ClusterDeploymentConfigReconciler) createUnderAFreeName(
 // whereItIs says, for an event, why a node does not fill the slot its name
 // was derived for.
 func whereItIs(node *simplyblockv1alpha2.StorageNode) string {
-	if node.Status.Phase == simplyblockv1alpha2.StorageNodePhaseRemoved {
+	if !node.HoldsWorker() {
 		return "that was removed"
 	}
 	return fmt.Sprintf("that runs on worker %s slot %d", node.Spec.WorkerNode, ptr.FromOrZero(node.Spec.Slot))
@@ -1235,7 +1235,7 @@ func fillsSlot(node *simplyblockv1alpha2.StorageNode, cluster, worker string, sl
 	return node.Spec.ClusterRef == cluster &&
 		node.Spec.WorkerNode == worker &&
 		ptr.FromOrZero(node.Spec.Slot) == slot &&
-		node.Status.Phase != simplyblockv1alpha2.StorageNodePhaseRemoved
+		node.HoldsWorker()
 }
 
 // slotKey is the identity a StorageNode has within its cluster, which is what

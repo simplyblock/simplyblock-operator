@@ -15,6 +15,10 @@ package v1alpha2
 // spelling and not an API enum: status.status carries its vocabulary through.
 const StorageNodeStatusInCreation = "in_creation"
 
+// StorageNodeStatusRemoved is the lifecycle the control plane reports for a node
+// it has removed.
+const StorageNodeStatusRemoved = "removed"
+
 // AddFinished reports whether the add of this node is over.
 //
 // A node with no UUID has not been created at all, and one the control plane
@@ -62,4 +66,25 @@ func (n *StorageNode) AddInFlight() bool {
 // under way. A node being deleted is leaving the plane instead.
 func (n *StorageNode) AddUnfinished() bool {
 	return n.DeletionTimestamp.IsZero() && !n.AddFinished()
+}
+
+// HoldsWorker reports whether this node still holds its place: the worker it
+// names, the slot on it, the devices it lists, and its share of the cluster's
+// footprint.
+//
+// A removed node holds none of them. Its object stays, with the worker, slot,
+// devices, failure domain, and UUID it had, and the worker is free for the
+// node that replaces it. Every reader that asks what a worker, a slot, or a
+// cluster has asks this first, so the rule is written once: a loop over
+// StorageNodes that compares the phase itself is a loop that can leave the
+// rule out (TestTheRemovedPhaseIsComparedOnlyWhereListed).
+//
+// A node that is being removed or deleted still holds its place, because its
+// backend node is on the worker until the control plane is through with it.
+//
+// The phase is written from the control plane's status. The status is asked as
+// well, because an object converted from v1alpha1 has no phase before its first
+// sync.
+func (n *StorageNode) HoldsWorker() bool {
+	return n.Status.Phase != StorageNodePhaseRemoved && n.Status.Status != StorageNodeStatusRemoved
 }

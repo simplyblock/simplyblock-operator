@@ -694,7 +694,7 @@ func existingFootprint(
 		// A removed node is not a node the cluster has, and its worker's
 		// devices are the document's to count again.
 		if node.Spec.ClusterRef != cluster ||
-			node.Status.Phase == simplyblockv1alpha2.StorageNodePhaseRemoved {
+			!node.HoldsWorker() {
 			continue
 		}
 		slot := int32(0)

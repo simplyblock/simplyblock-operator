@@ -375,7 +375,7 @@ func (r *StorageNodeOpsReconciler) workerKeepsANode(
 	for i := range nodes.Items {
 		other := &nodes.Items[i]
 		if other.Name != node.Name && other.Spec.ClusterRef == node.Spec.ClusterRef &&
-			other.Spec.WorkerNode == node.Spec.WorkerNode && other.Status.Status != nodeStatusRemoved {
+			other.Spec.WorkerNode == node.Spec.WorkerNode && other.HoldsWorker() {
 			return true, nil
 		}
 	}

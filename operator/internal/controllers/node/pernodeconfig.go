@@ -89,7 +89,7 @@ func (w *Workload) ReconcileConfig(
 	data := map[string]string{}
 	for i := range nodes {
 		worker := nodes[i].Spec.WorkerNode
-		if _, written := data[worker]; written && nodes[i].Status.Phase == simplyblockv1alpha2.StorageNodePhaseRemoved {
+		if _, written := data[worker]; written && !nodes[i].HoldsWorker() {
 			continue
 		}
 		data[worker] = renderNodeConfig(cluster, &nodes[i])

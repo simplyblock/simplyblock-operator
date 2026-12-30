@@ -933,7 +933,7 @@ func (r *StorageNodeReconciler) ownAddRuns(
 func claimedWorker(node *simplyblockv1alpha2.StorageNode) bool {
 	// A removed node keeps its UUID and claims nothing: its worker is free for
 	// the node that replaces it, which has its own add to post.
-	if node.Status.Phase == simplyblockv1alpha2.StorageNodePhaseRemoved {
+	if !node.HoldsWorker() {
 		return false
 	}
 	switch nodeStep(node.Status.Step.State) {
@@ -1222,7 +1222,7 @@ func (r *StorageNodeReconciler) matchBackendNode(
 		case len(onWorker) < listed || here && running[sibling.Status.UUID]:
 			managed[at] = true
 		case !here:
-		case sibling.Status.Phase == simplyblockv1alpha2.StorageNodePhaseRemoved || removed[sibling.Status.UUID]:
+		case !sibling.HoldsWorker() || removed[sibling.Status.UUID]:
 			vacated[at] = true
 		default:
 			waiting[at] = true
@@ -1296,7 +1296,7 @@ func (r *StorageNodeReconciler) syncStatus(
 	if err != nil {
 		return ctrl.Result{RequeueAfter: nodeRetry}, nil
 	}
-	if !found && node.Status.Phase == simplyblockv1alpha2.StorageNodePhaseRemoved {
+	if !found && !node.HoldsWorker() {
 		// A removed node whose record is then deleted is still a removed node.
 		// Sent back to provisioning it would match whatever runs in its slot
 		// now, which is the node that replaced it, and two objects would manage
@@ -1306,9 +1306,12 @@ func (r *StorageNodeReconciler) syncStatus(
 		// it is the record of which node this was, and an object without one is
 		// an object to provision. Its streams are closed, because there is
 		// nothing left to follow, and nothing is asked again, because removed is
-		// final on the control plane.
+		// final on the control plane. Only the phase is written, for an object
+		// converted from v1alpha1 that has none yet.
 		r.unregister(node)
-		return ctrl.Result{}, nil
+		return ctrl.Result{}, r.writeStatus(ctx, node, func(status *simplyblockv1alpha2.StorageNodeStatus) {
+			status.Phase = simplyblockv1alpha2.StorageNodePhaseRemoved
+		})
 	}
 	if !found {
 		// The stored UUID no longer exists. The cluster may have been reset and

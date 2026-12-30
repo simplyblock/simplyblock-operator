@@ -66,7 +66,7 @@ func (r *StorageNodeOpsReconciler) maintenanceLayout(
 	for i := range list.Items {
 		node := &list.Items[i]
 		if node.Spec.ClusterRef != cluster.Name ||
-			node.Status.Status == utils.NodeStatusRemoved {
+			!node.HoldsWorker() {
 			continue
 		}
 		layout.nodes = append(layout.nodes, *node)

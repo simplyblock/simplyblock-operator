@@ -561,7 +561,7 @@ func verify() upgrade.Step {
 		}
 		for i := range nodes.Items {
 			node := &nodes.Items[i]
-			if node.Status.Phase == simplyblockv1alpha2.StorageNodePhaseRemoved {
+			if !node.HoldsWorker() {
 				continue
 			}
 			if node.Status.Phase != simplyblockv1alpha2.StorageNodePhaseOnline {

@@ -511,7 +511,7 @@ func (r *StorageNodeOpsReconciler) clusterWorkers(
 	for i := range nodes.Items {
 		peer := &nodes.Items[i]
 		if peer.Spec.ClusterRef != node.Spec.ClusterRef || peer.Spec.WorkerNode == "" ||
-			peer.Status.Phase == simplyblockv1alpha2.StorageNodePhaseRemoved {
+			!peer.HoldsWorker() {
 			continue
 		}
 		workers[peer.Spec.WorkerNode] = append(workers[peer.Spec.WorkerNode], peer.Name)
@@ -536,7 +536,7 @@ func slotOf(node *simplyblockv1alpha2.StorageNode) int32 {
 func inTheSlotOf(peer, moved *simplyblockv1alpha2.StorageNode) bool {
 	return peer.Namespace == moved.Namespace && peer.Spec.ClusterRef == moved.Spec.ClusterRef &&
 		peer.Name != moved.Name &&
-		peer.Status.Phase != simplyblockv1alpha2.StorageNodePhaseRemoved &&
+		peer.HoldsWorker() &&
 		slotOf(peer) == slotOf(moved)
 }
 

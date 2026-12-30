@@ -98,7 +98,7 @@ const (
 	NodeStatusInShutdown  = "in_shutdown"
 	NodeStatusInRestart   = "in_restart"
 	NodeStatusUnreachable = "unreachable"
-	NodeStatusRemoved     = "removed"
+	NodeStatusRemoved     = simplyblockv1alpha2.StorageNodeStatusRemoved
 
 	// The statuses of a node leaving the cluster, in the order a removal moves
 	// it through them, and the one it ends in when the control plane gives up.
