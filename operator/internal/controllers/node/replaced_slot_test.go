@@ -15,6 +15,7 @@ package node
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"testing"
@@ -26,6 +27,7 @@ import (
 	"k8s.io/utils/ptr"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
+	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 
 	"github.com/simplyblock/atlas/statemachine"
 
@@ -369,6 +371,117 @@ func TestANodeWhoseSlotWasFilledFailsWhenItsAddIsOver(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+// A failed node whose slot is empty again is Provisioning on one pass and takes a
+// node-add slot on a later one.
+//
+// Regression: eighth review of simplyblock-operator#1327. It took the slot while
+// still Failed. A slot held by a failed node counts as free, so a second worker
+// could be added beside it.
+func TestAFailedNodeRecoversBeforeItTakesASlot(t *testing.T) {
+	ctx := context.Background()
+	r, node, cluster, _ := besideARunningNode(t)
+	node.Status.Phase = simplyblockv1alpha2.StorageNodePhaseFailed
+	if err := r.Status().Update(ctx, node); err != nil {
+		t.Fatalf("writing the node: %v", err)
+	}
+
+	for pass, want := range []nodeStep{stepAwaitingSlot, stepPosting} {
+		if _, err := r.provision(ctx, node, cluster); err != nil {
+			t.Fatalf("provision: %v", err)
+		}
+		if err := r.Get(ctx, client.ObjectKeyFromObject(cluster), cluster); err != nil {
+			t.Fatalf("reading the cluster: %v", err)
+		}
+		if node.Status.Phase != simplyblockv1alpha2.StorageNodePhaseProvisioning ||
+			node.Status.Step.State != string(want) || len(cluster.Status.ProvisioningSlots) != pass {
+			t.Fatalf("pass %d left %s at %s with the slots %v, want Provisioning at %s with %d",
+				pass, node.Status.Phase, node.Status.Step.State, cluster.Status.ProvisioningSlots, want, pass)
+		}
+	}
+}
+
+// Failed is written before the node-add slot is given back, so no pass in between
+// finds a node without a slot that has not failed. When the release does not
+// happen, the slot counts as free anyway, and the next pass gives it back.
+//
+// Regression: eighth review of simplyblock-operator#1327.
+func TestANodeIsFailedBeforeItsSlotIsFree(t *testing.T) {
+	ctx := context.Background()
+	refused := errors.New("refused")
+	for _, broken := range []string{"the node's status", "the cluster's slots"} {
+		t.Run(broken+" cannot be written", func(t *testing.T) {
+			r, node, cluster, _ := aNodeWhoseSlotIsFilled(t, stepResolving, "task-1", "done", true)
+			working := r.Client
+			r.Client = interceptor.NewClient(working.(client.WithWatch), interceptor.Funcs{
+				SubResourcePatch: func(ctx context.Context, c client.Client, sub string, obj client.Object,
+					patch client.Patch, opts ...client.SubResourcePatchOption) error {
+					_, isNode := obj.(*simplyblockv1alpha2.StorageNode)
+					if isNode == (broken == "the node's status") {
+						return refused
+					}
+					return c.SubResource(sub).Patch(ctx, obj, patch, opts...)
+				},
+			})
+
+			if _, err := r.provision(ctx, node, cluster); !errors.Is(err, refused) {
+				t.Fatalf("provision: %v, want the write refused", err)
+			}
+			var stored simplyblockv1alpha2.StorageNode
+			if err := working.Get(ctx, client.ObjectKeyFromObject(node), &stored); err != nil {
+				t.Fatalf("reading the node: %v", err)
+			}
+			if err := working.Get(ctx, client.ObjectKeyFromObject(cluster), cluster); err != nil {
+				t.Fatalf("reading the cluster: %v", err)
+			}
+			if len(cluster.Status.ProvisioningSlots) != 1 {
+				t.Errorf("the slots are %v, want the node's still recorded", cluster.Status.ProvisioningSlots)
+			}
+			if broken == "the node's status" {
+				return
+			}
+			if stored.Status.Phase != simplyblockv1alpha2.StorageNodePhaseFailed {
+				t.Errorf("the node is %s, want Failed", stored.Status.Phase)
+			}
+			if held, err := r.heldSlots(ctx, cluster); err != nil || len(held) != 0 {
+				t.Errorf("the slots that count are %v (%v), want none", held, err)
+			}
+
+			r.Client = working
+			if _, err := r.provision(ctx, &stored, cluster); err != nil {
+				t.Fatalf("provision after the crash: %v", err)
+			}
+			if err := r.Get(ctx, client.ObjectKeyFromObject(cluster), cluster); err != nil {
+				t.Fatalf("reading the cluster: %v", err)
+			}
+			if held := cluster.Status.ProvisioningSlots; len(held) != 0 ||
+				stored.Status.Phase != simplyblockv1alpha2.StorageNodePhaseFailed {
+				t.Errorf("the next pass left %s with the slots %v, want Failed with none", stored.Status.Phase, held)
+			}
+		})
+	}
+}
+
+// A pass that began before the node failed does not write its step over Failed.
+//
+// Regression: eighth review of simplyblock-operator#1327.
+func TestAStepChangeDoesNotOverwriteFailed(t *testing.T) {
+	ctx := context.Background()
+	r, node, _, _ := besideARunningNode(t)
+	failed := node.DeepCopy()
+	failed.Status.Phase = simplyblockv1alpha2.StorageNodePhaseFailed
+	if err := r.Status().Update(ctx, failed); err != nil {
+		t.Fatalf("failing the node: %v", err)
+	}
+
+	if err := r.recordStep(ctx, node, stepPosting, nil); err != nil {
+		t.Fatalf("recordStep: %v", err)
+	}
+	if node.Status.Phase != simplyblockv1alpha2.StorageNodePhaseFailed ||
+		node.Status.Step.State != string(stepAwaitingSlot) {
+		t.Errorf("the node is %s at %s, want Failed at %s", node.Status.Phase, node.Status.Step.State, stepAwaitingSlot)
 	}
 }
 

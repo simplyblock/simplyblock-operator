@@ -908,6 +908,9 @@ while that add runs. The control plane says so of the task in
 `status.nodeAddTaskID`, which is cleared on entering `Posting`; without a task on
 record any node add in flight counts. Once the add is over the object is `Failed`,
 with a message naming the object that has the node, and its node-add slot is free.
+`Failed` is written before the slot is given back. If the object's slot is empty
+again before its step's deadline, one pass takes it back to `Provisioning`, and a
+later one can take a node-add slot.
 
 **A worker that goes away mid-add is waited for, not counted against.** The
 storage pool's MachineConfig is applied by rebooting the machine, so the first

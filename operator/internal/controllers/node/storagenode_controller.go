@@ -370,6 +370,10 @@ func (r *StorageNodeReconciler) provision(
 	}
 	defer machine.Close()
 
+	if node.Status.Phase == simplyblockv1alpha2.StorageNodePhaseFailed && !machine.TimeoutReached() {
+		return r.recoverNode(ctx, node)
+	}
+
 	// A machine is born already in its initial state, so that state's entry hook
 	// never runs and no deadline is set for it. Setting one on the first pass is
 	// what stops the first step being the one step that cannot time out.
@@ -837,26 +841,21 @@ func addWaitsFor(
 //
 // A node that holds no node-add slot waits for that node to leave. One that holds
 // a slot asked for an add, and there is no node left for it to get: it waits while
-// that add runs, and fails when it is over, which frees the node-add slot. A node
-// that failed this way stays failed until its slot is empty.
+// that add runs, and fails when it is over, which frees the node-add slot.
 func (r *StorageNodeReconciler) slotFilled(
 	ctx context.Context,
 	node *simplyblockv1alpha2.StorageNode,
 	cluster *simplyblockv1alpha2.StorageCluster,
 	other string,
 ) error {
-	fails := node.Status.Phase == simplyblockv1alpha2.StorageNodePhaseFailed
 	if holdsNodeAddSlot(node, cluster) {
 		running, err := r.ownAddRuns(ctx, node, cluster)
 		if err != nil {
 			return err
 		}
-		fails = !running
-	}
-	if fails {
-		return &failedStepError{message: fmt.Sprintf(
-			"slot %d of worker %s has the backend node of %s, so there is none for this object",
-			slotOf(node), node.Spec.WorkerNode, other)}
+		if !running {
+			return noNodeLeft(node, other)
+		}
 	}
 	return blockedf(AwaitingSlot,
 		"node %s still runs in slot %d of worker %s", other, slotOf(node), node.Spec.WorkerNode)
@@ -867,6 +866,38 @@ func (r *StorageNodeReconciler) slotFilled(
 type failedStepError struct{ message string }
 
 func (e *failedStepError) Error() string { return e.message }
+
+// noNodeLeft is the failure of a node whose slot another object's node fills.
+func noNodeLeft(node *simplyblockv1alpha2.StorageNode, other string) *failedStepError {
+	return &failedStepError{message: fmt.Sprintf(
+		"slot %d of worker %s has the backend node of %s, so there is none for this object",
+		slotOf(node), node.Spec.WorkerNode, other)}
+}
+
+// recoverNode takes a node that failed with its deadline still running back to
+// Provisioning, once its slot is empty. It does nothing else on that pass: the
+// node-add slot of a failed node counts as free, so a node takes one only after
+// it is recorded as Provisioning.
+func (r *StorageNodeReconciler) recoverNode(
+	ctx context.Context, node *simplyblockv1alpha2.StorageNode,
+) (ctrl.Result, error) {
+	siblings, err := r.clusterNodeObjects(ctx, node)
+	if err != nil {
+		return ctrl.Result{}, err
+	}
+	if other, filled := addWaitsFor(node, siblings, false); filled {
+		return ctrl.Result{}, r.fail(ctx, node, NodeAddGaveUp, noNodeLeft(node, other).message)
+	}
+	// A slot still on record is one the failure did not get to give back.
+	if err := r.releaseSlot(ctx, node); err != nil {
+		return ctrl.Result{}, err
+	}
+	return ctrl.Result{RequeueAfter: nodeAdvance},
+		r.writeStatus(ctx, node, func(status *simplyblockv1alpha2.StorageNodeStatus) {
+			status.Phase = simplyblockv1alpha2.StorageNodePhaseProvisioning
+			status.Message = ""
+		})
+}
 
 // holdsNodeAddSlot reports whether the cluster records a node-add slot for a node.
 func holdsNodeAddSlot(node *simplyblockv1alpha2.StorageNode, cluster *simplyblockv1alpha2.StorageCluster) bool {
@@ -985,7 +1016,7 @@ func (r *StorageNodeReconciler) resolve(
 		return stepResolving, false, err
 	}
 	if other, filled := addWaitsFor(node, siblings, false); filled {
-		if !holdsNodeAddSlot(node, cluster) && node.Status.Phase != simplyblockv1alpha2.StorageNodePhaseFailed {
+		if !holdsNodeAddSlot(node, cluster) {
 			// The add it waited on was another object's. The queue is where it
 			// waits for its slot to be empty.
 			return stepAwaitingSlot, true, nil
@@ -2142,7 +2173,13 @@ func (r *StorageNodeReconciler) recordStep(
 	next nodeStep,
 	deadline *metav1.Time,
 ) error {
+	const failed = simplyblockv1alpha2.StorageNodePhaseFailed
+	knownFailed := node.Status.Phase == failed
 	return r.writeStatus(ctx, node, func(status *simplyblockv1alpha2.StorageNodeStatus) {
+		if status.Phase == failed && !knownFailed {
+			// It failed after this pass read it, and the step is the one it had.
+			return
+		}
 		status.Phase = simplyblockv1alpha2.StorageNodePhaseProvisioning
 		status.Step = statemachine.KubeSnapshot{State: string(next), Deadline: deadline}
 		if next == stepPosting {
@@ -2185,15 +2222,17 @@ func (r *StorageNodeReconciler) fail(
 	ctx context.Context, node *simplyblockv1alpha2.StorageNode, reason, message string,
 ) error {
 	r.emit(node, corev1.EventTypeWarning, reason, message)
-	// A node that has given up holds nothing. Releasing here rather than leaving
-	// it to the next node to reap is what keeps a cap from reading as full for as
-	// long as nobody happens to ask for a slot.
-	return errors.Join(
-		r.releaseSlot(ctx, node),
-		r.writeStatus(ctx, node, func(status *simplyblockv1alpha2.StorageNodeStatus) {
-			status.Phase = simplyblockv1alpha2.StorageNodePhaseFailed
-			status.Message = message
-		}))
+	// Failed is written first. A pass between the two writes would otherwise find a
+	// node that holds no slot and has not failed, and go on with it.
+	if err := r.writeStatus(ctx, node, func(status *simplyblockv1alpha2.StorageNodeStatus) {
+		status.Phase = simplyblockv1alpha2.StorageNodePhaseFailed
+		status.Message = message
+	}); err != nil {
+		return err
+	}
+	// A node that has given up holds nothing. The slot of a failed node counts as
+	// free (heldSlots), so a release that does not happen here is not lost.
+	return r.releaseSlot(ctx, node)
 }
 
 // writeStatus applies the mutation and patches only when something changed, which
