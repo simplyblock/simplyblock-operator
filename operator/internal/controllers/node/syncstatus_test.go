@@ -287,6 +287,30 @@ func TestARemovedNodeTheControlPlaneHasForgottenStaysRemoved(t *testing.T) {
 	}
 }
 
+// The same holds for an object converted from v1alpha1, which has the control
+// plane's status and no phase yet. It is Removed from this pass on.
+//
+// Regression: review of simplyblock-operator#1348. Its worker counted as free
+// already, and the object went back to provisioning beside its replacement.
+func TestAForgottenNodeWithOnlyTheRemovedStatusBecomesRemoved(t *testing.T) {
+	api := aControlPlane()
+	delete(api.nodes, opsNodeID)
+	r, apiClient := aSteadyNode(t, api)
+	node := nodeRead(t, apiClient)
+	node.Status.Phase, node.Status.Status = "", nodeStatusRemoved
+	if err := apiClient.Status().Update(context.Background(), node); err != nil {
+		t.Fatalf("writing the converted status: %v", err)
+	}
+
+	settle(t, r)
+
+	node = nodeRead(t, apiClient)
+	if node.Status.Phase != simplyblockv1alpha2.StorageNodePhaseRemoved || node.Status.UUID != opsNodeID {
+		t.Errorf("the object is %q with UUID %q, want Removed with the UUID it had",
+			node.Status.Phase, node.Status.UUID)
+	}
+}
+
 // The first sample is always worth writing: an object that says nothing about
 // its occupancy says nothing a reader can use.
 func TestAFirstCapacityReadingIsAlwaysWritten(t *testing.T) {

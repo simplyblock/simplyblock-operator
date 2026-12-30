@@ -69,9 +69,6 @@ var removedCompared = regexp.MustCompile(
 var removedComparedOnPurpose = map[string]int{
 	// The method itself, which asks the phase and the status.
 	"api/v1alpha2/storagenode_helpers.go": 2,
-	// syncStatus keeps a removed object removed when its record is deleted.
-	// That is about what the object is, not about what it holds.
-	"internal/controllers/node/storagenode_controller.go": 1,
 	// A document asks what became of the nodes it created: one that was removed
 	// never comes online, so nothing waits for it.
 	"internal/controllers/deployment/expansion.go": 3,

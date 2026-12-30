@@ -606,6 +606,7 @@ Files: `operator/internal/controllers/node/actions_test.go`, `stuck_wait_test.go
 | U-764     | No reader compares a node with removed itself: every one asks `HoldsWorker`                                                                                                                                 | Regression | `TestTheRemovedPhaseIsComparedOnlyWhereListed`                                                  |
 | U-942     | A node with the control plane's `removed` status and no phase holds no worker (review of #1348)                                                                                                             | Regression | `TestANodeWithTheRemovedStatusAndNoPhaseHoldsNoWorker`                                          |
 | U-943     | A removed node stored as v1alpha1 holds no worker once converted (review of #1348)                                                                                                                          | Regression | `TestARemovedStorageNodeHoldsNoWorkerOnceConverted`                                             |
+| U-944     | A node with the `removed` status and no phase becomes `Removed` when the control plane has no record of it (review of #1348)                                                                                | Regression | `TestAForgottenNodeWithOnlyTheRemovedStatusBecomesRemoved`                                      |
 
 ### Operation: Volume Classification (design §8.1)
 
