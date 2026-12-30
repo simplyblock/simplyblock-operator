@@ -123,6 +123,7 @@ func aSchedulingReporter(
 		Client:   apiClient,
 		Scheme:   scheme,
 		Recorder: events.NewFakeRecorder(64),
+		API:      aControlPlane(),
 	}
 }
 

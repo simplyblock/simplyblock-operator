@@ -14,13 +14,18 @@ package node
 
 import (
 	"context"
+	"errors"
+	"reflect"
 	"slices"
+	"strconv"
 	"testing"
+	"time"
 
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/tools/events"
 	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 	"sigs.k8s.io/controller-runtime/pkg/event"
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
@@ -116,13 +121,75 @@ func TestAServingNodeIsNotToldOfAPodThatNamesNoKnownNode(t *testing.T) {
 	}
 }
 
-// The predicate lets through a pod whose refusal is new, changed, or gone, and
-// nothing else of a pod's life: a storage-node pod's status changes for as long
-// as it runs.
-func TestOnlyAChangeOfTheRefusalWakesANode(t *testing.T) {
+// A backend node the operator has no object for has a pod too. A node being
+// added is told of it only where the control plane's report puts that backend
+// node in the slot of this object, which is the node it takes over next.
+func TestANodeBeingAddedIsToldOfAReportedNodesPodOnlyInItsOwnSlot(t *testing.T) {
+	const reported = "0d9f6c11-0000-4000-8000-000000000002"
+	for slot, told := range map[int32]bool{0: true, 1: false} {
+		t.Run("slot "+strconv.Itoa(int(slot)), func(t *testing.T) {
+			node := aHeldNode()
+			node.Spec.Slot = &slot
+			r := aSchedulingReporter(t, node, aWorker(opsWorker, true), aStoragePod(opsWorker),
+				aPendingSpdkPodOf(reported))
+			r.API.(*scriptedControlPlane).nodes = map[string]NodeReading{
+				reported: {UUID: reported, Status: nodeStatusOffline, ManagementIP: "10.0.0.1"},
+			}
+
+			if got := wasTold(r, node); got != told {
+				t.Errorf("told of the pod of the backend node in slot 0: %v, want %v", got, told)
+			}
+		})
+	}
+}
+
+// Whose pod it is cannot be said while the control plane does not answer, and a
+// warning on the wrong node is the worse mistake.
+func TestANodeIsNotToldOfAPodTheControlPlaneCannotAttribute(t *testing.T) {
+	node := aHeldNode()
+	r := aSchedulingReporter(t, node, aStoragePod(opsWorker),
+		aPendingSpdkPodOf("0d9f6c11-0000-4000-8000-000000000001"))
+	r.API = aControlPlane().refusing("StorageNode", errors.New("no answer"))
+
+	if wasTold(r, node) {
+		t.Error("the node was told of a pod nobody could attribute")
+	}
+}
+
+// failingLists makes the first times lists of the given kind fail.
+func failingLists(r *StorageNodeReconciler, times int, kind client.ObjectList) {
+	failing := reflect.TypeOf(kind)
+	r.Client = interceptor.NewClient(r.Client.(client.WithWatch), interceptor.Funcs{
+		List: func(ctx context.Context, c client.WithWatch, list client.ObjectList,
+			opts ...client.ListOption) error {
+			if reflect.TypeOf(list) == failing && times > 0 {
+				times--
+				return errors.New("the cache is not there")
+			}
+			return c.List(ctx, list, opts...)
+		},
+	})
+}
+
+// A node that has its id needs nobody else's to recognize a pod that carries
+// it, so siblings that cannot be read do not silence it.
+func TestANodesOwnPodIsAnnouncedWithoutItsSiblings(t *testing.T) {
+	node := aNodeOnPort("a-cluster-worker-1-0", -1, simplyblockv1alpha2.StorageNodePhaseProvisioning)
+	r := aSchedulingReporter(t, node, aStoragePod(opsWorker), aPendingSpdkPodOf(node.Status.UUID))
+	failingLists(r, 100, &simplyblockv1alpha2.StorageNodeList{})
+
+	if !wasTold(r, node) {
+		t.Error("the node was not told of the pod that carries its id")
+	}
+}
+
+// The predicate lets through a pod the scheduler has begun or stopped refusing,
+// and nothing else of a pod's life: a storage-node pod's status changes for as
+// long as it runs, and the scheduler rewrites its message, which counts the
+// cluster's nodes, at each retry.
+func TestOnlyTheStartAndTheEndOfARefusalWakeANode(t *testing.T) {
 	refused := aRefusedSpdkPod()
-	refusedOtherwise := aPendingSpdkPod(opsWorker,
-		"0/7 nodes are available: 1 Insufficient hugepages-2Mi.")
+	reworded := aPendingSpdkPod(opsWorker, "0/8 nodes are available: 1 Insufficient memory.")
 	placed := aPendingSpdkPod(opsWorker, "")
 	placed.Status.Conditions = []corev1.PodCondition{{
 		Type: corev1.PodScheduled, Status: corev1.ConditionTrue,
@@ -137,31 +204,32 @@ func TestOnlyAChangeOfTheRefusalWakesANode(t *testing.T) {
 		old, new *corev1.Pod
 		want     bool
 	}{
-		"created refused":           {nil, refused, true},
-		"created not refused":       {nil, placed, false},
-		"refused, then placed":      {refused, placed, true},
-		"placed, then refused":      {placed, refused, true},
-		"refused for another cause": {refused, refusedOtherwise, true},
-		"refused, unchanged":        {refused, refused.DeepCopy(), false},
-		"placed, then running":      {placed, running, false},
-		"another workload's pod":    {nil, notOurs, false},
-		"the agent's pod, refused": {nil,
-			aRefusedAgentPod(), true},
+		"created refused":          {nil, refused, true},
+		"created not refused":      {nil, placed, false},
+		"refused, then placed":     {refused, placed, true},
+		"placed, then refused":     {placed, refused, true},
+		"refused, reworded":        {refused, reworded, false},
+		"placed, then running":     {placed, running, false},
+		"another workload's pod":   {nil, notOurs, false},
+		"the agent's pod, refused": {nil, aRefusedAgentPod(), true},
+		"deleted refused":          {refused, nil, true},
+		"deleted, once placed":     {placed, nil, false},
+		"another's pod, deleted":   {notOurs, nil, false},
 	} {
 		t.Run(name, func(t *testing.T) {
 			var got bool
-			if tc.old == nil {
+			switch {
+			case tc.old == nil:
 				got = watched.Create(event.CreateEvent{Object: tc.new})
-			} else {
+			case tc.new == nil:
+				got = watched.Delete(event.DeleteEvent{Object: tc.old})
+			default:
 				got = watched.Update(event.UpdateEvent{ObjectOld: tc.old, ObjectNew: tc.new})
 			}
 			if got != tc.want {
 				t.Errorf("woke a node: %v, want %v", got, tc.want)
 			}
 		})
-	}
-	if watched.Delete(event.DeleteEvent{Object: refused}) {
-		t.Error("a deleted pod woke a node: there is nothing left to announce")
 	}
 }
 
@@ -174,11 +242,29 @@ func namesOf(requests []reconcile.Request) []string {
 	return names
 }
 
+// aPodWatcher is the reporter over a cluster the control plane has created,
+// which is what an SPDK pod is matched to its cluster by.
+func aPodWatcher(
+	t *testing.T, node *simplyblockv1alpha2.StorageNode, objects ...client.Object,
+) *StorageNodeReconciler {
+	t.Helper()
+	r := aSchedulingReporter(t, node, objects...)
+	cluster := aCreatedCluster()
+	if err := r.Get(context.Background(), client.ObjectKeyFromObject(cluster), cluster); err != nil {
+		t.Fatalf("read the cluster: %v", err)
+	}
+	cluster.Status = aCreatedCluster().Status
+	if err := r.Update(context.Background(), cluster); err != nil {
+		t.Fatalf("give the cluster its id: %v", err)
+	}
+	return r
+}
+
 // A pod that names its node wakes that node and no other on the worker.
 func TestAPodThatNamesItsNodeWakesThatNode(t *testing.T) {
 	node := aNodeOnPort("a-cluster-worker-1-0", 4436, simplyblockv1alpha2.StorageNodePhaseOffline)
 	sibling := aNodeOnPort("a-cluster-worker-1-1", 4437, simplyblockv1alpha2.StorageNodePhaseOnline)
-	r := aSchedulingReporter(t, node, sibling)
+	r := aPodWatcher(t, node, sibling)
 
 	got := namesOf(r.nodesOfPod(context.Background(), aPendingSpdkPodOf(sibling.Status.UUID)))
 	if !slices.Equal(got, []string{"a-cluster-worker-1-1"}) {
@@ -193,7 +279,7 @@ func TestAPodOfNoKnownNodeWakesTheNodesOfItsWorker(t *testing.T) {
 	sibling := aNodeOnPort("a-cluster-worker-1-1", 4437, simplyblockv1alpha2.StorageNodePhaseOnline)
 	elsewhere := aNodeOnPort("a-cluster-worker-2-0", 4436, simplyblockv1alpha2.StorageNodePhaseOnline)
 	elsewhere.Spec.WorkerNode = opsTarget
-	r := aSchedulingReporter(t, node, sibling, elsewhere)
+	r := aPodWatcher(t, node, sibling, elsewhere)
 
 	for name, pod := range map[string]*corev1.Pod{
 		"an add under way":     aPendingSpdkPodOf("0d9f6c11-0000-4000-8000-000000000001"),
@@ -220,10 +306,75 @@ func TestAnSpdkPodPinnedByAHostnameLabelWakesTheNodesOfThatWorker(t *testing.T) 
 		Name:   "worker-1.example.internal",
 		Labels: map[string]string{corev1.LabelHostname: opsWorker},
 	}}
-	r := aSchedulingReporter(t, node, client.Object(worker))
+	r := aPodWatcher(t, node, client.Object(worker))
 
 	got := namesOf(r.nodesOfPod(context.Background(), aRefusedSpdkPod()))
 	if !slices.Equal(got, []string{"a-cluster-worker-1-0"}) {
 		t.Errorf("woke %v, want the node of the worker the label names", got)
+	}
+}
+
+// Two clusters can share a namespace and a worker. A pod wakes the nodes of its
+// own cluster, which the agent's pod names by the object's name, and the SPDK
+// pod by the cluster's id or, without the label, by its own name.
+func TestAPodWakesNoNodeOfAnotherCluster(t *testing.T) {
+	node := aHeldNode()
+	other := aHeldNode()
+	other.Name, other.Spec.ClusterRef = "b-cluster-worker-1-0", "b-cluster"
+	otherCluster := aCreatedCluster()
+	otherCluster.Name = "b-cluster"
+	otherCluster.Status.UUID = "0c1d2e3f-1111-4222-8333-444455556666"
+	r := aPodWatcher(t, node, other, otherCluster)
+
+	unlabeled := aRefusedSpdkPod()
+	delete(unlabeled.Labels, clusterLabel)
+	for name, pod := range map[string]*corev1.Pod{
+		"by its label":    aRefusedSpdkPod(),
+		"by its name":     unlabeled,
+		"the agent's pod": aRefusedAgentPod(),
+	} {
+		t.Run(name, func(t *testing.T) {
+			got := namesOf(r.nodesOfPod(context.Background(), pod))
+			if !slices.Equal(got, []string{"a-cluster-worker-1-0"}) {
+				t.Errorf("woke %v, want the node of the pod's cluster", got)
+			}
+		})
+	}
+}
+
+// The predicate passes a refusal once, so a wake that is dropped because a list
+// failed would not come again. The worker here is found through the hostname
+// label only, so each of the lists is needed.
+func TestAWakeOutlivesAListThatFails(t *testing.T) {
+	for name, kind := range map[string]client.ObjectList{
+		"storage nodes": &simplyblockv1alpha2.StorageNodeList{},
+		"workers":       &corev1.NodeList{},
+		"clusters":      &simplyblockv1alpha2.StorageClusterList{},
+	} {
+		t.Run(name, func(t *testing.T) {
+			node := aHeldNode()
+			node.Spec.WorkerNode = "worker-1.example.internal"
+			worker := aWorker(node.Spec.WorkerNode, true)
+			worker.Labels = map[string]string{corev1.LabelHostname: opsWorker}
+			r := aPodWatcher(t, node, worker)
+			failingLists(r, 1, kind)
+
+			got := namesOf(r.nodesOfPod(context.Background(), aRefusedSpdkPod()))
+			if !slices.Equal(got, []string{"a-cluster-worker-1-0"}) {
+				t.Errorf("woke %v, want the node once the list can be read", got)
+			}
+		})
+	}
+}
+
+// The operator's stop ends the wait for a list that never comes.
+func TestAWakeThatCannotBeMappedEndsWithTheOperator(t *testing.T) {
+	r := aPodWatcher(t, aHeldNode())
+	failingLists(r, 1000, &simplyblockv1alpha2.StorageNodeList{})
+	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+	defer cancel()
+
+	if got := r.nodesOfPod(ctx, aRefusedSpdkPod()); len(got) != 0 {
+		t.Errorf("woke %v from a list that failed", got)
 	}
 }

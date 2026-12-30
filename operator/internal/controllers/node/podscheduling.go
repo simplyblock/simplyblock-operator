@@ -78,18 +78,15 @@ func (r *StorageNodeReconciler) reportPodScheduling(
 	if cluster == nil || cluster.Status.UUID == "" {
 		return
 	}
-	mine, read := r.spdkPodOfNode(ctx, node, cluster)
-	if !read {
-		return
-	}
 	r.announceRefusedPod(ctx, node, "SPDK pod",
 		client.MatchingLabels{utils.LabelRole: utils.LabelSpdkProxyRole},
-		r.workerNames(ctx, node.Spec.WorkerNode), mine)
+		r.workerNames(ctx, node.Spec.WorkerNode),
+		func(pod *corev1.Pod) bool { return r.isSpdkPodOf(ctx, pod, node, cluster) })
 }
 
 // announceRefusedPod announces the first pod of the selection that is pinned to
-// one of the worker's names, passes mine where one is given, and has been
-// refused by the scheduler. It reports whether it announced one.
+// one of the worker's names, has been refused by the scheduler, and passes mine
+// where one is given. It reports whether it announced one.
 func (r *StorageNodeReconciler) announceRefusedPod(
 	ctx context.Context,
 	node *simplyblockv1alpha2.StorageNode,
@@ -109,11 +106,8 @@ func (r *StorageNodeReconciler) announceRefusedPod(
 		if !pod.DeletionTimestamp.IsZero() || !slices.Contains(workers, podWorker(pod)) {
 			continue
 		}
-		if mine != nil && !mine(pod) {
-			continue
-		}
 		message, refused := podSchedulingRefusal(pod)
-		if !refused {
+		if !refused || (mine != nil && !mine(pod)) {
 			continue
 		}
 		r.emit(node, corev1.EventTypeWarning, PodSchedulingFailed,
@@ -124,21 +118,15 @@ func (r *StorageNodeReconciler) announceRefusedPod(
 	return false
 }
 
-// spdkPodOfNode is the test an SPDK pod on this node's worker has to pass to be
-// taken for this node's own. The second result is false when the node's
-// siblings could not be read, in which case nothing is said.
-//
-// A worker can carry several nodes. The test has four parts.
+// isSpdkPodOf reports whether an SPDK pod on this node's worker is this node's
+// own. A worker can carry several nodes, so the test has four parts.
 //
 // The cluster. Two clusters can share a namespace, and every pod carries the
 // UUID of its own (spdkPodCarriesCluster).
 //
-// The node the pod names, where it names one (spdkPodNodeLabel). A node the
-// control plane reports is told of the pod that carries its UUID and of no
-// other that carries one. A node that is still being added has no UUID to
-// compare: a pod that names a node some object does carry is that node's, and
-// a pod that names a node no object carries is the pod of an add under way,
-// which the phase decides as it did before the label.
+// The node the pod names, where it names one (spdkPodNodeLabel). A node that
+// has its UUID compares the two and asks nobody else. One that is still being
+// added has none to compare (isPodOfThisAdd).
 //
 // The port, for a pod that names no node, where the node knows its own: the
 // pod of that port is the node's, whatever its phase, and no other pod is. A
@@ -148,79 +136,72 @@ func (r *StorageNodeReconciler) announceRefusedPod(
 // The phase, where neither decides (rpcPortOf): a node being added for the
 // first time, or one the control plane no longer reports. It can only be
 // waiting for a pod in the phases of awaitsItsSpdkPod, and the pods of siblings
-// that do know their port are theirs. Two nodes of one worker that are both
-// being added for the first time each announce the other's pod: the control
-// plane picks the UUID of a node as it starts the pod, and the operator learns
-// it only when the node is reported.
-func (r *StorageNodeReconciler) spdkPodOfNode(
+// that do know their port are theirs.
+//
+// What cannot be read says nothing: a warning on the wrong node sends the
+// administrator to a node that has nothing wrong.
+func (r *StorageNodeReconciler) isSpdkPodOf(
 	ctx context.Context,
+	pod *corev1.Pod,
 	node *simplyblockv1alpha2.StorageNode,
 	cluster *simplyblockv1alpha2.StorageCluster,
-) (func(*corev1.Pod) bool, bool) {
-	nobodys := func(*corev1.Pod) bool { return false }
-	if isLeaving(node.Status.Phase) {
-		return nobodys, true
+) bool {
+	if isLeaving(node.Status.Phase) || !spdkPodCarriesCluster(pod, cluster) {
+		return false
 	}
-	named, unnamed, read := r.spdkPodRules(ctx, node)
-	if !read {
-		return nil, false
+	named := pod.Labels[spdkPodNodeLabel]
+	if named != "" && node.Status.UUID != "" {
+		return named == node.Status.UUID
 	}
-	return func(pod *corev1.Pod) bool {
-		if !spdkPodCarriesCluster(pod, cluster) {
-			return false
-		}
-		if of := pod.Labels[spdkPodNodeLabel]; of != "" {
-			return named(of)
-		}
-		return unnamed(pod)
-	}, true
-}
-
-// spdkPodRules gives the two halves of spdkPodOfNode for a node that is not
-// leaving: whether a pod that names the node with this UUID is the node's, and
-// whether a pod that names none is. The last result is false when the siblings
-// were needed and could not be read.
-func (r *StorageNodeReconciler) spdkPodRules(
-	ctx context.Context, node *simplyblockv1alpha2.StorageNode,
-) (func(string) bool, func(*corev1.Pod) bool, bool) {
-	port, portKnown := rpcPortOf(node)
-	ofThisPort := func(pod *corev1.Pod) bool { return spdkPodPort(pod) == port }
-	if node.Status.UUID != "" && portKnown {
-		return func(of string) bool { return of == node.Status.UUID }, ofThisPort, true
+	if port, known := rpcPortOf(node); known {
+		return spdkPodPort(pod) == port
+	}
+	if !awaitsItsSpdkPod(node.Status.Phase) {
+		return false
 	}
 
-	// From here the phase decides something, and the siblings say which pods
-	// are spoken for: by UUID in any worker's name, by port on this worker.
-	awaits := awaitsItsSpdkPod(node.Status.Phase)
 	siblings, err := r.clusterNodeObjects(ctx, node)
 	if err != nil {
-		return nil, nil, false
+		return false
 	}
-	var takenPorts, knownNodes []string
-	for i := range siblings {
-		sibling := &siblings[i]
-		if sibling.Name == node.Name {
-			continue
-		}
-		if sibling.Status.UUID != "" {
-			knownNodes = append(knownNodes, sibling.Status.UUID)
-		}
-		if sibling.Spec.WorkerNode != node.Spec.WorkerNode || isLeaving(sibling.Status.Phase) {
-			continue
-		}
-		if taken, known := rpcPortOf(sibling); known {
-			takenPorts = append(takenPorts, taken)
-		}
+	if named != "" {
+		return r.isPodOfThisAdd(ctx, named, node, cluster, siblings)
 	}
-	unnamed := func(pod *corev1.Pod) bool {
-		return awaits && !slices.Contains(takenPorts, spdkPodPort(pod))
+	return !slices.ContainsFunc(siblings, func(sibling simplyblockv1alpha2.StorageNode) bool {
+		port, known := rpcPortOf(&sibling)
+		return known && port == spdkPodPort(pod) && sibling.Name != node.Name &&
+			sibling.Spec.WorkerNode == node.Spec.WorkerNode && !isLeaving(sibling.Status.Phase)
+	})
+}
+
+// isPodOfThisAdd reports whether a pod that names a backend node can be the pod
+// of a node object that has no UUID yet.
+//
+// A backend node some object carries is that object's. One the control plane
+// reports without an object, added by hand or forgotten by its object, is this
+// node's where it fills this node's slot, which is what the add takes over. One
+// the control plane does not report is an add under way: the control plane
+// picks the UUID, starts the pod, and records the node once the pod serves. Two
+// nodes of one worker that are both being added for the first time therefore
+// each announce the other's pod.
+func (r *StorageNodeReconciler) isPodOfThisAdd(
+	ctx context.Context,
+	named string,
+	node *simplyblockv1alpha2.StorageNode,
+	cluster *simplyblockv1alpha2.StorageCluster,
+	siblings []simplyblockv1alpha2.StorageNode,
+) bool {
+	if slices.ContainsFunc(siblings, func(sibling simplyblockv1alpha2.StorageNode) bool {
+		return sibling.Status.UUID == named
+	}) {
+		return false
 	}
-	if node.Status.UUID != "" {
-		return func(of string) bool { return of == node.Status.UUID }, unnamed, true
+	_, reported, err := r.nodeReading(ctx, cluster.Status.UUID, named)
+	if err != nil || !reported {
+		return err == nil
 	}
-	return func(of string) bool {
-		return awaits && !slices.Contains(knownNodes, of)
-	}, unnamed, true
+	inSlot, found, err := r.matchBackendNode(ctx, node, cluster)
+	return err == nil && found && inSlot.UUID == named
 }
 
 // isLeaving reports whether the node is being removed or has been. Such a node

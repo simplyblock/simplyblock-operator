@@ -220,13 +220,7 @@ func (r *StorageNodeReconciler) nodesOf(
 	if err != nil {
 		return nil
 	}
-	requests := make([]reconcile.Request, 0, len(nodes.Items))
-	for i := range nodes.Items {
-		requests = append(requests, reconcile.Request{
-			NamespacedName: client.ObjectKeyFromObject(&nodes.Items[i]),
-		})
-	}
-	return requests
+	return requestsFor(nodes.Items)
 }
 
 // nodesOn enqueues every storage node running on one Kubernetes worker, which is
@@ -234,17 +228,32 @@ func (r *StorageNodeReconciler) nodesOf(
 func (r *StorageNodeReconciler) nodesOn(
 	ctx context.Context, worker client.Object,
 ) []reconcile.Request {
-	var nodes simplyblockv1alpha2.StorageNodeList
-	if err := r.List(ctx, &nodes); err != nil {
+	nodes, err := r.nodesOnWorkers(ctx, []string{worker.GetName()})
+	if err != nil {
 		return nil
 	}
-	var requests []reconcile.Request
-	for i := range nodes.Items {
-		if nodes.Items[i].Spec.WorkerNode != worker.GetName() {
-			continue
-		}
+	return requestsFor(nodes)
+}
+
+// nodesOnWorkers lists the storage nodes that run on any of the workers.
+func (r *StorageNodeReconciler) nodesOnWorkers(
+	ctx context.Context, workers []string, opts ...client.ListOption,
+) ([]simplyblockv1alpha2.StorageNode, error) {
+	var nodes simplyblockv1alpha2.StorageNodeList
+	if err := r.List(ctx, &nodes, opts...); err != nil {
+		return nil, fmt.Errorf("list the nodes of workers %v: %w", workers, err)
+	}
+	return slices.DeleteFunc(nodes.Items, func(node simplyblockv1alpha2.StorageNode) bool {
+		return !slices.Contains(workers, node.Spec.WorkerNode)
+	}), nil
+}
+
+// requestsFor asks for a reconcile of each of the nodes.
+func requestsFor(nodes []simplyblockv1alpha2.StorageNode) []reconcile.Request {
+	requests := make([]reconcile.Request, 0, len(nodes))
+	for i := range nodes {
 		requests = append(requests, reconcile.Request{
-			NamespacedName: client.ObjectKeyFromObject(&nodes.Items[i]),
+			NamespacedName: client.ObjectKeyFromObject(&nodes[i]),
 		})
 	}
 	return requests
