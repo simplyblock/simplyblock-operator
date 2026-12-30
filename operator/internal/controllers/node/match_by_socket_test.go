@@ -367,6 +367,8 @@ func TestANodeOfAnotherSlotIsNotTaken(t *testing.T) {
 	}{
 		{"its own slot is filled", 0, "first-node",
 			[]NodeReading{onSocket("first-node", 0, 4422), onSocket("second-node", 0, 4430)}},
+		{"its own slot is filled by a node on another socket", 0, "first-node",
+			[]NodeReading{onSocket("first-node", 1, 4422), onSocket("second-node", 0, 4430)}},
 		{"the lower slot's node is not listed", 1, "unlisted-node",
 			[]NodeReading{onSocket("second-node", 0, 4430)}},
 	} {

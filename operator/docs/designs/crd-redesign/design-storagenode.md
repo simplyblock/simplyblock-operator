@@ -900,9 +900,14 @@ An object held in `AwaitingSlot` because of the add in flight is not ranked agai
 the workers that wait for a slot, so a free slot goes to the next of them. The
 step's deadline is moved while it is held. An object whose slot still has the
 backend node of another object, one that is being removed for example, holds in
-`AwaitingSlot` as well until that node is `Removed`. It is not
-ranked, does not ask again for an add that made that node, and gives back a
-node-add slot it holds once its own add is over.
+`AwaitingSlot` as well until that node is `Removed`, and is not ranked.
+
+An object that holds a node-add slot already and finds its slot filled this way,
+because a second object for the slot was matched to the node of its add, waits only
+while that add runs. The control plane says so of the task in
+`status.nodeAddTaskID`, which is cleared on entering `Posting`; without a task on
+record any node add in flight counts. Once the add is over the object is `Failed`,
+with a message naming the object that has the node, and its node-add slot is free.
 
 **A worker that goes away mid-add is waited for, not counted against.** The
 storage pool's MachineConfig is applied by rebooting the machine, so the first

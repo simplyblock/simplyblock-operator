@@ -15,6 +15,7 @@ package node
 
 import (
 	"context"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -289,115 +290,143 @@ func TestASlotWhoseNodeStillRunsIsNotAddedAgain(t *testing.T) {
 	}
 }
 
-// A node whose slot is filled by another object's node gives its node-add slot
-// back and asks for nothing again, whoever holds the slot of the worker.
+// aNodeWhoseSlotIsFilled is a node at a step whose slot has the backend node of
+// another object, with its own add recorded as task and the control plane saying
+// status about it. held says whether it holds a node-add slot.
+func aNodeWhoseSlotIsFilled(
+	t *testing.T, step nodeStep, task, status string, held bool, tasks ...simplyblockv1alpha2.ClusterTask,
+) (*StorageNodeReconciler, *simplyblockv1alpha2.StorageNode, *simplyblockv1alpha2.StorageCluster, string) {
+	t.Helper()
+	ctx := context.Background()
+	r, node, cluster, other := besideARunningNode(t, tasks...)
+	r.API = taskBackend{ControlPlane: r.API, status: status}
+	other.Spec.Slot = nil
+	if err := r.Update(ctx, other); err != nil {
+		t.Fatalf("moving the other object into the slot: %v", err)
+	}
+	node.Status.Phase = simplyblockv1alpha2.StorageNodePhaseProvisioning
+	node.Status.Step.State, node.Status.NodeAddTaskID = string(step), task
+	if err := r.Status().Update(ctx, node); err != nil {
+		t.Fatalf("writing the node: %v", err)
+	}
+	if held {
+		heldBy(cluster, node)
+	}
+	if err := r.Status().Update(ctx, cluster); err != nil {
+		t.Fatalf("writing the cluster: %v", err)
+	}
+	return r, node, cluster, other.Name
+}
+
+// A node that holds a node-add slot and finds its own slot filled by another
+// object's node keeps the node-add slot while its own add runs, and fails once
+// that add is over. Failed is what frees the node-add slot. Whether the add runs
+// is the control plane's answer; without a task on record any add in flight is
+// taken for it.
 //
-// Regression: fourth review of simplyblock-operator#1327. The add of the first
-// object made the node, a second object for the same slot was matched to it, and
-// the first one saw no node and no add in flight and asked again without end.
-func TestANodeWhoseSlotWasFilledDoesNotRepeatItsAdd(t *testing.T) {
-	for _, holds := range []string{"itself", "the other object"} {
-		t.Run(holds+" holds the slot", func(t *testing.T) {
-			ctx := context.Background()
-			r, node, cluster, other := besideARunningNode(t)
-			other.Spec.Slot = nil
-			if err := r.Update(ctx, other); err != nil {
-				t.Fatalf("moving the other object into the slot: %v", err)
-			}
-			holder := node
-			if holds != "itself" {
-				holder = other
-				setHolder(t, r, other, "backend-1", 0)
-			}
-			hold := func() {
-				t.Helper()
-				cluster.Status.ProvisioningSlots = nil
-				heldBy(cluster, holder)
-				if err := r.Status().Update(ctx, cluster); err != nil {
-					t.Fatalf("recording the slot: %v", err)
+// Regression: fourth to seventh review of simplyblock-operator#1327. The node
+// asked for its add again without end, or gave the slot back while the add ran,
+// or kept it for the add of another worker.
+func TestANodeWhoseSlotWasFilledFailsWhenItsAddIsOver(t *testing.T) {
+	running := simplyblockv1alpha2.ClusterTask{ID: "task-2", Type: nodeAddTask, Status: "running"}
+	for _, step := range []nodeStep{stepAwaitingSlot, stepResolving} {
+		for _, tc := range []struct {
+			name, task, status string
+			tasks              []simplyblockv1alpha2.ClusterTask
+			fails              bool
+		}{
+			{"its add runs and is not mirrored", "task-1", "running", nil, false},
+			{"its add is over and another runs", "task-1", "done", []simplyblockv1alpha2.ClusterTask{running}, true},
+			{"no task on record and an add runs", "", "", []simplyblockv1alpha2.ClusterTask{running}, false},
+			{"no task on record and none runs", "", "", nil, true},
+		} {
+			t.Run(fmt.Sprintf("%s, %s", step, tc.name), func(t *testing.T) {
+				ctx := context.Background()
+				r, node, cluster, other := aNodeWhoseSlotIsFilled(t, step, tc.task, tc.status, true, tc.tasks...)
+
+				want, slots := simplyblockv1alpha2.StorageNodePhaseProvisioning, 1
+				if tc.fails {
+					want, slots = simplyblockv1alpha2.StorageNodePhaseFailed, 0
 				}
-			}
-			ownSlots := func() (own int) {
-				t.Helper()
-				var stored simplyblockv1alpha2.StorageCluster
-				if err := r.Get(ctx, client.ObjectKeyFromObject(cluster), &stored); err != nil {
-					t.Fatalf("reading the cluster: %v", err)
-				}
-				for _, slot := range stored.Status.ProvisioningSlots {
-					if slot.Node == node.Name {
-						own++
+				// The second pass is the one a later event brings.
+				for pass := range 2 {
+					if _, err := r.provision(ctx, node, cluster); err != nil {
+						t.Fatalf("provision: %v", err)
+					}
+					if err := r.Get(ctx, client.ObjectKeyFromObject(cluster), cluster); err != nil {
+						t.Fatalf("reading the cluster: %v", err)
+					}
+					if node.Status.Phase != want || node.Status.Step.State != string(step) {
+						t.Fatalf("pass %d left %s at %s, want %s at %s",
+							pass, node.Status.Phase, node.Status.Step.State, want, step)
+					}
+					if tc.fails && !strings.Contains(node.Status.Message, other) {
+						t.Errorf("the message is %q, want it to name %s", node.Status.Message, other)
+					}
+					if held := cluster.Status.ProvisioningSlots; len(held) != slots {
+						t.Errorf("pass %d left the slots %v, want %d", pass, held, slots)
 					}
 				}
-				return own
-			}
-
-			hold()
-			if next, done, err := r.resolve(ctx, node, cluster); err != nil || !done || next != stepAwaitingSlot {
-				t.Fatalf("resolve: %s, %v, %v, want %s", next, done, err, stepAwaitingSlot)
-			}
-			if ownSlots() != 0 {
-				t.Error("resolve left the node its slot")
-			}
-			if said := eventsOf(r); len(said) != 0 {
-				t.Errorf("the node said %q, want nothing about an add that made its node", said)
-			}
-
-			if err := r.Get(ctx, client.ObjectKeyFromObject(cluster), cluster); err != nil {
-				t.Fatalf("reading the cluster: %v", err)
-			}
-			hold()
-			if next, done, err := r.awaitSlot(ctx, node, cluster); done || next != stepAwaitingSlot || err == nil {
-				t.Fatalf("awaitSlot: %s, %v, %v, want it held", next, done, err)
-			}
-			if ownSlots() != 0 {
-				t.Error("awaitSlot left the node its slot")
-			}
-		})
+			})
+		}
 	}
 }
 
-// A node whose slot was filled keeps its node-add slot while its own add runs,
-// and gives it back after. Without a task on record, any add can be its own.
-//
-// Regression: fifth and sixth review of simplyblock-operator#1327. The slot was
-// given back at once, and a second worker could be added beside the add still
-// running. Then it was kept for the add of any other worker.
-func TestAFilledNodeKeepsItsSlotWhileItsAddRuns(t *testing.T) {
-	for _, tc := range []struct {
-		name, own, running string
-		want               int
-	}{
-		{"its own add runs", "task-1", "task-1", 1},
-		{"another add runs", "task-1", "task-2", 0},
-		{"no task on record and an add runs", "", "task-2", 1},
-		{"no add runs", "task-1", "", 0},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			ctx := context.Background()
-			r, node, cluster, other := besideARunningNode(t)
-			other.Spec.Slot = nil
-			if err := r.Update(ctx, other); err != nil {
-				t.Fatalf("moving the other object into the slot: %v", err)
-			}
-			node.Status.NodeAddTaskID = tc.own
-			heldBy(cluster, node)
-			if tc.running != "" {
-				cluster.Status.Tasks = []simplyblockv1alpha2.ClusterTask{
-					{ID: tc.running, Type: nodeAddTask, Status: taskSuspended}}
-			}
-			if err := r.Status().Update(ctx, cluster); err != nil {
-				t.Fatalf("writing the cluster: %v", err)
-			}
-			if next, done, err := r.awaitSlot(ctx, node, cluster); done || next != stepAwaitingSlot || err == nil {
-				t.Fatalf("awaitSlot: %s, %v, %v, want it held", next, done, err)
-			}
-			if err := r.Get(ctx, client.ObjectKeyFromObject(cluster), cluster); err != nil {
-				t.Fatalf("reading the cluster: %v", err)
-			}
-			if held := cluster.Status.ProvisioningSlots; len(held) != tc.want {
-				t.Errorf("the slots held are %v, want %d", held, tc.want)
-			}
-		})
+// The check comes before the waits that hold no slot: a worker that is away does
+// not keep the node-add slot of a node whose slot was filled.
+func TestAFilledSlotIsSeenWhileTheWorkerIsAway(t *testing.T) {
+	ctx := context.Background()
+	r, node, cluster, _ := aNodeWhoseSlotIsFilled(t, stepAwaitingSlot, "task-1", "done", true)
+	var worker corev1.Node
+	if err := r.Get(ctx, client.ObjectKey{Name: "w1"}, &worker); err != nil {
+		t.Fatalf("reading the worker: %v", err)
+	}
+	worker.Spec.Unschedulable = true
+	worker.Status.Conditions[0].Status = corev1.ConditionFalse
+	if err := r.Update(ctx, &worker); err != nil {
+		t.Fatalf("taking the worker away: %v", err)
+	}
+
+	if _, err := r.provision(ctx, node, cluster); err != nil {
+		t.Fatalf("provision: %v", err)
+	}
+	if node.Status.Phase != simplyblockv1alpha2.StorageNodePhaseFailed {
+		t.Errorf("the node is %s (%s), want Failed", node.Status.Phase, node.Status.Message)
+	}
+}
+
+// A node that waited in Resolving on the add of another object and finds its own
+// slot filled goes back to the queue, where it waits and holds nothing.
+func TestAFilledNodeWithoutASlotGoesBackToTheQueue(t *testing.T) {
+	ctx := context.Background()
+	running := simplyblockv1alpha2.ClusterTask{ID: "task-2", Type: nodeAddTask, Status: "running"}
+	r, node, cluster, _ := aNodeWhoseSlotIsFilled(t, stepResolving, "", "", false, running)
+
+	next, done, err := r.resolve(ctx, node, cluster)
+	if err != nil || !done || next != stepAwaitingSlot {
+		t.Fatalf("resolve: %s, %v, %v, want %s", next, done, err, stepAwaitingSlot)
+	}
+	if said := eventsOf(r); len(said) != 0 {
+		t.Errorf("the node said %q, want nothing", said)
+	}
+}
+
+// The task of an earlier add is forgotten when a node goes on to post again: it
+// says nothing about the add that follows.
+func TestTheTaskOfAnEarlierAddIsForgottenAtPosting(t *testing.T) {
+	ctx := context.Background()
+	r, node, cluster, _ := besideARunningNode(t)
+	node.Status.NodeAddTaskID = "task-1"
+	if err := r.Status().Update(ctx, node); err != nil {
+		t.Fatalf("writing the node: %v", err)
+	}
+
+	if _, err := r.provision(ctx, node, cluster); err != nil {
+		t.Fatalf("provision: %v", err)
+	}
+	if node.Status.Step.State != string(stepPosting) || node.Status.NodeAddTaskID != "" {
+		t.Errorf("the node is at %s with task %q, want %s and none",
+			node.Status.Step.State, node.Status.NodeAddTaskID, stepPosting)
 	}
 }
 
@@ -496,11 +525,14 @@ func provisioningAllows(from, to nodeStep) error {
 	return machine.TransitionTo(context.Background(), to)
 }
 
-// finishedTaskBackend answers every task read with a task that is done.
-type finishedTaskBackend struct{ ControlPlane }
+// taskBackend answers every task read with one status.
+type taskBackend struct {
+	ControlPlane
+	status string
+}
 
-func (finishedTaskBackend) Task(context.Context, string, string) (TaskReading, error) {
-	return TaskReading{Status: "done"}, nil
+func (b taskBackend) Task(context.Context, string, string) (TaskReading, error) {
+	return TaskReading{Status: b.status}, nil
 }
 
 // A node that posted its own add and got no node from it reports the add that
@@ -509,7 +541,7 @@ func TestANodeWhoseOwnAddGaveUpStillSaysSoBesideARunningNode(t *testing.T) {
 	r, node, cluster, _ := besideARunningNode(t)
 	node.Status.NodeAddTaskID = "task-9"
 	heldBy(cluster, node)
-	r.API = finishedTaskBackend{r.API}
+	r.API = taskBackend{ControlPlane: r.API, status: "done"}
 
 	if next, done, err := r.resolve(context.Background(), node, cluster); err != nil || !done || next != stepPosting {
 		t.Fatalf("resolve: %s, %v, %v, want %s", next, done, err, stepPosting)

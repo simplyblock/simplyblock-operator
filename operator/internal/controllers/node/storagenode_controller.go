@@ -365,7 +365,7 @@ func (r *StorageNodeReconciler) provision(
 		// An unrecognized step is a downgrade, a hand-edited object, or a rename
 		// that shipped without a conversion, and none of them resolve by
 		// reconciling again.
-		return ctrl.Result{}, r.fail(ctx, node,
+		return ctrl.Result{}, r.fail(ctx, node, HostUnreachable,
 			fmt.Sprintf("provisioning cannot be resumed: %v", err))
 	}
 	defer machine.Close()
@@ -411,12 +411,16 @@ func (r *StorageNodeReconciler) provision(
 	}
 
 	if machine.TimeoutReached() {
-		return ctrl.Result{}, r.fail(ctx, node,
+		return ctrl.Result{}, r.fail(ctx, node, HostUnreachable,
 			fmt.Sprintf("step %s outlived its deadline", current))
 	}
 
 	next, done, err := r.performNodeStep(ctx, node, cluster, current)
 	if err != nil {
+		var failed *failedStepError
+		if errors.As(err, &failed) {
+			return ctrl.Result{}, r.fail(ctx, node, NodeAddGaveUp, failed.message)
+		}
 		var blocked *blockedStepError
 		if errors.As(err, &blocked) {
 			r.emit(node, corev1.EventTypeWarning, blocked.reason, blocked.message)
@@ -647,6 +651,16 @@ func (r *StorageNodeReconciler) awaitSlot(
 		return stepAdopting, true, nil
 	}
 
+	siblings, err := r.clusterNodeObjects(ctx, node)
+	if err != nil {
+		return stepAwaitingSlot, false, err
+	}
+	adding := addInFlight(cluster)
+	waitsFor, filled := addWaitsFor(node, siblings, adding)
+	if filled {
+		return stepAwaitingSlot, false, r.slotFilled(ctx, node, cluster, waitsFor)
+	}
+
 	// Adding a node of a multi-attach cluster creates its LUN on the cluster's
 	// storage array, so the add waits for the array's registration, and holds
 	// no slot meanwhile.
@@ -672,11 +686,6 @@ func (r *StorageNodeReconciler) awaitSlot(
 			"worker %s %s, so no node-add slot is taken for it", node.Spec.WorkerNode, reason)
 	}
 
-	siblings, err := r.clusterNodeObjects(ctx, node)
-	if err != nil {
-		return stepAwaitingSlot, false, err
-	}
-
 	limit := int32(1)
 	if spec := cluster.Spec.StorageNodes; spec != nil && spec.NodeProvisioningBudget != nil {
 		limit = *spec.NodeProvisioningBudget
@@ -690,18 +699,6 @@ func (r *StorageNodeReconciler) awaitSlot(
 	held, err := r.heldSlots(ctx, cluster)
 	if err != nil {
 		return stepAwaitingSlot, false, err
-	}
-	adding := addInFlight(cluster)
-	waitsFor, filled := addWaitsFor(node, siblings, adding)
-	if filled {
-		// The slot is held for the add it was taken for, until that is over.
-		if !ownAddInFlight(node, cluster) {
-			if err := r.releaseSlot(ctx, node); err != nil {
-				return stepAwaitingSlot, false, err
-			}
-		}
-		return stepAwaitingSlot, false, blockedf(AwaitingSlot,
-			"node %s still runs in slot %d of worker %s", waitsFor, slotOf(node), node.Spec.WorkerNode)
 	}
 
 	// A slot held for this worker settles this node's answer, whichever object
@@ -835,6 +832,62 @@ func addWaitsFor(
 	return other, false
 }
 
+// slotFilled is the answer to a node whose slot has the backend node of another
+// object. It is always an error.
+//
+// A node that holds no node-add slot waits for that node to leave. One that holds
+// a slot asked for an add, and there is no node left for it to get: it waits while
+// that add runs, and fails when it is over, which frees the node-add slot. A node
+// that failed this way stays failed until its slot is empty.
+func (r *StorageNodeReconciler) slotFilled(
+	ctx context.Context,
+	node *simplyblockv1alpha2.StorageNode,
+	cluster *simplyblockv1alpha2.StorageCluster,
+	other string,
+) error {
+	fails := node.Status.Phase == simplyblockv1alpha2.StorageNodePhaseFailed
+	if holdsNodeAddSlot(node, cluster) {
+		running, err := r.ownAddRuns(ctx, node, cluster)
+		if err != nil {
+			return err
+		}
+		fails = !running
+	}
+	if fails {
+		return &failedStepError{message: fmt.Sprintf(
+			"slot %d of worker %s has the backend node of %s, so there is none for this object",
+			slotOf(node), node.Spec.WorkerNode, other)}
+	}
+	return blockedf(AwaitingSlot,
+		"node %s still runs in slot %d of worker %s", other, slotOf(node), node.Spec.WorkerNode)
+}
+
+// failedStepError is a step that cannot succeed anymore, so the node fails with
+// its deadline still running.
+type failedStepError struct{ message string }
+
+func (e *failedStepError) Error() string { return e.message }
+
+// holdsNodeAddSlot reports whether the cluster records a node-add slot for a node.
+func holdsNodeAddSlot(node *simplyblockv1alpha2.StorageNode, cluster *simplyblockv1alpha2.StorageCluster) bool {
+	return slices.ContainsFunc(cluster.Status.ProvisioningSlots, func(slot simplyblockv1alpha2.ProvisioningSlot) bool {
+		return slot.Node == node.Name
+	})
+}
+
+// ownAddRuns reports whether the add a node asked for is still running, which the
+// control plane says of the task on record. Without one, any add in flight can be
+// the node's.
+func (r *StorageNodeReconciler) ownAddRuns(
+	ctx context.Context, node *simplyblockv1alpha2.StorageNode, cluster *simplyblockv1alpha2.StorageCluster,
+) (bool, error) {
+	if node.Status.NodeAddTaskID == "" {
+		return addInFlight(cluster), nil
+	}
+	task, err := r.API.Task(ctx, cluster.Status.UUID, node.Status.NodeAddTaskID)
+	return task.Status != utils.TaskStateDone, err
+}
+
 // claimedWorker reports whether an object has claimed its worker, which is the
 // transition into Posting or anything past it.
 func claimedWorker(node *simplyblockv1alpha2.StorageNode) bool {
@@ -927,18 +980,21 @@ func (r *StorageNodeReconciler) resolve(
 		}
 	}
 
-	if addInFlight(cluster) {
-		return stepResolving, false, nil
-	}
-
 	siblings, err := r.clusterNodeObjects(ctx, node)
 	if err != nil {
 		return stepResolving, false, err
 	}
-	if _, filled := addWaitsFor(node, siblings, false); filled {
-		// The add did make the slot's node, and another object has it. Asked
-		// for again, the add would make none, without end.
-		return stepAwaitingSlot, true, r.releaseSlot(ctx, node)
+	if other, filled := addWaitsFor(node, siblings, false); filled {
+		if !holdsNodeAddSlot(node, cluster) && node.Status.Phase != simplyblockv1alpha2.StorageNodePhaseFailed {
+			// The add it waited on was another object's. The queue is where it
+			// waits for its slot to be empty.
+			return stepAwaitingSlot, true, nil
+		}
+		return stepResolving, false, r.slotFilled(ctx, node, cluster, other)
+	}
+
+	if addInFlight(cluster) {
+		return stepResolving, false, nil
 	}
 
 	held, err := r.heldSlots(ctx, cluster)
@@ -989,17 +1045,6 @@ func (r *StorageNodeReconciler) resolve(
 func addInFlight(cluster *simplyblockv1alpha2.StorageCluster) bool {
 	_, inFlight := utils.UnfinishedTask(cluster, nodeAddTask)
 	return inFlight
-}
-
-// ownAddInFlight reports whether the add a node asked for is still running. Any
-// add in flight can be that one while the node has no task on record.
-func ownAddInFlight(node *simplyblockv1alpha2.StorageNode, cluster *simplyblockv1alpha2.StorageCluster) bool {
-	if node.Status.NodeAddTaskID == "" {
-		return addInFlight(cluster)
-	}
-	return slices.ContainsFunc(cluster.Status.Tasks, func(task simplyblockv1alpha2.ClusterTask) bool {
-		return task.ID == node.Status.NodeAddTaskID && task.Status != utils.TaskStateDone
-	})
 }
 
 // eventNoteLimit is the most bytes an event note takes.
@@ -1102,6 +1147,10 @@ func (r *StorageNodeReconciler) matchBackendNode(
 	if len(onWorker) == 0 {
 		return NodeReading{}, false, nil
 	}
+	running := map[string]bool{}
+	for _, reading := range onWorker {
+		running[reading.UUID] = true
+	}
 
 	siblings, err := r.clusterNodeObjects(ctx, node)
 	if err != nil {
@@ -1128,10 +1177,11 @@ func (r *StorageNodeReconciler) matchBackendNode(
 		onWorker = slices.DeleteFunc(onWorker, func(reading NodeReading) bool {
 			return reading.UUID == sibling.Status.UUID
 		})
+		here := sibling.Spec.WorkerNode == node.Spec.WorkerNode
 		switch at := int(slotOf(sibling)); {
-		case len(onWorker) < listed:
+		case len(onWorker) < listed || here && running[sibling.Status.UUID]:
 			managed[at] = true
-		case sibling.Spec.WorkerNode != node.Spec.WorkerNode:
+		case !here:
 		case sibling.Status.Phase == simplyblockv1alpha2.StorageNodePhaseRemoved || removed[sibling.Status.UUID]:
 			vacated[at] = true
 		default:
@@ -2095,6 +2145,10 @@ func (r *StorageNodeReconciler) recordStep(
 	return r.writeStatus(ctx, node, func(status *simplyblockv1alpha2.StorageNodeStatus) {
 		status.Phase = simplyblockv1alpha2.StorageNodePhaseProvisioning
 		status.Step = statemachine.KubeSnapshot{State: string(next), Deadline: deadline}
+		if next == stepPosting {
+			// The task on record is an earlier add's, and this step makes a new one.
+			status.NodeAddTaskID = ""
+		}
 	})
 }
 
@@ -2128,9 +2182,9 @@ func (r *StorageNodeReconciler) hold(
 // outlived its budget, is Failed with the reason in its message rather than
 // retrying forever.
 func (r *StorageNodeReconciler) fail(
-	ctx context.Context, node *simplyblockv1alpha2.StorageNode, message string,
+	ctx context.Context, node *simplyblockv1alpha2.StorageNode, reason, message string,
 ) error {
-	r.emit(node, corev1.EventTypeWarning, HostUnreachable, message)
+	r.emit(node, corev1.EventTypeWarning, reason, message)
 	// A node that has given up holds nothing. Releasing here rather than leaving
 	// it to the next node to reap is what keeps a cap from reading as full for as
 	// long as nobody happens to ask for a slot.
