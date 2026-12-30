@@ -533,10 +533,17 @@ func (r *ControlPlaneReconciler) applyEverything(
 func (r *ControlPlaneReconciler) applySized(
 	ctx context.Context, cp *simplyblockv1alpha2.ControlPlane, processes int64,
 ) error {
+	// A holder that could not be labeled leaves the plugin's DaemonSet as it
+	// is and nothing else: the pass goes on, and returns the failure at its end
+	// so that it is retried.
+	var unlabeled error
 	if usesLocalStorage(cp) {
 		if err := r.applyLocalStorage(ctx, cp); err != nil {
 			r.emit(cp, corev1.EventTypeWarning, ControlPlaneStorageUnavailable, err.Error())
-			return err
+			if !errors.Is(err, errHolderNotLabeled) {
+				return err
+			}
+			unlabeled = err
 		}
 	}
 	// The spread is sized by the same count as the cluster: a held change
@@ -566,7 +573,10 @@ func (r *ControlPlaneReconciler) applySized(
 	if err := r.removeRetiredReceivers(ctx, cp); err != nil {
 		return err
 	}
-	return r.removeAnyUIDSCCBinding(ctx, cp.Namespace)
+	if err := r.removeAnyUIDSCCBinding(ctx, cp.Namespace); err != nil {
+		return err
+	}
+	return unlabeled
 }
 
 // probe performs the readiness read and records what it cost.
@@ -949,6 +959,14 @@ func (r *ControlPlaneReconciler) SetupWithManager(mgr ctrl.Manager) error {
 		// A Node's cordon, uncordon, or deletion reaches the control plane whose
 		// FoundationDB pods it carries (controlplane_hostmaintenance.go).
 		Watches(&corev1.Node{}, handler.EnqueueRequestsFromMapFunc(r.nodeRequests)).
+		// A holder label put on or taken off a Node by someone else is set
+		// right by the control planes on the local storage driver, and a volume
+		// of the driver coming or going changes which nodes carry the label
+		// (install_storage.go).
+		Watches(&corev1.Node{}, handler.EnqueueRequestsFromMapFunc(r.holderNodeRequests),
+			builder.WithPredicates(holderLabelChanged())).
+		Watches(&corev1.PersistentVolume{}, handler.EnqueueRequestsFromMapFunc(r.volumeRequests),
+			builder.WithPredicates(volumeComesOrGoes())).
 		// A storage node entering or leaving its add raises or releases the hold
 		// on the task runner (taskshold.go).
 		Watches(&simplyblockv1alpha2.StorageNode{}, handler.EnqueueRequestsFromMapFunc(r.storageNodeRequests),
