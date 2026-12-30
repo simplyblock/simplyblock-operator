@@ -423,7 +423,7 @@ function DiscoveryHome({nav}) {
   const open = openProps(props);
   const run = <button className="btn primary rundisc" disabled={!mayRun || !sites.length} title={mayRun ? "" : acc.why("create", "drhub", {kind: "drun", namespace: DR_NS()})}
     onClick={() => window.__ui.dialog(runDiscoveryDialog(sites, cfg), {kind: "drun", id: "new"})}><Icon n="plus" s={12} />Run discovery</button>;
-  return <div>
+  return <div className="scroll">
     <div className="dhead"><div style={{minWidth: 0, flex: 1}}><h1>Discovery</h1>
       <div className="dsub">dr-hub builds a dependency graph per site from its dr-agent's report and proposes whole applications as bundles: membership, labels, tiers, probes, recovery order and site mappings. Every bundle needs approval{cfg.gitOps ? " — a merged pull request" : ""}.</div></div>
       <div style={{display: "flex", gap: 8}}><button className="btn" onClick={() => nav.drLayer("proposals")}><Icon n="list" s={12} />Proposals</button>{run}</div></div>
@@ -501,7 +501,7 @@ function ProposalsView({nav}) {
   const [f, setF] = React.useState("open");
   const [props, cfg] = r.data || [[], {}];
   const shown = props.filter(PROP_FILTERS[f]);
-  return <div>
+  return <div className="scroll">
     <div className="dhead"><div style={{minWidth: 0, flex: 1}}><h1>Proposals</h1>
       <div className="dsub">One bundle per application: the objects, the labels on its volumes and workloads, its place in a recovery plan and the site mappings it needs. {cfg.gitOps ? "Approve by merging the bundle's pull request; reverting the merge rolls it back." : "No GitOps target is configured: approve and roll back here."}</div></div>
       <button className="btn" onClick={() => nav.drLayer("aidisc")}><Icon n="k8s" s={12} />Discovery</button></div>

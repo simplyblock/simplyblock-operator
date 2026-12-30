@@ -212,6 +212,9 @@ spec:
                           type: string
                         foundationDB:
                           properties:
+                            faultDomainLabel:
+                              maxLength: 317
+                              type: string
                             nodeSelector:
                               additionalProperties:
                                 type: string

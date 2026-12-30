@@ -13,9 +13,11 @@ package deployment
 import (
 	"context"
 	"slices"
+	"strings"
 	"testing"
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/client-go/tools/events"
 	"k8s.io/utils/ptr"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
@@ -146,5 +148,95 @@ func TestAGrowthDocumentGivesANodeToAWorkerWhoseNodeWasRemoved(t *testing.T) {
 	}
 	if !slices.Contains(recorded, onWorker[0]) {
 		t.Errorf("the document recorded %v, without the node it created on worker-1", recorded)
+	}
+}
+
+// A document one of whose nodes was removed while it was still creating the
+// rest keeps that node on its record and goes on to finish: nothing waits for
+// the removed node to come online.
+//
+// Regression: review of simplyblock-operator#1327 and #1318.
+func TestADocumentWithARemovedNodeOnRecordStillFinishes(t *testing.T) {
+	ctx := context.Background()
+	removed := aNodeBuiltOnWorker1("worker-1")
+	removed.Status.Phase = simplyblockv1alpha2.StorageNodePhaseRemoved
+	config := aDocument(nil)
+	config.Status.ClusterRef = theCluster
+	config.Status.NodeRefs = []string{removed.Name}
+	r := reconcilerFor(t, append(workers("worker-1", "worker-2"), config, aCluster(nil), removed)...)
+
+	if done, err := r.createNodes(ctx, config); err != nil || !done {
+		t.Fatalf("createNodes = %v, %v, want the step done", done, err)
+	}
+	setNodePhase(t, r.Client, "worker-2", simplyblockv1alpha2.StorageNodePhaseOnline)
+	config = readDocument(t, r)
+	if !slices.Contains(config.Status.NodeRefs, removed.Name) {
+		t.Fatalf("the record is %v, want it to keep %s", config.Status.NodeRefs, removed.Name)
+	}
+	if done, err := r.activateCluster(ctx, config); err != nil || !done {
+		t.Errorf("activateCluster = %v, %v, want the document finished on the node that is left", done, err)
+	}
+}
+
+// A growth document approved while the worker's node is on its way out waits
+// for it to be gone, and then gives the worker its new node.
+//
+// Regression: review of simplyblock-operator#1327. The control plane had
+// removed the node and its object still said Removing, so the document took it
+// for the worker's node, recorded it, and finished without creating one.
+func TestAGrowthDocumentWaitsForANodeThatIsLeavingTheWorker(t *testing.T) {
+	ctx := context.Background()
+	leaving := aNodeBuiltOnWorker1("worker-1")
+	leaving.Status.Phase = simplyblockv1alpha2.StorageNodePhaseRemoving
+	config := aDocument(nil)
+	config.Status.ClusterRef = theCluster
+	r := reconcilerFor(t, append(workers("worker-1", "worker-2"), config, aCluster(nil), leaving)...)
+
+	done, err := r.createNodes(ctx, config)
+	if err != nil {
+		t.Fatalf("createNodes: %v", err)
+	}
+	config = readDocument(t, r)
+	if done || slices.Contains(config.Status.NodeRefs, leaving.Name) {
+		t.Fatalf("done = %v with %v on record, want to wait for %s without recording it",
+			done, config.Status.NodeRefs, leaving.Name)
+	}
+	if len(config.Status.NodeRefs) != 1 {
+		t.Errorf("the record is %v, want the node of worker-2, which waits for nothing", config.Status.NodeRefs)
+	}
+	recorder := r.Recorder.(*events.FakeRecorder)
+	said := ""
+	for len(recorder.Events) > 0 {
+		said += <-recorder.Events + "\n"
+	}
+	if !strings.Contains(said, AwaitingNodes) || !strings.Contains(said, leaving.Name) {
+		t.Errorf("the events are %q, want %s naming %s", said, AwaitingNodes, leaving.Name)
+	}
+
+	setNodePhase(t, r.Client, "worker-1", simplyblockv1alpha2.StorageNodePhaseRemoved)
+	if done, err = r.createNodes(ctx, config); err != nil || !done {
+		t.Fatalf("createNodes once the node is removed = %v, %v, want the step done", done, err)
+	}
+	var nodes simplyblockv1alpha2.StorageNodeList
+	if err := r.List(ctx, &nodes); err != nil {
+		t.Fatalf("listing the nodes: %v", err)
+	}
+	if onWorker := liveOn(nodes.Items, "worker-1"); len(onWorker) != 1 {
+		t.Errorf("worker-1 has the live nodes %v, want one new node", onWorker)
+	}
+}
+
+// A node of the document itself that is being removed is not waited for: it is
+// on the record, and the document does not build the slot again.
+func TestADocumentDoesNotWaitForANodeOfItsOwnThatIsLeaving(t *testing.T) {
+	leaving := aNodeBuiltOnWorker1("worker-1")
+	leaving.Status.Phase = simplyblockv1alpha2.StorageNodePhaseRemoving
+	config := aDocument(nil)
+	config.Status.ClusterRef = theCluster
+	config.Status.NodeRefs = []string{leaving.Name}
+	r := reconcilerFor(t, append(workers("worker-1", "worker-2"), config, aCluster(nil), leaving)...)
+
+	if done, err := r.createNodes(context.Background(), config); err != nil || !done {
+		t.Errorf("createNodes = %v, %v, want the step done", done, err)
 	}
 }

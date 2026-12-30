@@ -294,8 +294,11 @@ type ControlPlaneOpsSpec struct {
 // HostMaintenanceStatus is what a HostMaintenance window did, written as it
 // goes so that a later step acts on what an earlier one recorded.
 type HostMaintenanceStatus struct {
-	// Zone is the FoundationDB fault domain the window maintains, read from
-	// the worker's kubernetes.io/hostname label when the window started.
+	// Zone is the FoundationDB fault domain the window maintains, read when
+	// the window started from the worker's kubernetes.io/hostname label, or
+	// from the failure-domain label the control plane's database names
+	// (spec.source.local.foundationDB.faultDomainLabel), in which case it is
+	// the worker's whole failure domain.
 	// +optional
 	Zone string `json:"zone,omitempty"`
 

@@ -92,6 +92,14 @@ const (
 	// It is emitted when the reason changes rather than on every pass.
 	ScalingHeld = "ScalingHeld"
 
+	// FaultDomainLabelRefused is a faultDomainLabel the workers do not
+	// support, with the workers that lack it: refused on a database that runs
+	// another fault domain, reported on one that already runs it. It is
+	// emitted when the message changes rather than on every pass.
+	FaultDomainLabelRefused = "FaultDomainLabelRefused"
+	// FaultDomainLabelApplied is that label accepted after it was refused.
+	FaultDomainLabelApplied = "FaultDomainLabelApplied"
+
 	// NodeAddsRunningLong is a run of storage node adds that has held the task
 	// runner, in turns, for longer than adds usually take. It names a node still
 	// being added, which is the one to look at when the run is not a fleet being

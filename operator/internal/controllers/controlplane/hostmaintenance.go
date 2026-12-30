@@ -32,6 +32,7 @@ package controlplane
 import (
 	"context"
 	"fmt"
+	"sort"
 	"strings"
 	"time"
 
@@ -119,19 +120,19 @@ func (r *ControlPlaneOpsReconciler) windowHold(
 	worker := ops.Spec.HostMaintenance.WorkerNode
 
 	if ops.Status.HostMaintenance == nil || ops.Status.HostMaintenance.Zone == "" {
-		zone, err := r.zoneOf(ctx, worker)
+		// The cluster's and not the spec's: a refused label is not the zone
+		// FoundationDB knows the worker by.
+		label, err := liveFDBFaultDomainLabel(ctx, r.Client, ops.Namespace)
 		if err != nil {
 			return false, "", err
 		}
-		groups, err := r.fdbProcessGroups(ctx, ops.Namespace)
+		zone, err := r.zoneOf(ctx, worker, label)
 		if err != nil {
 			return false, "", err
 		}
-		var onZone []string
-		for _, g := range groups {
-			if g.FaultDomain == zone {
-				onZone = append(onZone, g.ID)
-			}
+		onZone, err := r.processGroupsOf(ctx, ops.Namespace, worker, zone, label)
+		if err != nil {
+			return false, "", err
 		}
 		err = r.patchWindow(ctx, ops, func(s *simplyblockv1alpha2.HostMaintenanceStatus) {
 			s.Zone = zone
@@ -330,10 +331,52 @@ func (r *ControlPlaneOpsReconciler) includeFromTeardown(
 	return nil
 }
 
-// zoneOf is the FoundationDB fault domain of a worker, which is its hostname
-// label and not its name: the two differ on clouds whose node names are not
-// hostnames.
-func (r *ControlPlaneOpsReconciler) zoneOf(ctx context.Context, worker string) (string, error) {
+// processGroupsOf are the process groups the window takes roles off and waits
+// for: the worker's. Where the worker is the fault domain they are the groups
+// of its zone, which the FoundationDBCluster reports even for a pod that is
+// already gone. Where the database names a failure-domain label the zone is
+// the whole domain and holds other workers' processes too, which this window
+// neither evicts nor waits for, so the worker's pods say which are its own.
+func (r *ControlPlaneOpsReconciler) processGroupsOf(
+	ctx context.Context, namespace, worker, zone, label string,
+) ([]string, error) {
+	var ids []string
+	if label == "" {
+		groups, err := r.fdbProcessGroups(ctx, namespace)
+		if err != nil {
+			return nil, err
+		}
+		for _, g := range groups {
+			if g.FaultDomain == zone {
+				ids = append(ids, g.ID)
+			}
+		}
+		return ids, nil
+	}
+	pods, err := r.fdbPodsOn(ctx, namespace, worker)
+	if err != nil {
+		return nil, err
+	}
+	for i := range pods {
+		if id := pods[i].Labels[fdbProcessGroupIDLabel]; id != "" {
+			ids = append(ids, id)
+		}
+	}
+	sort.Strings(ids)
+	return ids, nil
+}
+
+// zoneOf is the FoundationDB fault domain of a worker. It is the worker's
+// hostname label and not its name: the two differ on clouds whose node names
+// are not hostnames. Where the database names a failure-domain label
+// (fdb_placement.go) it is that label's value, the domain the worker is in:
+// FoundationDB's maintenance mode and the coordinator move are then over the
+// whole domain, which is the only zone FoundationDB knows the worker by, and
+// windows on two workers of one domain share it.
+func (r *ControlPlaneOpsReconciler) zoneOf(ctx context.Context, worker, label string) (string, error) {
+	if label == "" {
+		label = corev1.LabelHostname
+	}
 	var node corev1.Node
 	if err := r.Get(ctx, client.ObjectKey{Name: worker}, &node); err != nil {
 		if apierrors.IsNotFound(err) {
@@ -342,11 +385,11 @@ func (r *ControlPlaneOpsReconciler) zoneOf(ctx context.Context, worker string) (
 		}
 		return "", fmt.Errorf("read Node %s: %w", worker, err)
 	}
-	zone := node.Labels[corev1.LabelHostname]
+	zone := node.Labels[label]
 	if zone == "" {
 		return "", &terminalStepError{message: fmt.Sprintf(
 			"Node %q carries no %s label, which is the fault domain FoundationDB knows the worker by",
-			worker, corev1.LabelHostname)}
+			worker, label)}
 	}
 	return zone, nil
 }

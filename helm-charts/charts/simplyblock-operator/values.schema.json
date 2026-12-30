@@ -441,6 +441,10 @@
                 "double",
                 "triple"
               ]
+            },
+            "faultDomainLabel": {
+              "type": "string",
+              "maxLength": 317
             }
           }
         }

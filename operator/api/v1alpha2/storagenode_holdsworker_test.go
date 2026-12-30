@@ -60,6 +60,9 @@ var removedComparedOnPurpose = map[string]int{
 	// syncStatus keeps a removed object removed when its record is deleted.
 	// That is about what the object is, not about what it holds.
 	"internal/controllers/node/storagenode_controller.go": 1,
+	// A document asks what became of the nodes it created: one that was removed
+	// never comes online, so nothing waits for it.
+	"internal/controllers/deployment/expansion.go": 3,
 }
 
 // Regression: simplyblock-operator#1338 — about ten readers each skipped a

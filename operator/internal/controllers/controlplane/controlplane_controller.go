@@ -414,6 +414,16 @@ func (r *ControlPlaneReconciler) performInstallStep(
 		return r.awaitLocalStorage(ctx, cp)
 
 	case stepApplyingFoundationDB:
+		// Checked before the database exists and not after: a running database
+		// that loses a domain is one to keep reconciling, not one to hold.
+		if health, err := readFoundationDB(ctx, r.Client, cp.Namespace); err != nil {
+			return false, "", err
+		} else if !health.found {
+			held, err := fdbFaultDomainShortfall(ctx, r.Client, cp)
+			if err != nil || held != "" {
+				return false, held, err
+			}
+		}
 		spread, err := decideFDBSpread(ctx, r.Client, cp, coordinatorCount(foundationDBSpecOf(cp)))
 		if err != nil {
 			return false, "", err
@@ -467,10 +477,17 @@ func (r *ControlPlaneReconciler) steadyState(
 	if err != nil {
 		return ctrl.Result{}, err
 	}
-	if err := r.applySized(ctx, cp, scale.apply); err != nil {
+	// So is its fault domain: a label the workers do not support is refused,
+	// and everything is rendered with the one the database runs.
+	domain, err := decideFDBFaultDomain(ctx, r.Client, cp)
+	if err != nil {
+		return ctrl.Result{}, err
+	}
+	if err := r.applySized(ctx, withFaultDomainLabel(cp, domain.label), scale.apply); err != nil {
 		return ctrl.Result{}, err
 	}
 	r.announceScale(cp, scale)
+	r.announceFaultDomain(cp, domain)
 
 	// An installed control plane is reached on the Service this install created,
 	// so there is no token to present -- and, where it serves TLS, the CA this
@@ -515,7 +532,9 @@ func (r *ControlPlaneReconciler) steadyState(
 		probed:       true,
 		installed:    true,
 		peerAPI:      peer,
-		conditions:   scaleConditions(cp, scale),
+		conditions:   append(scaleConditions(cp, scale), domain.conditions()...),
+		// A control plane that names no label carries no word on one.
+		staleConditions: domain.staleConditions(),
 	})
 }
 
@@ -533,10 +552,17 @@ func (r *ControlPlaneReconciler) applyEverything(
 func (r *ControlPlaneReconciler) applySized(
 	ctx context.Context, cp *simplyblockv1alpha2.ControlPlane, processes int64,
 ) error {
+	// A holder that could not be labeled leaves the plugin's DaemonSet as it
+	// is and nothing else: the pass goes on, and returns the failure at its end
+	// so that it is retried.
+	var unlabeled error
 	if usesLocalStorage(cp) {
 		if err := r.applyLocalStorage(ctx, cp); err != nil {
 			r.emit(cp, corev1.EventTypeWarning, ControlPlaneStorageUnavailable, err.Error())
-			return err
+			if !errors.Is(err, errHolderNotLabeled) {
+				return err
+			}
+			unlabeled = err
 		}
 	}
 	// The spread is sized by the same count as the cluster: a held change
@@ -566,7 +592,10 @@ func (r *ControlPlaneReconciler) applySized(
 	if err := r.removeRetiredReceivers(ctx, cp); err != nil {
 		return err
 	}
-	return r.removeAnyUIDSCCBinding(ctx, cp.Namespace)
+	if err := r.removeAnyUIDSCCBinding(ctx, cp.Namespace); err != nil {
+		return err
+	}
+	return unlabeled
 }
 
 // probe performs the readiness read and records what it cost.
@@ -634,6 +663,8 @@ type statusUpdate struct {
 	// keeping its transition time where nothing but the time changed. A pass
 	// that computed none leaves the conditions as they are.
 	conditions []metav1.Condition
+	// staleConditions are the condition types taken off the status.
+	staleConditions []string
 }
 
 // publish writes the conclusion of one pass.
@@ -662,6 +693,9 @@ func (r *ControlPlaneReconciler) publish(
 		for _, condition := range update.conditions {
 			condition.ObservedGeneration = cp.Generation
 			meta.SetStatusCondition(&status.Conditions, condition)
+		}
+		for _, conditionType := range update.staleConditions {
+			meta.RemoveStatusCondition(&status.Conditions, conditionType)
 		}
 	})
 }
@@ -949,6 +983,14 @@ func (r *ControlPlaneReconciler) SetupWithManager(mgr ctrl.Manager) error {
 		// A Node's cordon, uncordon, or deletion reaches the control plane whose
 		// FoundationDB pods it carries (controlplane_hostmaintenance.go).
 		Watches(&corev1.Node{}, handler.EnqueueRequestsFromMapFunc(r.nodeRequests)).
+		// A holder label put on or taken off a Node by someone else is set
+		// right by the control planes on the local storage driver, and a volume
+		// of the driver coming or going changes which nodes carry the label
+		// (install_storage.go).
+		Watches(&corev1.Node{}, handler.EnqueueRequestsFromMapFunc(r.holderNodeRequests),
+			builder.WithPredicates(holderLabelChanged())).
+		Watches(&corev1.PersistentVolume{}, handler.EnqueueRequestsFromMapFunc(r.volumeRequests),
+			builder.WithPredicates(volumeComesOrGoes())).
 		// A storage node entering or leaving its add raises or releases the hold
 		// on the task runner (taskshold.go).
 		Watches(&simplyblockv1alpha2.StorageNode{}, handler.EnqueueRequestsFromMapFunc(r.storageNodeRequests),

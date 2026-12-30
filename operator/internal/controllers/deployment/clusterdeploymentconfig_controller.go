@@ -282,13 +282,13 @@ func (r *ClusterDeploymentConfigReconciler) expand(
 	}
 
 	if machine.IsTerminal() {
-		// The expansion does not wait for the last cluster's nodes to come up. It
-		// created the objects and is finished; provisioning them is the node
-		// controller's and is bounded by nodeProvisioningBudget, and a document that
-		// stayed Expanding until a twenty-node fleet was online would be reporting
-		// the fleet's progress rather than its own (§4.2). A supercluster's earlier
-		// members are waited for in CreatingNodes, because the next member's nodes
-		// are not created until they are online.
+		// The last step is Activating, and it is done only once every node the
+		// document created is Online and the activation has been asked for or
+		// was not this document's to ask (activateTarget). So the document is
+		// Expanded with its nodes up. What it does not wait for is the
+		// activation itself: that is the StorageClusterOps' business. A
+		// supercluster's earlier members are also waited for in CreatingNodes,
+		// because the next member's nodes are not created until they are online.
 		return ctrl.Result{}, r.succeed(ctx, config)
 	}
 
@@ -523,7 +523,7 @@ func (r *ClusterDeploymentConfigReconciler) activateLate(
 		return ctrl.Result{RequeueAfter: lateActivationRetry}, nil
 	}
 
-	done, err := r.activateCluster(ctx, config)
+	done, asked, clusters, err := r.activateTargets(ctx, config)
 	if err != nil {
 		var refusal *refusedError
 		if errors.As(err, &refusal) {
@@ -536,9 +536,21 @@ func (r *ClusterDeploymentConfigReconciler) activateLate(
 	if !done {
 		return ctrl.Result{RequeueAfter: lateActivationRetry}, nil
 	}
+	// The step is also done for a cluster that is activated already, and for
+	// one whose nodes of this document were all removed (activateTarget), and
+	// then nothing was asked for it. The step says for how many it asked: the
+	// request it raised on this pass is not in the cache to be read back.
+	outcome := "the activation was asked for"
+	switch {
+	case asked == 0:
+		outcome = "no activation was needed, so none was asked for"
+	case asked < clusters:
+		outcome = fmt.Sprintf("the activation was asked for %d of its %d clusters, "+
+			"and the others needed none", asked, clusters)
+	}
 	r.emit(config, corev1.EventTypeNormal, ActivatedLate, fmt.Sprintf(
-		"Every node of cluster %s came online after step %s had outlived its deadline; the activation was asked for",
-		config.Status.ClusterRef, stepActivating))
+		"Every node of cluster %s came online after step %s had outlived its deadline; %s",
+		config.Status.ClusterRef, stepActivating, outcome))
 	return ctrl.Result{}, r.recordExpanded(ctx, config)
 }
 

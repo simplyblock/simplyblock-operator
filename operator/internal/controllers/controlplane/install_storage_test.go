@@ -9,7 +9,9 @@ package controlplane
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"reflect"
 	"slices"
 	"strings"
 	"sync"
@@ -27,6 +29,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
+	"sigs.k8s.io/controller-runtime/pkg/event"
 
 	"github.com/simplyblock/atlas/statemachine"
 
@@ -340,35 +343,401 @@ func TestSteadyStateReappliesTheDriverOnlyForItsClass(t *testing.T) {
 	}
 }
 
-// A volume's node keeps the plugin even when the placement no longer names it.
-func TestTheDriversVolumesPlaceThePlugin(t *testing.T) {
-	cp := localClassControlPlane()
-	cp.Spec.Source.Local.NodeSelector = map[string]string{"role": "cp"}
-	pv := &corev1.PersistentVolume{
-		ObjectMeta: metav1.ObjectMeta{Name: "pvc-1"},
+// heldVolume is a PV of the driver on a node.
+func heldVolume(name, node string) *corev1.PersistentVolume {
+	return &corev1.PersistentVolume{
+		ObjectMeta: metav1.ObjectMeta{Name: name},
 		Spec: corev1.PersistentVolumeSpec{
 			PersistentVolumeSource: corev1.PersistentVolumeSource{CSI: &corev1.CSIPersistentVolumeSource{
-				Driver: LocalStorageDriverName, VolumeHandle: "pvc-1",
+				Driver: LocalStorageDriverName, VolumeHandle: name,
 			}},
 			NodeAffinity: &corev1.VolumeNodeAffinity{Required: &corev1.NodeSelector{
 				NodeSelectorTerms: []corev1.NodeSelectorTerm{{MatchExpressions: []corev1.NodeSelectorRequirement{{
-					Key: localStorageTopologyKey, Operator: corev1.NodeSelectorOpIn, Values: []string{"old-worker"},
+					Key: localStorageTopologyKey, Operator: corev1.NodeSelectorOpIn, Values: []string{node},
 				}}}},
 			}},
 		},
 	}
-	r, _ := storageReconciler(t, cp, pv)
+}
+
+func labeledNode(name string, labels map[string]string) *corev1.Node {
+	return &corev1.Node{ObjectMeta: metav1.ObjectMeta{Name: name, Labels: labels}}
+}
+
+// isHolder reads the Node and reports whether it carries the holder label.
+func isHolder(t *testing.T, r *ControlPlaneReconciler, name string) bool {
+	t.Helper()
+	var node corev1.Node
+	if err := r.Get(context.Background(), client.ObjectKey{Name: name}, &node); err != nil {
+		t.Fatal(err)
+	}
+	_, labeled := node.Labels[LabelLocalStorageHolder]
+	return labeled
+}
+
+// A volume's node is labeled as a holder, and the plugin's DaemonSet selects
+// the label: the plugin stays there when the placement no longer names the
+// node (simplyblock-operator#1336).
+func TestTheDriversVolumesPlaceThePlugin(t *testing.T) {
+	cp := localClassControlPlane()
+	cp.Spec.Source.Local.NodeSelector = map[string]string{"role": "cp"}
+	r, _ := storageReconciler(t, cp, heldVolume("pvc-1", "old-worker"),
+		labeledNode("old-worker", map[string]string{"role": "storage"}), labeledNode("spare", nil))
 	ctx := context.Background()
 	if err := r.applyLocalStorage(ctx, cp); err != nil {
 		t.Fatal(err)
+	}
+	if !isHolder(t, r, "old-worker") || isHolder(t, r, "spare") {
+		t.Fatal("want the holder label on old-worker, which holds a volume, and not on spare")
 	}
 	var ds appsv1.DaemonSet
 	if err := r.Get(ctx, client.ObjectKey{Namespace: testNamespace, Name: localStorageName}, &ds); err != nil {
 		t.Fatal(err)
 	}
 	terms := requiredTerms(&ds)
-	if len(terms) != 2 || len(terms[1].MatchFields) != 1 || terms[1].MatchFields[0].Values[0] != "old-worker" {
-		t.Fatalf("terms = %+v, want the placement and old-worker", terms)
+	if len(terms) != 2 || terms[1].MatchExpressions[0].Key != LabelLocalStorageHolder {
+		t.Fatalf("terms = %+v, want the placement and the holders' term", terms)
+	}
+}
+
+// A holder the placement selects is labeled as well: the label is what keeps
+// the plugin on it at the moment someone takes its placement label off, with
+// no pass of the operator in between (U-229).
+func TestAHolderThePlacementSelectsIsLabeledToo(t *testing.T) {
+	cp := localClassControlPlane()
+	cp.Spec.Source.Local.NodeSelector = map[string]string{"role": "cp"}
+	r, _ := storageReconciler(t, cp, heldVolume("pvc-1", "cp-1"), labeledNode("cp-1", map[string]string{"role": "cp"}))
+	if err := r.applyLocalStorage(context.Background(), cp); err != nil {
+		t.Fatal(err)
+	}
+	if !isHolder(t, r, "cp-1") {
+		t.Fatal("cp-1 holds a volume and carries no holder label")
+	}
+}
+
+// Holders that come and go leave the plugin's DaemonSet as it is: a changed
+// pod template restarts the plugin on every node (U-230).
+func TestHoldersComeAndGoWithoutAChangeToThePlugin(t *testing.T) {
+	cp := localClassControlPlane()
+	cp.Spec.Source.Local.NodeSelector = map[string]string{"role": "cp"}
+	r, _ := storageReconciler(t, cp, labeledNode("old-worker", nil))
+	ctx := context.Background()
+	template := func() corev1.PodTemplateSpec {
+		t.Helper()
+		if err := r.applyLocalStorage(ctx, cp); err != nil {
+			t.Fatal(err)
+		}
+		var ds appsv1.DaemonSet
+		if err := r.Get(ctx, client.ObjectKey{Namespace: testNamespace, Name: localStorageName}, &ds); err != nil {
+			t.Fatal(err)
+		}
+		return ds.Spec.Template
+	}
+	before := template()
+	if err := r.Create(ctx, heldVolume("pvc-1", "old-worker")); err != nil {
+		t.Fatal(err)
+	}
+	if with := template(); !reflect.DeepEqual(before, with) {
+		t.Fatal("a first volume on a node changed the plugin's pod template")
+	}
+	if !isHolder(t, r, "old-worker") {
+		t.Fatal("old-worker holds a volume and carries no holder label")
+	}
+}
+
+// The label comes off with the node's last volume, and stays while one is
+// left (U-231).
+func TestTheHolderLabelComesOffWithTheLastVolume(t *testing.T) {
+	cp := localClassControlPlane()
+	first, second := heldVolume("pvc-1", "old-worker"), heldVolume("pvc-2", "old-worker")
+	r, _ := storageReconciler(t, cp, first, second, labeledNode("old-worker", nil))
+	ctx := context.Background()
+	apply := func() {
+		t.Helper()
+		if err := r.applyLocalStorage(ctx, cp); err != nil {
+			t.Fatal(err)
+		}
+	}
+	apply()
+	if err := r.Delete(ctx, first); err != nil {
+		t.Fatal(err)
+	}
+	apply()
+	if !isHolder(t, r, "old-worker") {
+		t.Fatal("the holder label came off a node that still holds a volume")
+	}
+	if err := r.Delete(ctx, second); err != nil {
+		t.Fatal(err)
+	}
+	apply()
+	if isHolder(t, r, "old-worker") {
+		t.Fatal("the holder label stayed on a node that holds no volume")
+	}
+}
+
+// A holder whose label cannot be written ends the pass before the plugin's
+// DaemonSet is written. An earlier operator named the holders in the pod
+// template, and the DaemonSet written here does not: written first, it would
+// take the plugin off a holder outside both placements (U-232).
+func TestAHolderThatCannotBeLabeledHoldsThePluginBack(t *testing.T) {
+	cp := localClassControlPlane()
+	cp.Spec.Source.Local.NodeSelector = map[string]string{"role": "cp"}
+	r, tr := storageReconciler(t, cp, heldVolume("pvc-1", "old-worker"), labeledNode("old-worker", nil))
+	refused := errors.New("the API server is away")
+	r.Client = interceptor.NewClient(r.Client.(client.WithWatch), interceptor.Funcs{
+		Patch: func(ctx context.Context, c client.WithWatch, obj client.Object, p client.Patch, opts ...client.PatchOption) error {
+			if _, ok := obj.(*corev1.Node); ok {
+				return refused
+			}
+			return c.Patch(ctx, obj, p, opts...)
+		},
+	})
+	if err := r.applyLocalStorage(context.Background(), cp); !errors.Is(err, refused) {
+		t.Fatalf("err = %v, want the refused label", err)
+	}
+	if n := tr.wrote("DaemonSet"); n != 0 {
+		t.Fatalf("%d writes of the plugin's DaemonSet before its holder was labeled", n)
+	}
+	if tr.wrote("CSIDriver") == 0 {
+		t.Fatal("the rest of the driver was not applied: the label decides only the DaemonSet")
+	}
+}
+
+// A steady-state pass with a holder it cannot label leaves the plugin's
+// DaemonSet as it is and applies the database and the API all the same: they
+// do not depend on the label, and a node the API server will not patch must
+// not freeze them. The pass returns the failure at its end, so it is retried
+// (U-240).
+func TestAHolderThatCannotBeLabeledDoesNotStopTheSteadyStatePass(t *testing.T) {
+	cp := localClassControlPlane()
+	cp.Spec.Source.Local.NodeSelector = map[string]string{"role": "cp"}
+	r, tr := storageReconciler(t, cp, vanillaNode, heldVolume("pvc-1", "old-worker"), labeledNode("old-worker", nil))
+	r.Client = interceptor.NewClient(r.Client.(client.WithWatch), interceptor.Funcs{
+		Patch: func(ctx context.Context, c client.WithWatch, obj client.Object, p client.Patch, opts ...client.PatchOption) error {
+			if _, ok := obj.(*corev1.Node); ok {
+				return errors.New("a policy refuses label changes on nodes")
+			}
+			return c.Patch(ctx, obj, p, opts...)
+		},
+	})
+	err := r.applyEverything(context.Background(), cp)
+	if !errors.Is(err, errHolderNotLabeled) {
+		t.Fatalf("err = %v, want the holder that was not labeled, returned at the end of the pass", err)
+	}
+	if n := tr.wrote("DaemonSet"); n != 0 {
+		t.Fatalf("%d writes of the plugin's DaemonSet before its holder was labeled", n)
+	}
+	if tr.wrote("FoundationDBCluster") == 0 || tr.wrote("Deployment") == 0 {
+		t.Fatalf("writes = %v, want the database and the API applied in the same pass", tr.writes)
+	}
+}
+
+// A holder whose Node is gone is passed over: no plugin can run there, and the
+// rest of the driver is still applied (U-233).
+func TestAHolderWhoseNodeIsGoneIsPassedOver(t *testing.T) {
+	cp := localClassControlPlane()
+	r, tr := storageReconciler(t, cp, heldVolume("pvc-1", "gone-worker"))
+	if err := r.applyLocalStorage(context.Background(), cp); err != nil {
+		t.Fatal(err)
+	}
+	if tr.wrote("DaemonSet") == 0 {
+		t.Fatal("the plugin was not applied beside a holder whose Node is gone")
+	}
+}
+
+// A volume of another driver makes no holder (U-234).
+func TestAnotherDriversVolumeMakesNoHolder(t *testing.T) {
+	cp := localClassControlPlane()
+	foreign := heldVolume("pvc-1", "old-worker")
+	foreign.Spec.CSI.Driver = "ebs.csi.aws.com"
+	r, tr := storageReconciler(t, cp, foreign, labeledNode("old-worker", nil))
+	if err := r.applyLocalStorage(context.Background(), cp); err != nil {
+		t.Fatal(err)
+	}
+	if isHolder(t, r, "old-worker") || tr.wrote("Node") != 0 {
+		t.Fatal("a volume of another driver labeled its node as a holder")
+	}
+}
+
+// A holder the API server will not patch ends the pass only where the label
+// decides the placement. A holder a placement selects, and any holder of an
+// unconstrained placement, keeps the plugin without the label, so the driver
+// is applied and the rest of the control plane's pass goes on (U-238).
+func TestAHolderThePluginReachesAnywayDoesNotHoldThePassBack(t *testing.T) {
+	for name, selector := range map[string]map[string]string{
+		"selected by the placement":  {"role": "cp"},
+		"an unconstrained placement": nil,
+	} {
+		t.Run(name, func(t *testing.T) {
+			cp := localClassControlPlane()
+			cp.Spec.Source.Local.NodeSelector = selector
+			r, tr := storageReconciler(t, cp, heldVolume("pvc-1", "cp-1"),
+				labeledNode("cp-1", map[string]string{"role": "cp"}),
+				labeledNode("spare", map[string]string{LabelLocalStorageHolder: ""}))
+			r.Client = interceptor.NewClient(r.Client.(client.WithWatch), interceptor.Funcs{
+				Patch: func(ctx context.Context, c client.WithWatch, obj client.Object, p client.Patch, opts ...client.PatchOption) error {
+					if _, ok := obj.(*corev1.Node); ok {
+						return errors.New("the API server is away")
+					}
+					return c.Patch(ctx, obj, p, opts...)
+				},
+			})
+			if err := r.applyLocalStorage(context.Background(), cp); err != nil {
+				t.Fatalf("err = %v, want the pass to go on", err)
+			}
+			if tr.wrote("DaemonSet") == 0 {
+				t.Fatal("the plugin was not applied")
+			}
+		})
+	}
+}
+
+// heldClaim is the claim the pods of these tests name.
+const heldClaim = "data"
+
+// podClaiming is a pod on a node that names heldClaim.
+func podClaiming(name, node string) *corev1.Pod {
+	return &corev1.Pod{
+		ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: testNamespace},
+		Spec: corev1.PodSpec{
+			NodeName: node,
+			Volumes: []corev1.Volume{{Name: "data", VolumeSource: corev1.VolumeSource{
+				PersistentVolumeClaim: &corev1.PersistentVolumeClaimVolumeSource{ClaimName: heldClaim},
+			}}},
+		},
+	}
+}
+
+func claimOfClass(class string) *corev1.PersistentVolumeClaim {
+	return &corev1.PersistentVolumeClaim{
+		ObjectMeta: metav1.ObjectMeta{Name: heldClaim, Namespace: testNamespace},
+		Spec:       corev1.PersistentVolumeClaimSpec{StorageClassName: &class},
+	}
+}
+
+// The label stays on a node with no PV left while a pod that has not ended
+// still names a claim of the driver's class, or a claim that is gone in the
+// control plane's namespace: its volume can still be mounted, and the plugin
+// has to be there to unmount it. A pod that has ended, a gone claim in a
+// namespace the driver does not serve, another class's claim, and a pod on
+// another node hold nothing (U-239).
+func TestTheHolderLabelStaysWhileAPodStillUsesAVolume(t *testing.T) {
+	holder := map[string]string{LabelLocalStorageHolder: ""}
+	ended := func(pod *corev1.Pod, phase corev1.PodPhase) *corev1.Pod {
+		pod.Status.Phase = phase
+		return pod
+	}
+	elsewhere := podClaiming("other-0", "old-worker")
+	elsewhere.Namespace = "another-namespace"
+	for name, tc := range map[string]struct {
+		objs []client.Object
+		want bool
+	}{
+		"a pod on a claim of the class": {[]client.Object{
+			podClaiming("prometheus-0", "old-worker"), claimOfClass(LocalStorageClassName)}, true},
+		"a pod on a claim that is gone": {[]client.Object{podClaiming("prometheus-0", "old-worker")}, true},
+		"an evicted pod on a claim of the class": {[]client.Object{
+			ended(podClaiming("prometheus-0", "old-worker"), corev1.PodFailed), claimOfClass(LocalStorageClassName)}, false},
+		"a finished pod on a claim that is gone": {[]client.Object{
+			ended(podClaiming("job-x", "old-worker"), corev1.PodSucceeded)}, false},
+		"a gone claim in a namespace the driver does not serve": {[]client.Object{elsewhere}, false},
+		"a pod on another class's claim": {[]client.Object{
+			podClaiming("other-0", "old-worker"), claimOfClass("gp3")}, false},
+		"a pod on another node": {[]client.Object{
+			podClaiming("prometheus-0", "spare"), claimOfClass(LocalStorageClassName)}, false},
+		"no pod": {nil, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			cp := localClassControlPlane()
+			r, tr := storageReconciler(t, append(tc.objs, cp, labeledNode("old-worker", holder))...)
+			if err := r.applyLocalStorage(context.Background(), cp); err != nil {
+				t.Fatal(err)
+			}
+			if got := isHolder(t, r, "old-worker"); got != tc.want {
+				t.Fatalf("holder label = %v, want %v", got, tc.want)
+			}
+			if n := tr.read("PodList"); n != 1 {
+				t.Fatalf("%d lists of the pods in one pass, want one", n)
+			}
+		})
+	}
+}
+
+// A pass in which no label can come off reads no pods (U-241).
+func TestAPassWithNoFormerHolderReadsNoPods(t *testing.T) {
+	cp := localClassControlPlane()
+	r, tr := storageReconciler(t, cp, heldVolume("pvc-1", "old-worker"), labeledNode("old-worker", nil))
+	if err := r.applyLocalStorage(context.Background(), cp); err != nil {
+		t.Fatal(err)
+	}
+	if n := tr.read("PodList"); n != 0 {
+		t.Fatalf("%d lists of the pods with no former holder, want none", n)
+	}
+}
+
+// Only a holder label that was put on or taken off wakes the control plane,
+// and a Node that appears carrying it. Every other update of a Node passes
+// nothing, so a label a pass cannot set right is not retried at the rate the
+// Node is updated, and no Node event reads the volumes (U-235).
+func TestOnlyAChangedHolderLabelReachesTheControlPlane(t *testing.T) {
+	holder := map[string]string{LabelLocalStorageHolder: ""}
+	with, without := labeledNode("old-worker", holder), labeledNode("old-worker", nil)
+	p := holderLabelChanged()
+	for name, tc := range map[string]struct {
+		got, want bool
+	}{
+		"the label taken off":      {p.Update(event.UpdateEvent{ObjectOld: with, ObjectNew: without}), true},
+		"the label put on":         {p.Update(event.UpdateEvent{ObjectOld: without, ObjectNew: with}), true},
+		"an update with the label": {p.Update(event.UpdateEvent{ObjectOld: with, ObjectNew: with}), false},
+		"an update without it":     {p.Update(event.UpdateEvent{ObjectOld: without, ObjectNew: without}), false},
+		"a Node appearing with it": {p.Create(event.CreateEvent{Object: with}), true},
+		"a Node appearing without": {p.Create(event.CreateEvent{Object: without}), false},
+		"a Node deleted":           {p.Delete(event.DeleteEvent{Object: with}), false},
+	} {
+		if tc.got != tc.want {
+			t.Errorf("%s: passed = %v, want %v", name, tc.got, tc.want)
+		}
+	}
+
+	cp := localClassControlPlane()
+	r, tr := storageReconciler(t, cp, heldVolume("pvc-1", "old-worker"))
+	if got := r.holderNodeRequests(context.Background(), without); len(got) != 1 {
+		t.Fatalf("requests = %v, want the control plane", got)
+	}
+	if n := tr.read("PersistentVolume"); n != 0 {
+		t.Fatalf("%d reads of the volumes for a Node event, want none", n)
+	}
+}
+
+// A control plane on a platform class is not woken for the driver's label
+// (U-236).
+func TestAPlatformClassIsNotWokenForAHolder(t *testing.T) {
+	cp := localControlPlane()
+	cp.Status.StorageClassName = "gp3"
+	r, _ := storageReconciler(t, cp, heldVolume("pvc-1", "old-worker"))
+	if got := r.holderNodeRequests(context.Background(), labeledNode("old-worker", nil)); len(got) != 0 {
+		t.Fatalf("requests = %v, want none for a control plane that does not use the driver", got)
+	}
+}
+
+// A volume of the driver coming or going reaches the control plane, so the
+// node of a first volume is labeled at once. Another driver's volume and an
+// update reach nothing (U-237).
+func TestAVolumeOfTheDriverReachesTheControlPlane(t *testing.T) {
+	cp := localClassControlPlane()
+	r, _ := storageReconciler(t, cp)
+	ctx := context.Background()
+	if got := r.volumeRequests(ctx, heldVolume("pvc-1", "old-worker")); len(got) != 1 {
+		t.Fatalf("requests = %v, want the control plane", got)
+	}
+	foreign := heldVolume("pvc-2", "old-worker")
+	foreign.Spec.CSI.Driver = "ebs.csi.aws.com"
+	if got := r.volumeRequests(ctx, foreign); len(got) != 0 {
+		t.Fatalf("requests = %v, want none for another driver's volume", got)
+	}
+	p := volumeComesOrGoes()
+	if !p.Create(event.CreateEvent{}) || !p.Delete(event.DeleteEvent{}) || p.Update(event.UpdateEvent{}) {
+		t.Fatal("want the creation and the deletion of a volume to pass, and no update")
 	}
 }
 

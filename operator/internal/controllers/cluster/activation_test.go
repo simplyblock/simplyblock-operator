@@ -310,3 +310,37 @@ func TestAnActivationThatLeftTheClusterDegradedIsComplete(t *testing.T) {
 			ops.Status.Phase, ops.Status.Message)
 	}
 }
+
+// An activation asked of a cluster that is activated makes no call, so it has
+// no layout to bring up wrong, and the failure-domain gate has nothing to hold
+// it for. The gate ran first: a serving cluster whose domains held unequal
+// hosts, which a cluster is while workers are being added to it, kept the
+// operation in Requesting with the cluster's lock until its deadline, and the
+// operation failed on a healthy cluster (review of simplyblock-operator#1342).
+func TestAnActivatedClusterIsNotHeldForItsDomains(t *testing.T) {
+	for _, status := range []string{
+		utils.ClusterStatusActive, utils.ClusterStatusDegraded, utils.ClusterStatusInExpansion,
+		utils.ClusterStatusInActivation,
+	} {
+		t.Run(status, func(t *testing.T) {
+			api := clusterReadingAt(status)
+			rec := &recorder{}
+			r := newOpsReconciler(t, api, rec,
+				newTestCluster(withFailureDomains, func(c *simplyblockv1alpha2.StorageCluster) {
+					c.Status.ActiveOpsRef = testOpsName
+				}),
+				newTestOps(simplyblockv1alpha2.StorageClusterOpsActionActivate),
+				reportingDomain("node-1", "worker-1", "0"),
+				reportingDomain("node-2", "worker-2", "0"),
+				reportingDomain("node-3", "worker-3", "1"))
+
+			reconcileOps(t, r, 6)
+			if rec.has(FailureDomainNotReady) {
+				t.Errorf("an activation that makes no call was held for the failure domains; events: %+v", rec.events)
+			}
+			if api.activateCalls != 0 {
+				t.Errorf("the control plane was asked to activate %d times, want 0", api.activateCalls)
+			}
+		})
+	}
+}

@@ -98,8 +98,8 @@ func TestARestartListsTheDeviceBesideAnAllowList(t *testing.T) {
 // issued.
 func TestARestartIsNotIssuedForADeviceAnotherClusterClaimedSinceAdmission(t *testing.T) {
 	for name, other := range map[string]*simplyblockv1alpha2.StorageNode{
-		"listing it":   aNodeOf("another-clusters-node", "another-cluster", opsWorker, "0000:04:00.0"),
-		"listing none": aNodeOf("another-clusters-node", "another-cluster", opsWorker),
+		"listing it":   aNodeOf("another-clusters-node", opsOtherCluster, opsWorker, "0000:04:00.0"),
+		"listing none": aNodeOf("another-clusters-node", opsOtherCluster, opsWorker),
 	} {
 		t.Run(name, func(t *testing.T) {
 			api := aControlPlane().reporting(nodeStatusOffline)
@@ -124,7 +124,7 @@ func TestARestartIsNotIssuedForADeviceAnotherClusterClaimedSinceAdmission(t *tes
 // keeps it off the list, and the operation says why.
 func TestARestartBackOnlineDoesNotListADeviceAnotherClusterClaimed(t *testing.T) {
 	api := aControlPlane().reporting(nodeStatusOnline)
-	other := aNodeOf("another-clusters-node", "another-cluster", opsWorker, "0000:04:00.0")
+	other := aNodeOf("another-clusters-node", opsOtherCluster, opsWorker, "0000:04:00.0")
 	r, apiClient := anOpsWorld(t, api, other)
 	listingDevices(t, apiClient, "0000:02:00.0")
 
@@ -162,8 +162,8 @@ func TestARepointLeavesAnUnsetListUnset(t *testing.T) {
 // brings there stops the migration in Preparing, where it can still stop.
 func TestAMigrationStopsWhenAnotherClusterOnTheTargetClaimsItsDevices(t *testing.T) {
 	for name, other := range map[string]*simplyblockv1alpha2.StorageNode{
-		"a device it adds":  aNodeOf("another-clusters-node", "another-cluster", opsTarget, "0000:04:00.0"),
-		"a device it lists": aNodeOf("another-clusters-node", "another-cluster", opsTarget, "0000:02:00.0"),
+		"a device it adds":  aNodeOf("another-clusters-node", opsOtherCluster, opsTarget, "0000:04:00.0"),
+		"a device it lists": aNodeOf("another-clusters-node", opsOtherCluster, opsTarget, "0000:02:00.0"),
 	} {
 		t.Run(name, func(t *testing.T) {
 			r, apiClient := anOpsWorld(t, aControlPlane(), aWorker(opsTarget, true), other)
