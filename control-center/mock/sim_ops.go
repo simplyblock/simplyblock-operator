@@ -29,7 +29,7 @@ var opsGraphs = map[string]map[string]opsGraph{
 		"Shutdown":       {[]string{"Requesting", "Awaiting"}, []string{"Requesting"}},
 		"Start":          {[]string{"Requesting", "Awaiting"}, []string{"Requesting"}},
 		"CancelTask":     {[]string{"Requesting", "Awaiting"}, []string{"Requesting"}},
-		"Restart":        {[]string{"ShuttingDown", "Starting"}, nil},
+		"Restart":        {[]string{"Requesting", "ShuttingDown", "Starting", "Awaiting"}, []string{"Requesting"}},
 		"RollingRestart": {[]string{"CheckingPeers", "ShuttingDownNode", "RestartingNode", "Rebalancing"}, []string{"CheckingPeers", "Rebalancing"}},
 	},
 	"storagenodeops": {

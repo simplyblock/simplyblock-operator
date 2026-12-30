@@ -190,7 +190,8 @@ func TestShuttingDownANodeMayGoStraightToRestarting(t *testing.T) {
 }
 
 // A Restart is two side effects in sequence, because the control plane offers
-// no restart of its own.
+// no restart of its own, and each is followed by its own wait: a step that
+// called and then waited in place called again when its claim lapsed.
 func TestRestartSequencesAShutdownAndAStart(t *testing.T) {
 	ctx := context.Background()
 	machine, err := graphs().New(ctx, action(simplyblockv1alpha2.StorageClusterOpsActionRestart))
@@ -199,13 +200,21 @@ func TestRestartSequencesAShutdownAndAStart(t *testing.T) {
 	}
 	defer machine.Close()
 
-	if got := machine.CurrentState(); got != stepShuttingDown {
-		t.Fatalf("the machine starts at %q, want ShuttingDown", got)
+	if got := machine.CurrentState(); got != stepRequesting {
+		t.Fatalf("the machine starts at %q, want Requesting", got)
 	}
-	if err := machine.TransitionTo(ctx, stepStarting); err != nil {
-		t.Fatalf("enter Starting: %v", err)
+	if !machine.CanAbort() {
+		t.Error("a Restart that has asked for nothing yet cannot be aborted")
+	}
+	for _, next := range []step{stepShuttingDown, stepStarting, stepAwaiting} {
+		if err := machine.TransitionTo(ctx, next); err != nil {
+			t.Fatalf("enter %s: %v", next, err)
+		}
+		if machine.CanAbort() {
+			t.Errorf("%s is abortable, and an abort there leaves the cluster down with nothing starting it", next)
+		}
 	}
 	if !machine.IsTerminal() {
-		t.Error("Starting is not terminal, so a restart never finishes")
+		t.Error("Awaiting is not terminal, so a restart never finishes")
 	}
 }

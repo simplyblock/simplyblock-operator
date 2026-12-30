@@ -1366,18 +1366,34 @@ the events rather than in the operation's phase.
 ### 6.4 Restart is a client-side sequence
 
 The control plane has no cluster restart endpoint, so `Restart` sequences a
-shutdown and a start. That makes it the one action with two side effects, and the
-`ShuttingDown` and `Starting` steps of §5.3 are where the sequence lives:
+shutdown and a start. That makes it the one action with two side effects. Each
+call is a step of its own and each wait another, so that no step makes its call
+and then waits in place:
 
 ```
-  ShuttingDown   ← POST /shutdown, then wait for status != active
+  Requesting     ← POST /shutdown (abortable: nothing has been asked for yet)
     │
     ▼
-  Starting       ← POST /start, then wait for status == active
+  ShuttingDown   ← wait for every storage node to be down
+    │
+    ▼
+  Starting       ← POST /start, once
+    │
+    ▼
+  Awaiting       ← wait for status == active
     │
     ▼
   (terminal; the phase moves to Succeeded)
 ```
+
+The waits read the storage nodes and not only the cluster's status. The control
+plane reports `suspended` while it is still shutting nodes down one at a time,
+so a shutdown is finished when no node is online, suspended, going down, or
+restarting; a `Shutdown` operation waits on the same reading. The start is
+issued once because a second `start` arriving while the first is carried out
+makes the control plane shut the nodes down and begin again: a step that posted
+it and then waited for `active` posted it again each time its claim lapsed, and
+the restart never finished (lab, 2026-12-30).
 
 A server-side restart endpoint would collapse this graph to the two-step shape the
 other four actions use (§9), which is a reason to ask for one rather than a reason

@@ -316,7 +316,7 @@ test files beside it.
 | U-SM-06 | Empty `status.step` restores to the graph's initial state without an entry hook firing                              | Positive | `TestAnOperationTakesTheClusterLockAndReleasesItWhenItFinishes` |
 | U-SM-07 | Unrecognized non-empty `status.step` is an error, not a reset to initial                                            | Negative | `TestAnUnknownStepFailsTheOperationRatherThanRequeuing`         |
 | U-SM-08 | Restoring runs no entry hook, so a step already acted on does not repeat its call                                   | Boundary | `TestAnActivateAgainstAnActiveClusterIssuesNoCall`              |
-| U-SM-09 | `Restart`: `ShuttingDown` to `Starting` is legal, and the reverse is not                                            | Boundary | `TestRestartSequencesAShutdownAndAStart`                        |
+| U-SM-09 | `Restart`: `Requesting`, `ShuttingDown`, `Starting`, `Awaiting` in order; only `Requesting` is abortable             | Boundary | `TestRestartSequencesAShutdownAndAStart`                        |
 | U-SM-10 | `RollingRestart`: `Rebalancing` is terminal, so the graph declares no next-node edge                                | Positive | `TestTheRollingRestartGraphIsAcyclicAndTerminatesAtRebalancing` |
 | U-SM-11 | `RollingRestart` with `refreshSNodeAPI` false: `ShuttingDownNode` to `RestartingNode` directly                      | Boundary | `TestShuttingDownANodeMayGoStraightToRestarting`                |
 | U-SM-12 | `status.step.deadline` in the past restores as expired, so the operation fails on the first pass                    | Boundary | `TestAStepThatOutlivedItsDeadlineFailsTheOperation`             |

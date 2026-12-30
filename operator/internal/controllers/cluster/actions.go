@@ -64,7 +64,7 @@ func (r *StorageClusterOpsReconciler) perform(
 	case stepAwaiting:
 		return r.await(ctx, ops, clusterID)
 	case stepShuttingDown:
-		return r.shutDownCluster(ctx, ops, clusterID)
+		return r.clusterDown(ctx, clusterID)
 	case stepStarting:
 		return r.startCluster(ctx, ops, clusterID)
 	case stepCheckingPeers, stepShuttingDownNode, stepRefreshingPod,
@@ -134,12 +134,19 @@ func (r *StorageClusterOpsReconciler) request(
 			return nil
 		}
 
-	case simplyblockv1alpha2.StorageClusterOpsActionShutdown:
-		active, err := r.clusterActive(ctx, clusterID)
+	case simplyblockv1alpha2.StorageClusterOpsActionShutdown,
+		simplyblockv1alpha2.StorageClusterOpsActionRestart:
+		// A Restart's first call is the shutdown; its start is the Starting
+		// step. A cluster the control plane already reports suspended has
+		// accepted a shutdown, which is where the call would put it: whether
+		// its nodes are down yet is what the next step waits on. A cluster that
+		// is merely not active, a degraded one, has not been shut down, and
+		// skipping the call there finished a Shutdown that shut nothing down.
+		reading, err := r.clusterReading(ctx, clusterID)
 		if err != nil {
 			return false, err
 		}
-		if !active {
+		if reading.Status == utils.ClusterStatusSuspended {
 			return true, nil
 		}
 		call = func() error {
@@ -283,8 +290,7 @@ func (r *StorageClusterOpsReconciler) await(
 		return r.awaitActivation(ctx, ops, clusterID)
 
 	case simplyblockv1alpha2.StorageClusterOpsActionShutdown:
-		active, err := r.clusterActive(ctx, clusterID)
-		return !active, err
+		return r.clusterDown(ctx, clusterID)
 
 	case simplyblockv1alpha2.StorageClusterOpsActionCancelTask:
 		// A cancel the control plane accepted is one it has started, and it
@@ -336,28 +342,50 @@ func (r *StorageClusterOpsReconciler) runningTask(
 	return false, nil
 }
 
-// shutDownCluster is the first half of Restart, and startCluster the second.
-// The control plane offers no restart of its own, which is what makes this the
-// one action with two side effects (§6.4).
-func (r *StorageClusterOpsReconciler) shutDownCluster(
-	ctx context.Context, ops *simplyblockv1alpha2.StorageClusterOps, clusterID string,
-) (bool, error) {
+// clusterDown reports whether a shutdown has finished: the cluster is not
+// active and none of its storage nodes is up or on its way down or up.
+//
+// The cluster's own status is not the answer. The control plane leaves
+// `active` when the first node goes down and reports `suspended` while the
+// rest are still being shut down one at a time, minutes before the last one is
+// offline (lab, 2026-12-30: suspended at 56 s, the sixth node offline at 156
+// s). A Shutdown read as finished there reported a cluster down that was still
+// serving I/O, and a Restart issued its start into a shutdown still running.
+//
+// A node that is unreachable or timed out counts as down: it is not serving,
+// and waiting for it to say `offline` would wait on a host that is gone.
+func (r *StorageClusterOpsReconciler) clusterDown(ctx context.Context, clusterID string) (bool, error) {
 	active, err := r.clusterActive(ctx, clusterID)
+	if err != nil || active {
+		return false, err
+	}
+	nodes, err := r.storageNodes(ctx, clusterID)
 	if err != nil {
 		return false, err
 	}
-	if !active {
-		return true, nil
-	}
-	_, err = r.once(ctx, ops, func() error {
-		if err := r.API.Shutdown(ctx, clusterID); err != nil {
-			return fmt.Errorf("shut down cluster %s: %w", clusterID, err)
+	for i := range nodes {
+		switch nodes[i].Status {
+		case utils.NodeStatusOnline, utils.NodeStatusSuspended,
+			utils.NodeStatusInShutdown, utils.NodeStatusInRestart:
+			return false, nil
 		}
-		return nil
-	})
-	return false, err
+	}
+	return true, nil
 }
 
+// startCluster is a Restart's Starting step: the one start call, after which
+// the operation moves to Awaiting.
+//
+// It finishes when the call was made rather than when the cluster is active.
+// The control plane accepts a start and carries it out over several minutes,
+// and a second start arriving meanwhile makes it shut the nodes down and begin
+// again. Waiting here for `active` re-issued the call each time the step's
+// claim lapsed, every ninety seconds, so the start never got to finish and the
+// operation ran to its deadline with the cluster cycling (lab, 2026-12-30).
+//
+// The step is entered with every node down, so a node that is online or
+// restarting is a start already under way: a pass that died after the call and
+// before recording it finds that, and does not issue it again.
 func (r *StorageClusterOpsReconciler) startCluster(
 	ctx context.Context, ops *simplyblockv1alpha2.StorageClusterOps, clusterID string,
 ) (bool, error) {
@@ -368,13 +396,21 @@ func (r *StorageClusterOpsReconciler) startCluster(
 	if active {
 		return true, nil
 	}
-	_, err = r.once(ctx, ops, func() error {
+	nodes, err := r.storageNodes(ctx, clusterID)
+	if err != nil {
+		return false, err
+	}
+	for i := range nodes {
+		if nodes[i].Status == utils.NodeStatusOnline || nodes[i].Status == utils.NodeStatusInRestart {
+			return true, nil
+		}
+	}
+	return r.once(ctx, ops, func() error {
 		if err := r.API.Start(ctx, clusterID); err != nil {
 			return fmt.Errorf("start cluster %s: %w", clusterID, err)
 		}
 		return nil
 	})
-	return false, err
 }
 
 // once makes call under a claim on the operation's current step, and reports
