@@ -68,6 +68,10 @@ function discoveredCluster(name, mc, profile, st) {
     nodes,
     vms: (st && st.virtualMachines) || [],
     dhcpServers: (st && st.dhcpServers) || [],
+    // the storage clusters the cluster runs, and on a guest the one its CSI
+    // credentials name
+    storageClusters: (st && st.storageClusters) || [],
+    storageHostID: (st && st.storageHost && st.storageHost.clusterID) || "",
     profile: profile || null
   };
 }
@@ -101,6 +105,119 @@ const siteRowError = (disc, r) => {
   if (r.zone && c.zones.length && !c.zones.includes(r.zone)) return `${r.cluster} has no nodes in zone ${r.zone} (zones: ${c.zones.join(", ")}).`;
   return null;
 };
+
+// ---- storage host -------------------------------------------------------------------
+const SIMPLYBLOCK_DRIVER = "csi.simplyblock.io";
+// Where a cluster's volumes live. A cluster that runs a storage cluster is its
+// own host. A guest runs only the CSI driver: its host is the cluster that
+// reports the storage cluster the guest's CSI credentials name, or failing
+// those the one its simplyblock StorageClasses name. host is "" when that
+// cannot be told, and reason says why.
+function storageHostOf(disc, cluster) {
+  const none = reason => ({host: "", clusterID: "", own: false, reason});
+  const c = discOf(disc, cluster);
+  if (!c) return none(`${cluster} is not a managed cluster of this hub.`);
+  if (c.storageClusters.length) return {host: c.name, clusterID: c.storageClusters[0].uuid || "", own: true, reason: ""};
+  const fromClasses = uniqSorted(c.storageClasses.filter(s => s.driver === SIMPLYBLOCK_DRIVER).map(s => s.clusterID));
+  const id = c.storageHostID || (fromClasses.length === 1 ? fromClasses[0] : "");
+  if (!id) return none(fromClasses.length > 1
+    ? `${cluster} has simplyblock StorageClasses on more than one storage cluster (${fromClasses.join(", ")}).`
+    : `${cluster} reports no simplyblock storage: no CSI credentials and no simplyblock StorageClass.`);
+  const hosts = disc.clusters.filter(h => h.storageClusters.some(sc => sc.uuid === id)).map(h => h.name);
+  if (hosts.length !== 1) return none(hosts.length
+    ? `Storage cluster ${id} is reported by more than one cluster (${hosts.join(", ")}).`
+    : `No managed cluster reports storage cluster ${id}, which ${cluster} uses.`);
+  return {host: hosts[0], clusterID: id, own: false, reason: ""};
+}
+
+// A plan site's storage host as declared (spec.sites[].storageHost; unset is
+// the site's own cluster), checked against the one found: state is "ok",
+// "mismatch", or "unknown" when the host cannot be told, and message says what
+// was found.
+function siteStorageCheck(disc, site) {
+  const host = site.storageHost || site.cluster;
+  const found = storageHostOf(disc, site.cluster);
+  if (!found.host) return {host, state: "unknown", message: found.reason};
+  if (found.host === host) return {host, state: "ok", message: found.own ? `Storage runs in ${host}.` : `Storage cluster ${found.clusterID} on ${host}.`};
+  return {host, state: "mismatch", message: site.storageHost
+    ? `${site.cluster}'s storage is on ${found.host}, not ${host}.`
+    : `${site.cluster}'s storage is on ${found.host}: set it as the site's storage host.`};
+}
+
+// ---- joining a cluster --------------------------------------------------------------
+// The site stack components a simplyblock cluster already runs, which the DR
+// stack must not deliver to it again.
+const JOIN_STACK_OMIT = "{snapshotter,csi-addons-crds,csi-addons-controller}";
+// The dr-simplyblock-spoke install that joins a cluster to the active DR
+// stack, run against the joining cluster. Without a CA, the stack's API
+// server certificate must be publicly trusted.
+function joinCommand({cluster, apiserver, token, caData}) {
+  return ["helm install dr-simplyblock-spoke simplyblock/dr-simplyblock-spoke",
+    "  --namespace dr-simplyblock --create-namespace",
+    `  --set clusterName=${cluster}`,
+    `  --set hub.apiserver=${apiserver}`,
+    `  --set hub.token='${token}'`,
+    caData ? `  --set hub.caData='${caData}'` : "  --set hub.publiclyTrustedCA=true",
+    `  --set 'stackOmit=${JOIN_STACK_OMIT}'`].join(" \\\n");
+}
+const joinNameError = (name, taken) => !DNS_LABEL_RE.test(name || "") ? "A DNS label: lower-case letters, digits and \"-\"."
+  : (taken || []).includes(name) ? `A managed cluster named ${name} is already joined.` : null;
+const joinServerError = url => {
+  let u = null;
+  try { u = new URL(url); } catch (e) { /* not a URL: reported below */ }
+  return u && u.protocol === "https:" && u.hostname ? null : "An https URL the joining cluster reaches, for example https://dr.example.com:6443.";
+};
+// The commands that point a joined cluster's klusterlet at this stack after a
+// takeover, run against that cluster (dr-hub activate -join-kubeconfig): a
+// new bootstrap kubeconfig, and the credential for the old stack deleted, so
+// the cluster registers again under its name.
+function rejoinCommands({apiserver, token, caData}) {
+  const cluster = caData ? [`        server: ${apiserver}`, `        certificate-authority-data: ${caData}`] : [`        server: ${apiserver}`];
+  return ["kubectl apply -f - <<'EOF'",
+    "apiVersion: v1",
+    "kind: Secret",
+    "metadata:",
+    "  name: bootstrap-hub-kubeconfig",
+    "  namespace: open-cluster-management-agent",
+    "  annotations: {dr.simplyblock.io/joined-by: activation}",
+    "stringData:",
+    "  kubeconfig: |",
+    "    apiVersion: v1",
+    "    kind: Config",
+    "    clusters:",
+    "    - name: hub",
+    "      cluster:",
+    ...cluster,
+    "    users:",
+    "    - name: bootstrap",
+    "      user:",
+    `        token: ${token}`,
+    "    contexts:",
+    "    - name: bootstrap",
+    "      context: {cluster: hub, user: bootstrap}",
+    "    current-context: bootstrap",
+    "EOF",
+    "kubectl -n open-cluster-management-agent delete secret hub-kubeconfig-secret --ignore-not-found"].join("\n");
+}
+// The clusters the plans name, as sites or storage hosts, that are not
+// available on this stack: after a takeover, those still to re-join.
+function rejoinCandidates(disc, plans) {
+  const named = {};
+  (plans || []).filter(p => !p.sync).forEach(p => p.sites.forEach(s => [s.cluster, s.storageHost].filter(Boolean).forEach(c => {
+    (named[c] = named[c] || []).includes(p.name) || named[c].push(p.name);
+  })));
+  return Object.keys(named).sort().filter(c => { const d = discOf(disc, c); return !(d && d.managed && d.available === true); })
+    .map(c => ({cluster: c, plans: named[c]}));
+}
+// How far a joining cluster has come: registered with the stack, its dr-agent
+// reporting, and its storage placed on a host.
+function joinProgress(disc, name) {
+  const c = discOf(disc, name);
+  const registered = !!(c && c.managed && c.available === true);
+  const reporting = !!(c && c.reported);
+  const storage = reporting ? storageHostOf(disc, name).host : "";
+  return {registered, reporting, storage, done: registered && reporting && !!storage};
+}
 
 // ---- Velero ------------------------------------------------------------------------
 // The namespace the sites' agents found Velero in: the plan's value when they
@@ -641,7 +758,7 @@ function gateRowError(disc, cluster, namespaces, g, tierNames) {
 }
 
 Object.assign(window, {uniqSorted, nadRef, AGENT_VIEW, DEFAULT_SC_SELECTOR, DEFAULT_SC_NAME, DNS_LABEL_RE, TEST_ID_RE, DURATION_RE, QUANTITY_RE,
-  agentStatusOf, loadDiscovery, discOf, clusterOptions, zoneOptions, regionOptions, siteRowError, veleroProposal, labelsMatch, scMatches,
+  agentStatusOf, loadDiscovery, discoveredCluster, discOf, storageHostOf, siteStorageCheck, joinCommand, joinNameError, joinServerError, joinProgress, rejoinCommands, rejoinCandidates, clusterOptions, zoneOptions, regionOptions, siteRowError, veleroProposal, labelsMatch, scMatches,
   parseSelector, selectorText, selectorMatchesLabels, namespaceOptions, pvcPairs, pvcMatches, tierKindsOf, objectsOf, objectPairs,
   tierSelectorCheck, gateSelectorCheck, isolatedNadOf, proposePaths, pathError, bubbleNamespace, proposeTestID, testIDError,
   parseCidr, cidrContains, hostIdOf, inferCidr, nadAddresses, nadSubnet, dhcpServersOn, testDHCPChoice, dhcpServerName, proposedReserved, guestRowError, proposeRoles,

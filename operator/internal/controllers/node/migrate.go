@@ -147,6 +147,34 @@ func (r *StorageNodeOpsReconciler) migratePrepare(
 			"Kubernetes nodes names that differ before the first dot", target, other)
 	}
 
+	// Asked here, where nothing has been asked of the control plane: its
+	// restart call refuses a target with no free group of cores too, and what
+	// becomes of the node then is the control plane's to decide
+	// (simplyblock-operator#1320). Like the devices below, it is asked on every
+	// pass, so a refusal can come after an earlier pass labeled the target, and
+	// it says so.
+	slot, err := r.slotHolders(ctx, ops, node, target)
+	if err != nil {
+		return false, err
+	}
+	if len(slot.taken) > 0 {
+		return false, fatalf("%s. %s", slotTaken(node, target, slot.taken, slot.leaving), stopsBeforeTheMove(target))
+	}
+	// A blocked step like any other: the step's deadline runs on and is not
+	// moved, so the wait is bounded by it. A relocation whose first uses up the
+	// whole of its own Preparing therefore fails on its deadline. It waits
+	// whether or not an earlier pass has labeled the target, which it can have
+	// when the read of that pass did not show the first relocation yet, and the
+	// worker keeps what that pass gave it. The message is one sentence, who
+	// holds the slot and that this relocation waits, because it is read in a
+	// column of kubectl get: the limits of the wait are described in
+	// design-storagenode.md §9.
+	if len(slot.awaited) > 0 {
+		return false, blockedf(TargetSlotHeld, "slot %d of target worker %s (cluster %s) is being prepared "+
+			"for %s, which started first: this migration waits for it",
+			slotOf(node), target, node.Spec.ClusterRef, strings.Join(slot.awaited, " and for "))
+	}
+
 	if !workerReady(&worker) {
 		// A target this operation has put into the storage plane is one that
 		// is being made ready, and on OpenShift that takes it through a reboot.
@@ -448,6 +476,241 @@ func (r *StorageNodeOpsReconciler) clusterWorkers(
 		workers[peer.Spec.WorkerNode] = append(workers[peer.Spec.WorkerNode], peer.Name)
 	}
 	return workers, nil
+}
+
+// slotOf is the slot a node fills on its worker, the first when it names none.
+func slotOf(node *simplyblockv1alpha2.StorageNode) int32 {
+	if node.Spec.Slot == nil {
+		return 0
+	}
+	return *node.Spec.Slot
+}
+
+// inTheSlotOf reports whether peer is a node that can hold the slot moved keeps:
+// another node of its cluster, in the same slot, that is not removed.
+//
+// A removed node keeps its object and the worker it names, and runs nothing
+// there, so it fills no slot. A node that is being deleted still does: it runs
+// under its finalizer until its removal has succeeded.
+func inTheSlotOf(peer, moved *simplyblockv1alpha2.StorageNode) bool {
+	return peer.Namespace == moved.Namespace && peer.Spec.ClusterRef == moved.Spec.ClusterRef &&
+		peer.Name != moved.Name &&
+		peer.Status.Phase != simplyblockv1alpha2.StorageNodePhaseRemoved &&
+		slotOf(peer) == slotOf(moved)
+}
+
+// slotTaken is the refusal of a target on which the moved node's slot is held,
+// by what holders names. leaving says one of them is on its way off the worker,
+// and the advice then has a second half: the slot comes free, and the migration
+// can be created again.
+func slotTaken(moved *simplyblockv1alpha2.StorageNode, target string, holders []string, leaving bool) string {
+	advice := "migrate to a worker on which that slot is free"
+	if leaving {
+		advice += ", or create the migration again once that node has left"
+	}
+	return fmt.Sprintf("slot %d of target worker %s (cluster %s) is taken by %s. A migrated node "+
+		"keeps its slot: %s",
+		slotOf(moved), target, moved.Spec.ClusterRef, strings.Join(holders, ", and by "), advice)
+}
+
+// SlotRefusal is why a node cannot be migrated onto target for the nodes that
+// are there to stay, or empty when none of nodes is. It reads the nodes alone,
+// which is what the admission webhook has: the operations moving nodes there
+// and away are the controller's to read (slotHolders), and its answer is the
+// one that counts.
+//
+// It is asked when the operation is created, and the controller asks when the
+// operation starts, which is after it has waited for its node's lock. So a
+// node that may have left by then refuses nothing here (mayLeave): a Migrate
+// created to run once the slot's node has been removed or moved away is
+// admitted, and judged in Preparing. Admission is no promise: a node that is
+// still on the target then refuses the Migrate there, leaving or not.
+func SlotRefusal(
+	nodes []simplyblockv1alpha2.StorageNode, moved *simplyblockv1alpha2.StorageNode, target string,
+) string {
+	var holders []string
+	for i := range nodes {
+		peer := &nodes[i]
+		if inTheSlotOf(peer, moved) && peer.Spec.WorkerNode == target && !mayLeave(peer) {
+			holders = append(holders, "node "+peer.Name)
+		}
+	}
+	if len(holders) == 0 {
+		return ""
+	}
+	slices.Sort(holders)
+	return slotTaken(moved, target, holders, false)
+}
+
+// mayLeave reports whether a node may be on its way off its worker, by what the
+// node says of itself: it is being deleted or removed, or an operation holds
+// it. The node does not say which operation, and a Remove or a Migrate away is
+// among them, so any operation counts.
+func mayLeave(node *simplyblockv1alpha2.StorageNode) bool {
+	return !node.DeletionTimestamp.IsZero() ||
+		node.Status.Phase == simplyblockv1alpha2.StorageNodePhaseRemoving ||
+		node.Status.ActiveOpsRef != ""
+}
+
+// underWay reports whether an operation has taken its node's lock and not
+// ended. The start is what says so, and not the step: the two are written by
+// two status writes, the start first (acquireLock, enterInitialStep), and an
+// operation read between them is under way with no step yet. A step with no
+// start is still taken as one, for an object written before the start was
+// recorded.
+func underWay(ops *simplyblockv1alpha2.StorageNodeOps) bool {
+	return (ops.Status.StartedAt != nil || ops.Status.Step.State != "") && !terminalOps(ops.Status.Phase)
+}
+
+// slotReading is what holds the moved node's slot on a worker, by what the
+// relocation does about each.
+type slotReading struct {
+	// taken refuses the relocation: the nodes that are there, and the nodes
+	// another Migrate past Preparing is bringing there.
+	taken []string
+	// leaving says one of taken is a node on its way off the worker.
+	leaving bool
+	// awaited is waited for: the nodes another Migrate that started before
+	// this one is still preparing to bring there.
+	awaited []string
+}
+
+// slotHolders names what holds the moved node's slot on a worker (slotReading).
+//
+// It is the slot and not a count of the worker's nodes, because a relocation
+// re-points the worker and leaves the slot as it was (repointTopology): a
+// worker with a free slot of another number has no room for this node.
+//
+// A node on its way is counted because it is re-pointed only when it has
+// arrived, so two relocations aimed at one free slot would each find it free.
+// For the same reason a node that is there and that another Migrate is taking
+// away holds the slot until it has arrived where it is going, and one that is
+// being removed holds it until it is removed. Those refuse like any node that
+// is there, and are named as leaving, with what is taking them off, so that
+// the refusal says the slot comes free. They are not waited for: whether and
+// when the node leaves is another operation's to decide, and nothing here
+// records that the slot is then this relocation's.
+//
+// Of two that are both preparing, the one that started first keeps the slot
+// (startedBefore): the question is asked on every pass of Preparing, and asked
+// both ways it failed the relocation that was waiting there for one created
+// after it, or failed both. The later one waits and is not failed, because the
+// first may end in Preparing for a reason of its own, a target that is not
+// Ready or a device refused, and the slot is then free. An operation that has
+// started and has no step yet is preparing (underWay). One past Preparing has
+// had its restart asked of the control plane and counts whenever it started.
+//
+// What is read is what the objects say, from a cache. A node the control plane
+// runs on a worker its object does not name, after a Migrate that timed out
+// with its restart landed, is not seen here, and neither is a node of another
+// cluster on the same worker, nor a start the cache does not show yet. The
+// control plane's own refusal still stands behind all three.
+func (r *StorageNodeOpsReconciler) slotHolders(
+	ctx context.Context,
+	ops *simplyblockv1alpha2.StorageNodeOps,
+	moved *simplyblockv1alpha2.StorageNode,
+	worker string,
+) (slotReading, error) {
+	var slot slotReading
+	var nodes simplyblockv1alpha2.StorageNodeList
+	if err := r.List(ctx, &nodes, client.InNamespace(moved.Namespace)); err != nil {
+		return slot, fmt.Errorf("list the cluster's nodes: %w", err)
+	}
+	var operations simplyblockv1alpha2.StorageNodeOpsList
+	if err := r.List(ctx, &operations, client.InNamespace(moved.Namespace)); err != nil {
+		return slot, fmt.Errorf("list the operations: %w", err)
+	}
+	// The operations under way that move a node onto the worker or take one
+	// off it, by the node. A node has one at most: an operation is started by
+	// taking its node's lock.
+	arriving := map[string]*simplyblockv1alpha2.StorageNodeOps{}
+	departing := map[string]*simplyblockv1alpha2.StorageNodeOps{}
+	for i := range operations.Items {
+		other := &operations.Items[i]
+		if other.Name == ops.Name || !underWay(other) {
+			continue
+		}
+		switch other.Spec.Action {
+		case simplyblockv1alpha2.StorageNodeOpsActionRemove:
+			departing[other.Spec.NodeRef] = other
+		case simplyblockv1alpha2.StorageNodeOpsActionMigrate:
+			switch aim := other.Spec.MigrateParams().TargetWorkerNode; aim {
+			case worker:
+				arriving[other.Spec.NodeRef] = other
+			case "":
+			default:
+				departing[other.Spec.NodeRef] = other
+			}
+		}
+	}
+
+	for i := range nodes.Items {
+		peer := &nodes.Items[i]
+		if !inTheSlotOf(peer, moved) {
+			continue
+		}
+		if peer.Spec.WorkerNode == worker {
+			holder, leaving := "node "+peer.Name, true
+			switch taker, taken := departing[peer.Name]; {
+			case taken && taker.Spec.Action == simplyblockv1alpha2.StorageNodeOpsActionRemove:
+				holder += ", which operation " + taker.Name + " is removing and which holds the slot until it is removed"
+			case taken:
+				holder += ", which operation " + taker.Name + " is moving to worker " +
+					taker.Spec.MigrateParams().TargetWorkerNode + " and which holds the slot until it has arrived there"
+			case !peer.DeletionTimestamp.IsZero() ||
+				peer.Status.Phase == simplyblockv1alpha2.StorageNodePhaseRemoving:
+				holder += ", which is being removed and which holds the slot until it is removed"
+			default:
+				leaving = false
+			}
+			slot.taken = append(slot.taken, holder)
+			slot.leaving = slot.leaving || leaving
+			continue
+		}
+		migration, onItsWay := arriving[peer.Name]
+		if !onItsWay {
+			continue
+		}
+		if preparing(migration) {
+			if startedBefore(migration, ops) {
+				slot.awaited = append(slot.awaited, "node "+peer.Name+" by operation "+migration.Name)
+			}
+			continue
+		}
+		slot.taken = append(slot.taken, "node "+peer.Name+", which operation "+migration.Name+" is moving there")
+	}
+	slices.Sort(slot.taken)
+	slices.Sort(slot.awaited)
+	return slot, nil
+}
+
+// preparing reports whether a Migrate that has started has not yet had its
+// restart asked of the control plane: it is in Preparing, or it holds its
+// node's lock and its first step, which is Preparing, is not written yet.
+func preparing(migration *simplyblockv1alpha2.StorageNodeOps) bool {
+	at := step(migration.Status.Step.State)
+	return at == "" || at == stepPreparing
+}
+
+// startedBefore orders two operations by when each began, so that of two that
+// stand in each other's way exactly one gives way. The start is the one the
+// status records when the operation takes its node's lock, and the object's
+// creation for one that carries none. Both are kept to the second, so
+// operations created together can carry the same one, and the names decide.
+func startedBefore(a, b *simplyblockv1alpha2.StorageNodeOps) bool {
+	if first, second := startOf(a), startOf(b); !first.Equal(second) {
+		return first.Before(second)
+	}
+	return a.Name < b.Name
+}
+
+// startOf is when an operation began: the start its status records, and the
+// object's creation until it has one.
+func startOf(ops *simplyblockv1alpha2.StorageNodeOps) time.Time {
+	if started := ops.Status.StartedAt; started != nil {
+		return started.Time
+	}
+	return ops.CreationTimestamp.Time
 }
 
 // workerSharingAHostname names a worker of workers, other than target, whose

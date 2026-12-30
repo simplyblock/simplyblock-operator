@@ -11,7 +11,10 @@ import (
 type ReplicationPolicySpec struct {
 	// PairRef is the name of the ReplicationPair that defines the source and target clusters.
 	// Multiple ReplicationPolicies may reference the same pair with different schedules.
+	// It cannot change: the policy replicates toward the target it was created
+	// with, so replicating over another pair takes a new policy.
 	// +kubebuilder:validation:Required
+	// +k8s:immutable
 	PairRef string `json:"pairRef"`
 
 	// Mode controls replication semantics.
