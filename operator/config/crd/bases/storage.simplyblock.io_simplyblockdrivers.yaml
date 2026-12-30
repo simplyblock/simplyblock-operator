@@ -312,6 +312,11 @@ spec:
                       x-kubernetes-validations:
                       - message: endpoint must be an http or https URL
                         rule: isURL(self) && url(self).getScheme() in ['https', 'http']
+                    site:
+                      enum:
+                      - Local
+                      - Peer
+                      type: string
                   required:
                   - clusterID
                   - credentialsSecretRef

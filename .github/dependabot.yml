@@ -33,6 +33,11 @@ updates:
       - "/operator"
     schedule:
       interval: weekly
+    # csi-driver/deploy/spdk pins grpcio-tools 1.51.3, which does not install on
+    # the Python of newer Fedora releases, and no workflow builds that image.
+    ignore:
+      - dependency-name: "fedora"
+        update-types: ["version-update:semver-major"]
     groups:
       base-images:
         patterns:

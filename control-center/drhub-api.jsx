@@ -130,7 +130,7 @@ function normPPlan(o) {
     s3Backup: m.s3Backup || null, parameters: m.replicationParameters || {}}));
   const ready = drCondOK(o, "Ready");
   const siteStatus = Object.fromEntries((st.sites || []).map(s => [s.name, s]));
-  const sites = (sp.sites || []).map(s => Object.assign({name: s.name, cluster: s.cluster, zone: s.zone || "", region: s.region || "", veleroNamespace: s.veleroNamespace || ""},
+  const sites = (sp.sites || []).map(s => Object.assign({name: s.name, cluster: s.cluster, storageHost: s.storageHost || "", zone: s.zone || "", region: s.region || "", veleroNamespace: s.veleroNamespace || ""},
     {drCluster: (siteStatus[s.name] || {}).drCluster || "", classesApplied: !!(siteStatus[s.name] || {}).classesApplied, agentAvailable: (siteStatus[s.name] || {}).agentAvailable}));
   const pairs = (st.pairs || []).map(p => ({sites: p.sites || [], paths: p.paths || [], drPolicies: p.drPolicies || [], peerClassesResolved: !!p.peerClassesResolved}));
   return reg(Object.assign(base(o, "pplan"), {
@@ -292,7 +292,14 @@ function normDRConfig(o) {
   const sp = o.spec || {}, st = o.status || {};
   const ramen = drCondOK(o, "RamenConfigured");
   const agents = st.agents || [];
+  // With a hub per site, only the activated hub acts. The other is held until
+  // an Activate order. Without spec.activation.required the hub is always active.
+  const act = st.activation || {};
+  const activation = {required: !!(sp.activation || {}).required, active: act.active === true,
+    message: act.message || "", activatedAt: act.activatedAt || ""};
+  activation.held = activation.required && !activation.active;
   return reg(Object.assign(base(o, "drconfig"), {
+    activation,
     status: sp.recoveryMode ? "Suspended" : ramen === false ? "NotReady" : ramen === true ? "Ready" : "Unknown",
     executor: sp.executor || {}, agent: sp.agent || {}, ramen: sp.ramen || {}, archive: sp.archive || null, bootstrap: sp.bootstrap || {}, retention: sp.retention || {},
     recoveryMode: !!sp.recoveryMode, featureGates: sp.featureGates || {}, agents, stack: st.stack || [], lastBundle: st.lastBundle || null, ramenConfigured: ramen,
@@ -442,6 +449,14 @@ const drhub = {
   drPolicies: () => k8s.list("DRPolicy").catch(() => []),
   drClusters: () => k8s.list("DRCluster").catch(() => []),
   managedClusters: () => k8s.list("ManagedCluster").catch(() => []),
+  // A token a cluster joins the stack with: a TokenRequest for OCM's bootstrap
+  // ServiceAccount, as dr-bootstrap token makes it.
+  joinToken: seconds => k8s.create("ServiceAccount", {apiVersion: "authentication.k8s.io/v1", kind: "TokenRequest", spec: {expirationSeconds: seconds}},
+    {namespace: "open-cluster-management", name: "agent-registration-bootstrap", subresource: "token"}).then(r => ((r || {}).status || {}).token || ""),
+  // The stack's API server CA, base64 as a kubeconfig carries it; "" when it
+  // cannot be read.
+  stackCA: () => k8s.get("ConfigMap", "kube-root-ca.crt", {namespace: "open-cluster-management"})
+    .then(cm => { const pem = ((cm || {}).data || {})["ca.crt"] || ""; return pem ? btoa(pem) : ""; }).catch(() => ""),
   events: (ns, name) => k8s.list("Event", {namespace: ns, fieldSelector: `involvedObject.name=${name}`}).catch(() => []),
 
   // scoped reads used by the layers
