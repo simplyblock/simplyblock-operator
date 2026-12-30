@@ -350,9 +350,9 @@ func TestAPodOfNoKnownNodeWakesTheNodesOfItsWorker(t *testing.T) {
 // worker.
 func TestAnSpdkPodPinnedByAHostnameLabelWakesTheNodesOfThatWorker(t *testing.T) {
 	node := aHeldNode()
-	node.Spec.WorkerNode = "worker-1.example.internal"
+	node.Spec.WorkerNode = opsWorkerFQDN
 	worker := &corev1.Node{ObjectMeta: metav1.ObjectMeta{
-		Name:   "worker-1.example.internal",
+		Name:   opsWorkerFQDN,
 		Labels: map[string]string{corev1.LabelHostname: opsWorker},
 	}}
 	r := aPodWatcher(t, node, client.Object(worker))
@@ -402,7 +402,7 @@ func TestAWakeOutlivesAListThatFails(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			node := aHeldNode()
-			node.Spec.WorkerNode = "worker-1.example.internal"
+			node.Spec.WorkerNode = opsWorkerFQDN
 			worker := aWorker(node.Spec.WorkerNode, true)
 			worker.Labels = map[string]string{corev1.LabelHostname: opsWorker}
 			r := aPodWatcher(t, node, worker)

@@ -387,9 +387,9 @@ func TestAnSpdkPodOnItsWayOutIsAnnouncedNowhere(t *testing.T) {
 // whose nodes are named by their FQDN the label is the short name.
 func TestAnSpdkPodPinnedByAHostnameLabelThatIsNotTheNodeNameIsAnnounced(t *testing.T) {
 	node := aHeldNode()
-	node.Spec.WorkerNode = "worker-1.example.internal"
+	node.Spec.WorkerNode = opsWorkerFQDN
 	worker := &corev1.Node{ObjectMeta: metav1.ObjectMeta{
-		Name:   "worker-1.example.internal",
+		Name:   opsWorkerFQDN,
 		Labels: map[string]string{corev1.LabelHostname: "worker-1"},
 	}}
 	r := aSchedulingReporter(t, node, worker,
