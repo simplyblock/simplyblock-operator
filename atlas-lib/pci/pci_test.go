@@ -398,6 +398,25 @@ func TestBindToDoesNotResetAControllerGoingToAUserspaceDriver(t *testing.T) {
 	}
 }
 
+func TestBindToDoesNotResetAControllerMovingBetweenUserspaceDrivers(t *testing.T) {
+	// A move from uio_pci_generic to vfio-pci hands the controller to the next
+	// userspace driver, not to the kernel, and that driver resets it itself.
+	h := resettable(takenWorker())
+	h.files["bus/pci/drivers/vfio-pci/bind"] = ""
+	root := h.write(t)
+	cfg := Config{SysfsRoot: root, ProcRoot: root}
+
+	if err := BindTo(cfg, "0000:00:03.0", DriverVFIO); err != nil {
+		t.Fatalf("give the controller to vfio-pci: %v", err)
+	}
+	if got := readAttr(t, root, "bus/pci/devices/0000:00:03.0/reset"); got != "" {
+		t.Errorf("the reset of a controller moving to vfio-pci reads %q", got)
+	}
+	if got := readAttr(t, root, "bus/pci/drivers/vfio-pci/bind"); got != "0000:00:03.0" {
+		t.Errorf("vfio-pci/bind reads %q, and the controller was not bound", got)
+	}
+}
+
 func TestBindToRefusesAnAddressThatIsNotOne(t *testing.T) {
 	root := takenWorker().write(t)
 	cfg := Config{SysfsRoot: root, ProcRoot: root}
