@@ -17,7 +17,9 @@ import (
 	simplyblockv1alpha2 "github.com/simplyblock/simplyblock-operator/api/v1alpha2"
 )
 
-// storageNodes returns the cluster's StorageNodes.
+// storageNodes returns the cluster's StorageNodes. A removed one is left out:
+// its object keeps the UUID it had and the worker it ran on, and the worker may
+// run the node that replaced it.
 func (r *ArbitrationReconciler) storageNodes(
 	ctx context.Context, cluster *simplyblockv1alpha2.StorageCluster,
 ) ([]simplyblockv1alpha2.StorageNode, error) {
@@ -27,7 +29,7 @@ func (r *ArbitrationReconciler) storageNodes(
 	}
 	var out []simplyblockv1alpha2.StorageNode
 	for _, n := range list.Items {
-		if n.Spec.ClusterRef == cluster.Name {
+		if n.Spec.ClusterRef == cluster.Name && n.Status.Phase != simplyblockv1alpha2.StorageNodePhaseRemoved {
 			out = append(out, n)
 		}
 	}

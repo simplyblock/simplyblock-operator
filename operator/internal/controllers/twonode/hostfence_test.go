@@ -266,3 +266,23 @@ func TestArbitrationOffClearsStorageFenced(t *testing.T) {
 		t.Fatalf("settings %v", api.settings)
 	}
 }
+
+// A removed node beside its replacement leaves the cluster at two nodes, so
+// arbitration goes on, and has no fence to report on the worker.
+//
+// Regression: review of simplyblock-operator#1327.
+func TestARemovedNodeBesideItsReplacementIsNotArbitrated(t *testing.T) {
+	api := &fakeAPI{rec: fenceRecord(HostFenceRevoked)}
+	r, c := hostFencingSetup(t, api)
+	if err := c.Create(context.Background(), aRemovedNodeOnWorkerB()); err != nil {
+		t.Fatal(err)
+	}
+	reconcile(t, r)
+	cond := storageFenced(t, c, workerB)
+	if cond == nil || cond.Status != corev1.ConditionTrue {
+		t.Fatalf("worker-b condition %+v, want the fence of the node that runs there", cond)
+	}
+	if hosts, reported := api.clientHosts["id-removed"]; reported {
+		t.Errorf("host NQNs %v were reported for a removed node", hosts)
+	}
+}

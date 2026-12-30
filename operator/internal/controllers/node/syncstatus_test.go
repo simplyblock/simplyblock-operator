@@ -42,6 +42,7 @@ import (
 
 	simplyblockv1alpha2 "github.com/simplyblock/simplyblock-operator/api/v1alpha2"
 	"github.com/simplyblock/simplyblock-operator/internal/controllers/testsupport"
+	"github.com/simplyblock/simplyblock-operator/internal/cpinformer"
 	"github.com/simplyblock/simplyblock-operator/internal/cpinformer/subscriptions"
 	"github.com/simplyblock/simplyblock-operator/internal/multus"
 )
@@ -267,12 +268,22 @@ func TestARemovedNodeTheControlPlaneHasForgottenStaysRemoved(t *testing.T) {
 		t.Fatalf("marking the node removed: %v", err)
 	}
 
+	// The device stream the node had while the control plane still listed it.
+	scopes := cpinformer.NewScopeSetForTest()
+	scopes.Add(cpinformer.Scope{opsClusterID, opsNodeID})
+	r.DeviceScopes = scopes
+
 	settle(t, r)
 
 	node = nodeRead(t, apiClient)
 	if node.Status.Phase != simplyblockv1alpha2.StorageNodePhaseRemoved || node.Status.UUID != opsNodeID {
 		t.Errorf("the object is %q with UUID %q, want it to stay Removed with the UUID it had",
 			node.Status.Phase, node.Status.UUID)
+	}
+	// Regression: review of simplyblock-operator#1327. The pass opened the
+	// stream of a node the control plane has no record of.
+	if open := scopes.Len(); open != 0 {
+		t.Errorf("%d device stream(s) are open for a node the control plane has forgotten", open)
 	}
 }
 

@@ -1084,7 +1084,6 @@ func (r *StorageNodeReconciler) syncStatus(
 	if cluster == nil {
 		return ctrl.Result{RequeueAfter: nodeRetry}, nil
 	}
-	r.register(node, cluster.Status.UUID, node.Status.UUID)
 
 	reading, found, err := r.nodeReading(ctx, cluster.Status.UUID, node.Status.UUID)
 	if err != nil {
@@ -1095,6 +1094,13 @@ func (r *StorageNodeReconciler) syncStatus(
 		// Sent back to provisioning it would match whatever runs in its slot
 		// now, which is the node that replaced it, and two objects would manage
 		// one node.
+		//
+		// Its status stays what the control plane said last, the UUID included:
+		// it is the record of which node this was, and an object without one is
+		// an object to provision. Its streams are closed, because there is
+		// nothing left to follow, and nothing is asked again, because removed is
+		// final on the control plane.
+		r.unregister(node)
 		return ctrl.Result{}, nil
 	}
 	if !found {
@@ -1116,6 +1122,8 @@ func (r *StorageNodeReconciler) syncStatus(
 			cluster.Status.UUID, forgotten, node.Spec.WorkerNode))
 		return ctrl.Result{RequeueAfter: nodeAdvance}, nil
 	}
+
+	r.register(node, cluster.Status.UUID, node.Status.UUID)
 
 	previous, previousStatus := node.Status.Phase, node.Status.Status
 	previousEnd := node.Status.LastTermination.DeepCopy()

@@ -247,3 +247,29 @@ func TestRemediationFollowsTheNodeNameAnnotation(t *testing.T) {
 		t.Fatal("the annotated node must be tainted")
 	}
 }
+
+// A removed node keeps its object, its UUID, and the worker it ran on. The
+// fence that counts is the one of the node running there now.
+//
+// Regression: review of simplyblock-operator#1327. The first object naming the
+// worker was taken, and the removed one is listed first.
+func TestRemediationFollowsTheNodeThatReplacedARemovedOne(t *testing.T) {
+	removed := aRemovedNodeOnWorkerB()
+	r, c := remediationSetup(t, &fakeAPI{rec: fenceRecord(HostFenceRevoked)},
+		remSetup{fenced: true, hostFencing: true, extra: []client.Object{removed}})
+	reconcileRemediation(t, r)
+	if taint, _ := outOfService(t, c, workerB); taint == nil {
+		t.Fatalf("no out-of-service taint; status %+v", remediation(t, c).Status)
+	}
+}
+
+// aRemovedNodeOnWorkerB is the object of a node that ran on worker-b before.
+func aRemovedNodeOnWorkerB() *simplyblockv1alpha2.StorageNode {
+	return &simplyblockv1alpha2.StorageNode{
+		ObjectMeta: metav1.ObjectMeta{Name: "sn-a-removed", Namespace: ns},
+		Spec:       simplyblockv1alpha2.StorageNodeSpec{ClusterRef: "edge", WorkerNode: workerB},
+		Status: simplyblockv1alpha2.StorageNodeStatus{
+			UUID: "id-removed", Phase: simplyblockv1alpha2.StorageNodePhaseRemoved,
+		},
+	}
+}
