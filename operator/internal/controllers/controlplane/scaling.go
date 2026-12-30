@@ -108,14 +108,24 @@ func (r *ControlPlaneReconciler) decideFDBScale(
 	case !health.settled():
 		hold(simplyblockv1alpha2.ControlPlaneReasonDatabaseNotSettled, unsettledBecause(health))
 	case desired > health.processes:
-		eligible, err := eligibleFDBWorkers(ctx, r.Client, cp)
+		nodes, err := eligibleFDBWorkers(ctx, r.Client, cp)
 		if err != nil {
 			return fdbScale{}, err
 		}
+		eligible := len(nodes)
 		if int64(eligible) < desired {
 			hold(simplyblockv1alpha2.ControlPlaneReasonNotEnoughWorkers, fmt.Sprintf(
 				"it needs %d workers the database may run on, one per coordinator, and %d %s",
 				desired, eligible, plural(eligible, "is eligible", "are eligible")))
+		} else if label := fdbFaultDomainLabel(cp); label != "" {
+			// One coordinator per failure domain: a count the domains cannot
+			// hold is one the FoundationDB operator never finishes electing.
+			if domains, _ := fdbDomains(nodes, label); int64(len(domains)) < desired {
+				hold(simplyblockv1alpha2.ControlPlaneReasonNotEnoughWorkers, fmt.Sprintf(
+					"it needs %d failure domains (%s) among the workers the database may run on, one per "+
+						"coordinator, and there %s", desired, label,
+					plural(len(domains), "is 1", fmt.Sprintf("are %d", len(domains)))))
+			}
 		}
 	}
 	if scale.held {

@@ -216,7 +216,12 @@ func (r *StorageNodeOpsReconciler) migratePrepare(
 		return false, fmt.Errorf("clone the node's configuration onto worker %s: %w", target, err)
 	}
 
-	if err := r.Workload.LabelWorker(ctx, node.Namespace, node.Spec.ClusterRef, target); err != nil {
+	// The label is marked as this preparation's where this write is the one
+	// that adds it (LabelTarget), which is what lets it be taken off again if
+	// no node comes (ReleasePreparedWorkers). A worker that carried one already
+	// is in the storage plane for a reason this operation does not know: a node
+	// an earlier relocation left on it, or an administrator's preparation of it.
+	if err := r.Workload.LabelTarget(ctx, node.Namespace, node.Spec.ClusterRef, target); err != nil {
 		return false, fmt.Errorf("label worker %s into the storage plane: %w", target, err)
 	}
 
@@ -256,7 +261,23 @@ func (r *StorageNodeOpsReconciler) migratePrepare(
 	// can miss a freshly published endpoint, and the consequence is a migration
 	// that waits on DNS forever while the name has in fact resolved for minutes
 	// (§5.4).
-	return r.Workload.PublishedInDNS(ctx, node.Namespace, node.Spec.ClusterRef, target)
+	published, err := r.Workload.PublishedInDNS(ctx, node.Namespace, node.Spec.ClusterRef, target)
+	if err != nil || !published {
+		return false, err
+	}
+	// The label is asked about once more, of the API server: the write above
+	// goes by the cache, and writes nothing over a label a release removed a
+	// moment ago. The mark stays until the restart is made (migrateRelocate):
+	// this step is Preparing until its advance is stored, and may run again.
+	labeled, err := r.Workload.TargetLabeled(ctx, node.Spec.ClusterRef, target)
+	if err != nil {
+		return false, err
+	}
+	if !labeled {
+		return false, blockedf(TargetNotPrepared,
+			"target worker %s has left the storage plane again and is being labeled", target)
+	}
+	return true, nil
 }
 
 // migrateRelocate issues the restart pointed at the target and completes when
@@ -306,12 +327,31 @@ func (r *StorageNodeOpsReconciler) migrateRelocate(
 	// node on its way down (GCP, 2026-12-15). What is left to do for it is the
 	// promote and the re-point, which is where this sends it.
 	if reading.Status == nodeStatusOnline {
-		if arrived, err := r.relocated(ctx, reading, target); err != nil || arrived {
-			return arrived, err
+		arrived, err := r.relocated(ctx, reading, target)
+		if err != nil {
+			return false, err
+		}
+		if arrived {
+			// A node runs on the target, so the worker is past its preparation
+			// here as it is before a restart below: the object names the worker
+			// the node left until it is re-pointed, and a Migrate that fails
+			// before that must not have the label released from under the node.
+			return true, r.Workload.PastPreparation(ctx, node.Namespace, node.Spec.ClusterRef, target)
 		}
 	}
 	if err := refusedFor(reading, ops, target); err != nil {
 		return false, err
+	}
+
+	// From here on the target keeps its label whatever becomes of this
+	// operation: the mark of its preparation goes before the restart is made.
+	kept, err := r.Workload.KeepTarget(ctx, node.Namespace, node.Spec.ClusterRef, target)
+	if err != nil {
+		return false, err
+	}
+	if !kept {
+		return false, blockedf(TargetNotPrepared,
+			"target worker %s had left the storage plane and was labeled again", target)
 	}
 
 	return false, r.issueRelocation(ctx, ops, node, target, clusterID, nodeID)
@@ -970,11 +1010,33 @@ func (r *StorageNodeOpsReconciler) repointTopology(
 	}
 	patch := client.MergeFrom(node.DeepCopy())
 	node.Spec.WorkerNode = target
+	labelWithWorker(node, target)
 	relocateDevices(&node.Spec.Config, cluster, newSsdPcie)
 	if err := r.Patch(ctx, node, patch); err != nil {
 		return fmt.Errorf("re-point node %s onto worker %s: %w", node.Name, target, err)
 	}
 	return r.Workload.LabelWorker(ctx, node.Namespace, node.Spec.ClusterRef, target)
+}
+
+// labelWithWorker makes the node's storage.simplyblock.io/worker label name the
+// worker it is re-pointed to, in the patch that re-points it.
+//
+// The label is written when the node is created and copied onto its devices
+// (StorageDeviceReconciler.deviceLabels), where it selects the devices in one
+// machine. Left as it was, the node and its devices went on naming the machine
+// they had left, and the node the vacated worker was given next shared the
+// label with them.
+//
+// A worker's name comes from the cloud and may not fit a label value. It is
+// then cut and given a digest (labelValue), the spelling the node's devices are
+// labeled with anyway: the value still names one worker, and the patch that
+// records the promote cannot fail on the label. A name that fits is written as
+// it is.
+func labelWithWorker(node *simplyblockv1alpha2.StorageNode, worker string) {
+	if node.Labels == nil {
+		node.Labels = map[string]string{}
+	}
+	node.Labels[simplyblockv1alpha2.DeviceLabelWorker] = labelValue(worker)
 }
 
 // addedDevices is the devices the operation adds to its node, spelled the way
@@ -1206,11 +1268,12 @@ func RelocationClaim(
 // stopsBeforeTheMove is what a refusal in Preparing leaves behind on target.
 // Preparing is re-entered until the target's pod is ready, so a refusal can come
 // after an earlier pass of the same migration wrote the target's entry and
-// labeled it, and it does not undo them.
+// labeled it. The label is taken off again once the operation has ended
+// (Workload.ReleasePreparedWorkers), and the entry stays.
 func stopsBeforeTheMove(target string) string {
 	return "The migration stops before the node moves. If an earlier pass of this migration " +
-		"already set worker " + target + " up, the worker keeps the storage-plane label and the " +
-		"configuration entry that pass gave it"
+		"already set worker " + target + " up, the worker keeps the configuration entry that " +
+		"pass gave it, and leaves the storage plane if this migration put it there and no node of the cluster is on it"
 }
 
 // mergePCIAddresses adds the devices a migration bound (PCI addresses or device

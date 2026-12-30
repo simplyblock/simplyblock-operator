@@ -442,6 +442,19 @@ func (r *ControlPlaneOpsReconciler) windowLeaveMaintenance(
 		// Another window's zone, or none: not this window's to clear.
 		return true, "", nil
 	}
+	// Where the zone is a failure domain, a window on another worker of the
+	// domain holds the same zone. Clearing it under that window would have
+	// data distribution copy the domain's data while its worker is still away.
+	others, err := r.otherWindows(ctx, ops)
+	if err != nil {
+		return false, "", err
+	}
+	if holder := zoneHolder(others, zone); holder != "" {
+		r.emit(ops, corev1.EventTypeNormal, MaintenanceModeLeft, fmt.Sprintf(
+			"maintenance mode stays set for zone %s: window %s still holds it and clears it when it ends",
+			zone, holder))
+		return true, "", nil
+	}
 
 	off, err := r.commandJob(ctx, ops, target, fdbCommandMaintenanceOff, "maintenance off")
 	if err != nil {
@@ -459,6 +472,23 @@ func (r *ControlPlaneOpsReconciler) windowLeaveMaintenance(
 	r.emit(ops, corev1.EventTypeNormal, MaintenanceModeCleared,
 		fmt.Sprintf("maintenance mode is cleared for zone %s", zone))
 	return true, "", nil
+}
+
+// zoneHolder is another window that set maintenance mode for the zone and has
+// not come to clear it, empty when there is none. A window that is itself
+// leaving does not hold it: of two leaving at once, both clear.
+func zoneHolder(others []simplyblockv1alpha2.ControlPlaneOps, zone string) string {
+	for i := range others {
+		hm := others[i].Status.HostMaintenance
+		if hm == nil || hm.Zone != zone || hm.MaintenanceUntil == nil {
+			continue
+		}
+		if others[i].Status.Step.State == string(stepLeavingMaintenance) {
+			continue
+		}
+		return others[i].Name
+	}
+	return ""
 }
 
 // maintenanceZoneOf reads the bare `maintenance` command's answer: the zone

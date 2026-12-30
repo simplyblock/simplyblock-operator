@@ -485,6 +485,7 @@
     "/api/v2/clusters/{cluster_id}/logs": {
       "get": {
         "summary": "Clusters:Logs",
+        "description": "The cluster's event log: its most recent `limit` entries, oldest first.\n\n`level` reads the log by criticality: `level=warning` returns warnings,\nerrors and criticals, and `limit` then counts those. The log is keyed by\ntime, so the entries of a level are found by reading it from its newest\nentry, which stops once `limit` are found and after 5000 entries at most.\nWhen it stops there with fewer than `limit` found, the answer carries\n`X-Log-Scan-Truncated: true`: older entries of the level may exist.\n\nWith `watch`, the first snapshot is the newest 50 entries, or with `level`\nthe newest 50 of that level and the more severe, wherever in the log they\nare. Each entry is then sent as it is logged. `limit` does not apply to a\nwatch.",
         "operationId": "clusters_logs_api_v2_clusters__cluster_id__logs_get",
         "security": [
           {
@@ -508,9 +509,12 @@
             "required": false,
             "schema": {
               "type": "integer",
+              "minimum": 1,
+              "description": "How many entries to return at most, the newest ones.",
               "default": 50,
               "title": "Limit"
-            }
+            },
+            "description": "How many entries to return at most, the newest ones."
           },
           {
             "name": "watch",
@@ -523,6 +527,31 @@
               "title": "Watch"
             },
             "description": "Stream state changes as Server-Sent Events instead of returning a plain response: a `snapshot` event with the current state first, then `created`/`updated`/`deleted` events carrying the full resource representation. A `deleted` event carries the resource's final state when it is still retrievable (e.g. a volume whose status became `deleted`), or an empty object once it is gone entirely. Streams do not support resume; reconnecting clients receive a fresh snapshot. Changes written by pre-upgrade components may take up to 30 seconds to appear."
+          },
+          {
+            "name": "level",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "debug",
+                    "info",
+                    "warning",
+                    "error",
+                    "critical"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only return entries of this level and the more severe: debug, info, warning, error, critical. Without it, every entry.",
+              "title": "Level"
+            },
+            "description": "Only return entries of this level and the more severe: debug, info, warning, error, critical. Without it, every entry."
           }
         ],
         "responses": {

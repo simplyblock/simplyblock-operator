@@ -88,28 +88,31 @@ func (r *StorageClusterOpsReconciler) request(
 	var call func() error
 	switch ops.Spec.Action {
 	case simplyblockv1alpha2.StorageClusterOpsActionActivate:
-		if ready, err := r.failureDomainsReady(ctx, ops); err != nil || !ready {
-			return false, err
-		}
 		reading, err := r.clusterReading(ctx, clusterID)
 		if err != nil {
 			return false, err
 		}
 		// A cluster an activation already brought up is where the call would
-		// put it (clusterActivated), and the control plane refuses only an
+		// put it (utils.ClusterActivated), and the control plane refuses only an
 		// active one: on a degraded cluster, which a seed is until its third
 		// node joins, it would run the whole re-activation on a cluster that is
 		// serving. A cluster in_activation is past where the call would put it
 		// too: an attempt is running, and the control plane would run a second
 		// one beside it rather than refuse it. Awaiting is where that attempt
 		// is waited on, and where a failed one is requested again.
-		if clusterActivated(reading.Status) || reading.Status == utils.ClusterStatusInActivation {
+		if utils.ClusterActivated(reading.Status) || reading.Status == utils.ClusterStatusInActivation {
 			return true, nil
 		}
-		// After the check above rather than before it, so that an Activate of a
-		// cluster that is already serving is never held: the gate exists to
-		// stop a layout being brought up wrong, and a live cluster's layout is
-		// already a fact.
+		// Both gates after the check above rather than before it, so that an
+		// Activate of a cluster that is already serving is never held: they
+		// exist to stop a layout being brought up wrong, and a live cluster's
+		// layout is already a fact. The failure-domain gate ran first, and an
+		// Activate of a serving cluster whose domains held unequal hosts, as
+		// they do while workers are being added, stayed in Requesting with the
+		// cluster's lock until its deadline and failed.
+		if ready, err := r.failureDomainsReady(ctx, ops); err != nil || !ready {
+			return false, err
+		}
 		if ready, err := r.stripeNodesReady(ctx, ops, ActivationKindOf(reading.Status)); err != nil || !ready {
 			return false, err
 		}

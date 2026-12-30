@@ -292,8 +292,8 @@ func TestAnActivationAlreadyAskedForIsDoneWhateverTheNodesDoSince(t *testing.T) 
 }
 
 // anActivationOfAnEarlierDocument is the request the document that created the
-// cluster raised: the same name this document would raise its own under, and
-// another document's.
+// cluster raised, under the name requests had when they were named for the
+// cluster alone: another document's.
 func anActivationOfAnEarlierDocument(t *testing.T, r *ClusterDeploymentConfigReconciler) {
 	t.Helper()
 	ops := &simplyblockv1alpha2.StorageClusterOps{
@@ -337,35 +337,15 @@ func TestADocumentWaitsForItsNodesBesideAnEarlierDocumentsActivation(t *testing.
 	}
 }
 
-// The cluster those nodes join was activated by the earlier request, so once
-// they are online the step is done and nothing further is asked for.
-func TestADocumentBesideAnEarlierActivationFinishesOnceItsNodesAreOnline(t *testing.T) {
-	config, r := anExpandedDocument(t, simplyblockv1alpha2.StorageNodePhaseOnline)
-	anActivationOfAnEarlierDocument(t, r)
-
-	done, err := r.activateCluster(context.Background(), config)
-	if err != nil {
-		t.Fatalf("activate: %v", err)
-	}
-	if !done {
-		t.Error("the step did not finish with every node online")
-	}
-	if n := activationsAsked(t, r); n != 1 {
-		t.Errorf("%d operations, want only the earlier document's activation", n)
-	}
-	if emitted(r, ActivationRequested) {
-		t.Error("the document reports an activation it did not ask for")
-	}
-}
-
-// No activation is asked for beside another document's request, so the tail of
-// a node add, which is held for because an activation inside it fails, has
-// nothing to hold. A node_add task names no document either, so waiting on the
-// cluster's tasks would keep this document in the step past its deadline over
-// another document's adds.
+// The cluster the earlier document's request activated needs no activation,
+// so this document asks for none and the tail of a node add, which is held for
+// because an activation inside it fails, has nothing to hold. A node_add task
+// names no document either, so waiting on the cluster's tasks would keep this
+// document in the step past its deadline over another document's adds.
 func TestADocumentBesideAnEarlierActivationDoesNotWaitOnAnotherDocumentsNodeAdd(t *testing.T) {
 	config, r := anExpandedDocument(t, simplyblockv1alpha2.StorageNodePhaseOnline)
 	anActivationOfAnEarlierDocument(t, r)
+	withClusterStatus(t, r, utils.ClusterStatusInExpansion)
 	withClusterTasks(t, r,
 		simplyblockv1alpha2.ClusterTask{ID: "task-1", Type: utils.TaskTypeNodeAdd, Status: "running"})
 
@@ -376,6 +356,9 @@ func TestADocumentBesideAnEarlierActivationDoesNotWaitOnAnotherDocumentsNodeAdd(
 	if !done {
 		t.Error("the step waits on a node add although every node of the document is Online")
 	}
+	if n := activationsAsked(t, r); n != 1 {
+		t.Errorf("%d operations, want only the earlier document's", n)
+	}
 }
 
 // Regression: review of simplyblock-operator#1318. A node removed through a
@@ -383,13 +366,18 @@ func TestADocumentBesideAnEarlierActivationDoesNotWaitOnAnotherDocumentsNodeAdd(
 // node whose object was gone, so a document with a removed node on its record
 // reported "is Removed rather than Online" on every pass until its deadline.
 // A removed node is no part of the deployment any more, with or without an
-// activation another document raised.
+// activation another document raised. Beside one, the document's own request
+// is the second.
 func TestARemovedNodeOnTheDocumentsRecordIsNotWaitedFor(t *testing.T) {
 	for name, besideAnEarlierActivation := range map[string]bool{
 		"the document that activates the cluster": false,
 		"beside an earlier document's activation": true,
 	} {
 		t.Run(name, func(t *testing.T) {
+			want := 1
+			if besideAnEarlierActivation {
+				want = 2
+			}
 			config, r := anExpandedDocument(t, simplyblockv1alpha2.StorageNodePhaseOnline)
 			setPhaseOf(t, r, config.Status.NodeRefs[0], simplyblockv1alpha2.StorageNodePhaseRemoved)
 			if besideAnEarlierActivation {
@@ -406,8 +394,8 @@ func TestARemovedNodeOnTheDocumentsRecordIsNotWaitedFor(t *testing.T) {
 			if emitted(r, AwaitingNodes) {
 				t.Error("the document reports it is waiting for a node that was removed")
 			}
-			if n := activationsAsked(t, r); n != 1 {
-				t.Errorf("%d activations, want one", n)
+			if n := activationsAsked(t, r); n != want {
+				t.Errorf("%d activations, want %d", n, want)
 			}
 		})
 	}
@@ -1066,11 +1054,12 @@ func TestADocumentWhoseNodesCannotBeReadKeepsWaiting(t *testing.T) {
 	}
 }
 
-// Regression: review of simplyblock-operator#1318. A document that failed on
-// the Activating deadline beside another document's request, and whose nodes
-// then came online, ends Expanded without asking for anything. Its event said
-// that the activation was asked for, which nobody had done on its behalf.
-func TestALateFinishBesideAnEarlierActivationDoesNotClaimTheRequest(t *testing.T) {
+// A document that failed on the Activating deadline beside another document's
+// request, and whose nodes then came online, asks for its own activation like
+// any other late finish, and its event says so (simplyblock-operator#1342).
+// Under one request name for the cluster it could ask for nothing, and the
+// event had to say whose request the cluster was activated by.
+func TestALateFinishBesideAnEarlierActivationAsksForItsOwn(t *testing.T) {
 	ctx := context.Background()
 	config, r := failedInActivating(t, simplyblockv1alpha2.StorageNodePhaseOnline)
 	anActivationOfAnEarlierDocument(t, r)
@@ -1081,8 +1070,8 @@ func TestALateFinishBesideAnEarlierActivationDoesNotClaimTheRequest(t *testing.T
 	if got := reread(t, r, config).Status.Phase; got != simplyblockv1alpha2.ClusterDeploymentConfigPhaseExpanded {
 		t.Fatalf("phase = %q, want Expanded", got)
 	}
-	if n := activationsAsked(t, r); n != 1 {
-		t.Errorf("%d operations, want only the earlier document's activation", n)
+	if n := activationsAsked(t, r); n != 2 {
+		t.Errorf("%d operations, want the earlier document's activation and this one's", n)
 	}
 	recorder := r.Recorder.(*events.FakeRecorder)
 	var late string
@@ -1096,11 +1085,8 @@ func TestALateFinishBesideAnEarlierActivationDoesNotClaimTheRequest(t *testing.T
 			t.Fatal("a late finish emitted no ActivatedLate")
 		}
 	}
-	if strings.Contains(late, "the activation was asked for") {
-		t.Errorf("the event claims an activation this document did not ask for: %s", late)
-	}
-	if !strings.Contains(late, "another document") {
-		t.Errorf("the event does not say whose request the cluster was activated by: %s", late)
+	if !strings.Contains(late, "the activation was asked for") {
+		t.Errorf("the event does not say that the document asked for its activation: %s", late)
 	}
 }
 

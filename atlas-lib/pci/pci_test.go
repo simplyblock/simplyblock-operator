@@ -293,6 +293,153 @@ func TestBindToRefusesWhatItCannotCheck(t *testing.T) {
 	}
 }
 
+// resettable gives every controller of the tree the reset attribute the kernel
+// presents for a PCI function it knows how to reset.
+func resettable(t2 tree) tree {
+	for rel := range t2.links {
+		if dir, ok := strings.CutSuffix(rel, "/driver"); ok {
+			t2.files[dir+"/reset"] = ""
+		}
+	}
+	return t2
+}
+
+// readAttr returns one attribute of the tree, trimmed.
+func readAttr(t *testing.T, root, rel string) string {
+	t.Helper()
+	content, err := os.ReadFile(filepath.Join(root, rel))
+	if err != nil {
+		t.Fatalf("read %s: %v", rel, err)
+	}
+	return strings.TrimSpace(string(content))
+}
+
+func TestBindToResetsAControllerLeavingAUserspaceDriver(t *testing.T) {
+	// SFAM-2894. A controller SPDK drove keeps what SPDK's session left in it,
+	// through the controller reset the NVMe driver's probe starts with: a
+	// PM983 handed to the NVMe driver right after SPDK was killed posted a
+	// completion on a queue the probe was still creating, and the host
+	// panicked in about 3% of the rebinds. Resetting the PCI function first is what gives the
+	// probe a drive in its power-on state.
+	root := resettable(takenWorker()).write(t)
+	cfg := Config{SysfsRoot: root, ProcRoot: root}
+
+	if err := BindTo(cfg, "0000:00:03.0", ""); err != nil {
+		t.Fatalf("hand the controller back: %v", err)
+	}
+
+	if got := readAttr(t, root, "bus/pci/devices/0000:00:03.0/reset"); got != "1" {
+		t.Errorf("the reset of a controller leaving uio_pci_generic reads %q, and it was never reset", got)
+	}
+	if got := readAttr(t, root, "bus/pci/drivers_probe"); got != "0000:00:03.0" {
+		t.Errorf("drivers_probe reads %q, and the controller was not handed back", got)
+	}
+}
+
+func TestBindToProbesNothingWhenTheResetFails(t *testing.T) {
+	// The reset comes before the probe, and a controller that could not be
+	// reset is not probed: it stays without a driver, which no kernel driver
+	// can crash on, and the next SPDK start takes it either way.
+	h := resettable(takenWorker())
+	delete(h.files, "bus/pci/devices/0000:00:03.0/reset")
+	h.dirs = append(h.dirs, "bus/pci/devices/0000:00:03.0/reset")
+	root := h.write(t)
+	cfg := Config{SysfsRoot: root, ProcRoot: root}
+
+	err := BindTo(cfg, "0000:00:03.0", "")
+
+	if err == nil {
+		t.Fatal("a reset that failed was reported as a rebind that worked")
+	}
+	if !strings.Contains(err.Error(), "reset") {
+		t.Errorf("the error is %q, and it does not say the reset failed", err)
+	}
+	if got := readAttr(t, root, "bus/pci/drivers_probe"); got != "" {
+		t.Errorf("drivers_probe reads %q: a controller that was not reset was probed", got)
+	}
+}
+
+func TestBindToHandsBackAControllerWithNoResetMethod(t *testing.T) {
+	// The kernel presents the reset attribute only for a function it can
+	// reset. Without one the controller is handed back unreset, as before,
+	// rather than left invisible to every reading.
+	root := takenWorker().write(t)
+	cfg := Config{SysfsRoot: root, ProcRoot: root}
+
+	if err := BindTo(cfg, "0000:00:03.0", ""); err != nil {
+		t.Fatalf("hand back a controller without a reset method: %v", err)
+	}
+	if got := readAttr(t, root, "bus/pci/drivers_probe"); got != "0000:00:03.0" {
+		t.Errorf("drivers_probe reads %q, and the controller was not handed back", got)
+	}
+}
+
+func TestBindToDoesNotResetAControllerGoingToAUserspaceDriver(t *testing.T) {
+	// Nothing in the kernel probes a controller bound to a userspace driver,
+	// and SPDK resets the controller itself when it attaches.
+	h := resettable(takenWorker())
+	h.links["bus/pci/devices/0000:00:03.0/driver"] = "../../../bus/pci/drivers/nvme"
+	h.dirs = slices.DeleteFunc(h.dirs, func(d string) bool {
+		return strings.HasPrefix(d, "bus/pci/devices/0000:00:03.0/uio")
+	})
+	h.files["bus/pci/drivers/nvme/unbind"] = ""
+	h.files["bus/pci/drivers/uio_pci_generic/bind"] = ""
+	root := h.write(t)
+	cfg := Config{SysfsRoot: root, ProcRoot: root}
+
+	if err := BindTo(cfg, "0000:00:03.0", DriverUIOGeneric); err != nil {
+		t.Fatalf("give the controller to uio_pci_generic: %v", err)
+	}
+	if got := readAttr(t, root, "bus/pci/devices/0000:00:03.0/reset"); got != "" {
+		t.Errorf("the reset of a controller going to uio_pci_generic reads %q", got)
+	}
+	if got := readAttr(t, root, "bus/pci/drivers/uio_pci_generic/bind"); got != "0000:00:03.0" {
+		t.Errorf("uio_pci_generic/bind reads %q, and the controller was not bound", got)
+	}
+}
+
+func TestBindToDoesNotResetAControllerMovingBetweenUserspaceDrivers(t *testing.T) {
+	// A move from uio_pci_generic to vfio-pci hands the controller to the next
+	// userspace driver, not to the kernel, and that driver resets it itself.
+	h := resettable(takenWorker())
+	h.files["bus/pci/drivers/vfio-pci/bind"] = ""
+	root := h.write(t)
+	cfg := Config{SysfsRoot: root, ProcRoot: root}
+
+	if err := BindTo(cfg, "0000:00:03.0", DriverVFIO); err != nil {
+		t.Fatalf("give the controller to vfio-pci: %v", err)
+	}
+	if got := readAttr(t, root, "bus/pci/devices/0000:00:03.0/reset"); got != "" {
+		t.Errorf("the reset of a controller moving to vfio-pci reads %q", got)
+	}
+	if got := readAttr(t, root, "bus/pci/drivers/vfio-pci/bind"); got != "0000:00:03.0" {
+		t.Errorf("vfio-pci/bind reads %q, and the controller was not bound", got)
+	}
+}
+
+func TestBindToResetsAControllerWithNoDriver(t *testing.T) {
+	// A failed reset leaves the controller without a driver, as SPDK left it,
+	// and nothing tells it apart from one that never had a driver. A later
+	// hand-back resets it all the same.
+	h := resettable(takenWorker())
+	delete(h.links, "bus/pci/devices/0000:00:03.0/driver")
+	h.dirs = slices.DeleteFunc(h.dirs, func(d string) bool {
+		return strings.HasPrefix(d, "bus/pci/devices/0000:00:03.0/uio")
+	})
+	root := h.write(t)
+	cfg := Config{SysfsRoot: root, ProcRoot: root}
+
+	if err := BindTo(cfg, "0000:00:03.0", ""); err != nil {
+		t.Fatalf("hand the controller back: %v", err)
+	}
+	if got := readAttr(t, root, "bus/pci/devices/0000:00:03.0/reset"); got != "1" {
+		t.Errorf("the reset of a controller with no driver reads %q, and it was probed unreset", got)
+	}
+	if got := readAttr(t, root, "bus/pci/drivers_probe"); got != "0000:00:03.0" {
+		t.Errorf("drivers_probe reads %q, and the controller was not handed back", got)
+	}
+}
+
 func TestBindToRefusesAnAddressThatIsNotOne(t *testing.T) {
 	root := takenWorker().write(t)
 	cfg := Config{SysfsRoot: root, ProcRoot: root}
