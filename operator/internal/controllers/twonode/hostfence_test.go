@@ -286,3 +286,59 @@ func TestARemovedNodeBesideItsReplacementIsNotArbitrated(t *testing.T) {
 		t.Errorf("host NQNs %v were reported for a removed node", hosts)
 	}
 }
+
+// The taint and the condition leave the worker of a fenced node that was then
+// removed, although only one node of the cluster is left, and the cluster's
+// status stops naming it. A worker another node runs on keeps its fence.
+//
+// Regression: second review of simplyblock-operator#1327. The removed node was
+// left out of the list the withdrawal walks, so its worker stayed tainted
+// NoExecute for good.
+func TestTheWorkerOfARemovedNodeIsNotLeftFenced(t *testing.T) {
+	ctx := context.Background()
+	rec := fenceRecord(HostFenceRevoked)
+	rec.FencedNodes = []string{"id-b"}
+	r, c := hostFencingSetup(t, &fakeAPI{rec: rec})
+	reconcile(t, r)
+	if fencedTaint(t, c, workerB) == nil || storageFenced(t, c, workerB) == nil {
+		t.Fatal("worker-b was not fenced to begin with")
+	}
+
+	var node simplyblockv1alpha2.StorageNode
+	if err := c.Get(ctx, client.ObjectKey{Namespace: ns, Name: "sn-b"}, &node); err != nil {
+		t.Fatal(err)
+	}
+	node.Status.Phase = simplyblockv1alpha2.StorageNodePhaseRemoved
+	if err := c.Status().Update(ctx, &node); err != nil {
+		t.Fatal(err)
+	}
+	other := &simplyblockv1alpha2.StorageNode{
+		ObjectMeta: metav1.ObjectMeta{Name: "sn-other", Namespace: "elsewhere"},
+		Spec:       simplyblockv1alpha2.StorageNodeSpec{ClusterRef: "other", WorkerNode: workerB},
+	}
+	if err := c.Create(ctx, other); err != nil {
+		t.Fatal(err)
+	}
+	reconcile(t, r)
+	if fencedTaint(t, c, workerB) == nil {
+		t.Error("the taint left a worker that a node of another cluster runs on")
+	}
+
+	if err := c.Delete(ctx, other); err != nil {
+		t.Fatal(err)
+	}
+	reconcile(t, r)
+	if taint := fencedTaint(t, c, workerB); taint != nil {
+		t.Errorf("worker-b keeps the taint %+v after its node was removed", taint)
+	}
+	if cond := storageFenced(t, c, workerB); cond == nil || cond.Status != corev1.ConditionFalse {
+		t.Errorf("worker-b keeps the condition %+v after its node was removed", cond)
+	}
+	var cluster simplyblockv1alpha2.StorageCluster
+	if err := c.Get(ctx, client.ObjectKey{Namespace: ns, Name: "edge"}, &cluster); err != nil {
+		t.Fatal(err)
+	}
+	if st := cluster.Status.Arbitration; st == nil || len(st.FencedNodes) != 0 || len(st.HostFences) != 0 {
+		t.Errorf("the cluster reports %+v, want no fence", st)
+	}
+}

@@ -5,6 +5,7 @@ package twonode
 
 import (
 	"context"
+	"slices"
 	"sort"
 	"strconv"
 
@@ -17,24 +18,49 @@ import (
 	simplyblockv1alpha2 "github.com/simplyblock/simplyblock-operator/api/v1alpha2"
 )
 
-// storageNodes returns the cluster's StorageNodes. A removed one is left out:
-// its object keeps the UUID it had and the worker it ran on, and the worker may
-// run the node that replaced it.
+// storageNodes returns the cluster's StorageNodes, and apart from them the
+// removed ones whose worker no node runs on any more.
+//
+// A removed node is not one of the cluster's: its object keeps the UUID it had
+// and the worker it ran on, and the worker may run the node that replaced it.
+// Where it does not, nothing else names the worker, and what this controller put
+// on it is withdrawn by the removed node. The nodes of every namespace are read
+// for that, because a worker another cluster's node runs on carries that
+// cluster's fence.
 func (r *ArbitrationReconciler) storageNodes(
 	ctx context.Context, cluster *simplyblockv1alpha2.StorageCluster,
-) ([]simplyblockv1alpha2.StorageNode, error) {
+) (nodes, vacated []simplyblockv1alpha2.StorageNode, err error) {
 	var list simplyblockv1alpha2.StorageNodeList
-	if err := r.List(ctx, &list, client.InNamespace(cluster.Namespace)); err != nil {
-		return nil, err
+	if err := r.List(ctx, &list); err != nil {
+		return nil, nil, err
 	}
-	var out []simplyblockv1alpha2.StorageNode
+	occupied := map[string]bool{}
 	for _, n := range list.Items {
-		if n.Spec.ClusterRef == cluster.Name && n.Status.Phase != simplyblockv1alpha2.StorageNodePhaseRemoved {
-			out = append(out, n)
+		removed := n.Status.Phase == simplyblockv1alpha2.StorageNodePhaseRemoved
+		if !removed {
+			occupied[n.Spec.WorkerNode] = true
+		}
+		switch {
+		case n.Namespace != cluster.Namespace || n.Spec.ClusterRef != cluster.Name:
+		case removed:
+			vacated = append(vacated, n)
+		default:
+			nodes = append(nodes, n)
 		}
 	}
-	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
-	return out, nil
+	vacated = slices.DeleteFunc(vacated, func(n simplyblockv1alpha2.StorageNode) bool {
+		return occupied[n.Spec.WorkerNode]
+	})
+	sort.Slice(nodes, func(i, j int) bool { return nodes[i].Name < nodes[j].Name })
+	return nodes, vacated, nil
+}
+
+// withdraw takes what this controller put on the nodes' workers off them.
+func (r *ArbitrationReconciler) withdraw(ctx context.Context, nodes []simplyblockv1alpha2.StorageNode) error {
+	if err := r.applyTaints(ctx, nodes, nil, 0); err != nil {
+		return err
+	}
+	return r.clearStorageFenced(ctx, nodes)
 }
 
 // applyTaints puts the storage-fenced taint with the epoch on the fenced
@@ -137,13 +163,24 @@ func (r *ArbitrationReconciler) reportRemediation(
 
 // withMessage is the cluster's arbitration status as it stands, with message
 // in place of its last one: for a pass that cannot apply a verdict, whose
-// taints, and so whose fenced nodes, are left as they were.
-func withMessage(cluster *simplyblockv1alpha2.StorageCluster, message string) *simplyblockv1alpha2.ArbitrationStatus {
+// taints, and so whose fenced nodes, are left as they were. The workers of the
+// vacated nodes are the exception: their fence was withdrawn on this pass.
+func withMessage(
+	cluster *simplyblockv1alpha2.StorageCluster, message string, vacated []simplyblockv1alpha2.StorageNode,
+) *simplyblockv1alpha2.ArbitrationStatus {
 	st := cluster.Status.Arbitration.DeepCopy()
 	if st == nil {
 		st = &simplyblockv1alpha2.ArbitrationStatus{}
 	}
 	st.Message = message
+	for _, n := range vacated {
+		st.FencedNodes = slices.DeleteFunc(st.FencedNodes, func(worker string) bool {
+			return worker == n.Spec.WorkerNode
+		})
+		st.HostFences = slices.DeleteFunc(st.HostFences, func(fence simplyblockv1alpha2.HostFenceStatus) bool {
+			return fence.Node == n.Spec.WorkerNode
+		})
+	}
 	return st
 }
 

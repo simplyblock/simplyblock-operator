@@ -177,6 +177,7 @@ func TestASocketWaitsWhileItsWorkersAddHoldsTheSlot(t *testing.T) {
 		t.Fatalf("creating the node that posted the add: %v", err)
 	}
 	heldBy(cluster, posted)
+	setHolder(t, r, posted, "", time.Hour)
 	soon := metav1.NewTime(time.Now().Add(time.Minute))
 	node.Status.Step.Deadline = &soon
 
@@ -188,6 +189,98 @@ func TestASocketWaitsWhileItsWorkersAddHoldsTheSlot(t *testing.T) {
 	}
 	if deadline, has := node.Status.Step.KubeDeadline(); !has || time.Until(deadline) < resolvingDeadline/2 {
 		t.Errorf("the deadline is %v, want it moved while the other node asks for the add", deadline)
+	}
+}
+
+// setHolder writes what the node that holds the slot is at: the backend node it
+// has, if any, and how long its own step still has.
+func setHolder(
+	t *testing.T, r *StorageNodeReconciler, holder *simplyblockv1alpha2.StorageNode, uuid string, left time.Duration,
+) {
+	t.Helper()
+	until := metav1.NewTime(time.Now().Add(left))
+	holder.Status.Step.Deadline = &until
+	if uuid != "" {
+		holder.Status.UUID, holder.Status.Status = uuid, simplyblockv1alpha2.StorageNodeStatusInCreation
+		holder.Status.Step = statemachine.KubeSnapshot{}
+	}
+	if err := r.Status().Update(context.Background(), holder); err != nil {
+		t.Fatalf("writing the node that holds the slot: %v", err)
+	}
+}
+
+// The wait on the node that holds the worker's slot ends. A holder whose own
+// step has run out moves no deadline, and one that has its backend node asks
+// for nothing again: with no add in flight, the node that is still without one
+// asks, under the slot that is held for the worker.
+//
+// Regression: second review of simplyblock-operator#1327. The deadline was moved
+// for as long as the slot was held, and a holder left in_creation holds it with
+// no step and no deadline of its own, so the node waited for good.
+func TestTheWaitForTheHolderOfTheSlotEnds(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		uuid string
+		left time.Duration
+		want nodeStep
+		done bool
+	}{
+		{"the holder's step has run out", "", -time.Minute, stepResolving, false},
+		{"the holder is stuck in creation", "backend-1", time.Hour, stepPosting, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r, node, cluster := aQueueWithABackendNode(t, nil)
+			posted := waitingNode("w1")
+			posted.Name = "c-w1-1"
+			posted.Spec.Slot = ptr.To(int32(1))
+			posted.Status.Step.State = string(stepResolving)
+			if err := r.Create(context.Background(), posted); err != nil {
+				t.Fatalf("creating the node that posted the add: %v", err)
+			}
+			setHolder(t, r, posted, tc.uuid, tc.left)
+			heldBy(cluster, posted)
+			soon := metav1.NewTime(time.Now().Add(time.Minute))
+			node.Status.Step.Deadline = &soon
+
+			next, done, err := r.resolve(context.Background(), node, cluster)
+			if err != nil || done != tc.done || next != tc.want {
+				t.Fatalf("resolve: %s, %v, %v, want %s, %v", next, done, err, tc.want, tc.done)
+			}
+			if deadline, _ := node.Status.Step.KubeDeadline(); time.Until(deadline) > 2*time.Minute {
+				t.Errorf("the deadline was moved to %v, want it left to run out", deadline)
+			}
+		})
+	}
+}
+
+// A node held back because an add in flight may be its own takes no slot, so it
+// is not ahead of the workers that would.
+//
+// Regression: second review of simplyblock-operator#1327. The replacement on w1
+// waits for the add in flight and was still ranked first, so w2 waited behind it
+// with the slot free, for as long as a suspended task stayed in the window.
+func TestAHeldReplacementDoesNotKeepTheFreeSlot(t *testing.T) {
+	r, held, cluster, _ := besideARunningNode(t,
+		simplyblockv1alpha2.ClusterTask{ID: "task-1", Type: nodeAddTask, Status: taskSuspended})
+	other := waitingNode("w2")
+	worker := &corev1.Node{
+		ObjectMeta: metav1.ObjectMeta{Name: "w2"},
+		Status: corev1.NodeStatus{
+			Addresses:  []corev1.NodeAddress{{Type: corev1.NodeInternalIP, Address: "10.0.0.99"}},
+			Conditions: []corev1.NodeCondition{{Type: corev1.NodeReady, Status: corev1.ConditionTrue}},
+		},
+	}
+	for _, object := range []client.Object{worker, other} {
+		if err := r.Create(context.Background(), object); err != nil {
+			t.Fatalf("creating %s: %v", object.GetName(), err)
+		}
+	}
+
+	if next, done, _ := r.awaitSlot(context.Background(), held, cluster); done || next != stepAwaitingSlot {
+		t.Fatalf("awaitSlot of the replacement: %s, %v, want it held", next, done)
+	}
+	if next, done, err := r.awaitSlot(context.Background(), other, cluster); err != nil || !done || next != stepPosting {
+		t.Fatalf("awaitSlot of w2: %s, %v, %v, want %s: the slot is free", next, done, err, stepPosting)
 	}
 }
 

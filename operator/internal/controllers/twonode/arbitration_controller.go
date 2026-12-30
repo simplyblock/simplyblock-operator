@@ -133,16 +133,16 @@ func (r *ArbitrationReconciler) Reconcile(ctx context.Context, req ctrl.Request)
 	if cluster.Spec.Supercluster != nil {
 		return ctrl.Result{}, nil
 	}
-	nodes, err := r.storageNodes(ctx, &cluster)
+	nodes, vacated, err := r.storageNodes(ctx, &cluster)
 	if err != nil {
+		return ctrl.Result{}, err
+	}
+	if err := r.withdraw(ctx, vacated); err != nil {
 		return ctrl.Result{}, err
 	}
 	if cluster.Spec.ClusterMode != simplyblockv1alpha2.ClusterModeDual || !ptr.BoolFromOrFalse(cluster.Spec.EnableArbitration) {
 		// Off: withdraw what this controller put on the nodes.
-		if err := r.applyTaints(ctx, nodes, nil, 0); err != nil {
-			return ctrl.Result{}, err
-		}
-		if err := r.clearStorageFenced(ctx, nodes); err != nil {
+		if err := r.withdraw(ctx, nodes); err != nil {
 			return ctrl.Result{}, err
 		}
 		if cluster.Spec.ClusterMode == simplyblockv1alpha2.ClusterModeDual && cluster.Status.UUID != "" {
@@ -157,7 +157,7 @@ func (r *ArbitrationReconciler) Reconcile(ctx context.Context, req ctrl.Request)
 		// The pass stops before any taint is touched, so what the last status
 		// says is fenced still is: it is kept, with the reason beside it. A
 		// status holding the message alone read as every fence let go.
-		return ctrl.Result{RequeueAfter: requeueSteady}, r.setStatus(ctx, &cluster, withMessage(&cluster, msgNeedsTwoNodes), nodes)
+		return ctrl.Result{RequeueAfter: requeueSteady}, r.setStatus(ctx, &cluster, withMessage(&cluster, msgNeedsTwoNodes, vacated), nodes)
 	}
 
 	rec, err := r.API.Get(ctx, &cluster)
@@ -168,7 +168,7 @@ func (r *ArbitrationReconciler) Reconcile(ctx context.Context, req ctrl.Request)
 			msg = msgRecordUnreadable + err.Error()
 			log.Info("arbitration record unreadable; leaving taints as they are", "error", err.Error())
 		}
-		return ctrl.Result{RequeueAfter: requeueError}, r.setStatus(ctx, &cluster, withMessage(&cluster, msg), nodes)
+		return ctrl.Result{RequeueAfter: requeueError}, r.setStatus(ctx, &cluster, withMessage(&cluster, msg, vacated), nodes)
 	}
 
 	byUUID := map[string]string{}

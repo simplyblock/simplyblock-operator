@@ -891,7 +891,13 @@ add may still be creating the worker's next one, so with a node add in flight
 anywhere in the cluster such an object holds in `AwaitingSlot` rather than asking
 for a second add beside it. An object the add left out returns from `Resolving` to
 `AwaitingSlot` with a `NodeAddGaveUp` event, because it holds no slot for the add
-it now needs.
+it now needs. An object that waits in `Resolving` on another object of its worker
+has its deadline moved while that object's own step still has time. Where that
+object has its backend node and the control plane left the node `in_creation`, the
+waiting object asks again once no node add is in flight.
+
+An object held in `AwaitingSlot` because of the add in flight is not ranked against
+the workers that wait for a slot, so a free slot goes to the next of them.
 
 **A worker that goes away mid-add is waited for, not counted against.** The
 storage pool's MachineConfig is applied by rebooting the machine, so the first
@@ -1017,8 +1023,13 @@ A backend node in status `removed` is left out of the match. The control plane
 keeps listing it on the worker it ran on, and it fills no slot: a new object for
 the worker is owed a node add, and matched to the removed node it would be
 `Removed` from its first pass. A `StorageNode` in phase `Removed` likewise holds
-no claim on its worker, on the worker's devices, or on the cluster's node-add
-slot.
+no claim on its worker, on the worker's devices, on an address of a network's
+pool, or on the cluster's node-add slot.
+
+A backend node that another `StorageNode` manages is left out of the match as
+well, and the slot of that object with it: position is counted among the nodes
+nobody manages and the slots without one. A replacement would otherwise be given
+the node of the worker's other slot, which has moved up to the first position.
 
 Two triggers reach the step. A Secret named `simplyblock-{cluster}-upgrade`
 declares that this deployment is being adopted wholesale, which is the migration

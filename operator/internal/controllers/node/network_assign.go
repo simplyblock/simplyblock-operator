@@ -157,7 +157,8 @@ func heldOnPool(siblings []simplyblockv1alpha2.StorageNode, name, network, subne
 	}
 	for i := range siblings {
 		sibling := &siblings[i]
-		if sibling.Name == name {
+		// A removed node keeps the address in its status and uses it no more.
+		if sibling.Name == name || sibling.Status.Phase == simplyblockv1alpha2.StorageNodePhaseRemoved {
 			continue
 		}
 		for _, entry := range sibling.Status.Network {

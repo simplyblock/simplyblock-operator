@@ -12,8 +12,10 @@ package node
 
 import (
 	"context"
+	"fmt"
 	"testing"
 
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/utils/ptr"
 
 	simplyblockv1alpha2 "github.com/simplyblock/simplyblock-operator/api/v1alpha2"
@@ -224,5 +226,79 @@ func TestARemovedNodeTakesNoPlaceInThePortOrder(t *testing.T) {
 	reading, found := matchAtSlot(t, readings, []string{"0"}, 0, 0)
 	if !found || reading.UUID != "running-node" {
 		t.Errorf("slot 0 matched %q (found=%v), want the running node", reading.UUID, found)
+	}
+}
+
+// A node that replaces a removed one is not given the node another object of
+// the worker manages, whichever of the two slots was removed, and it is given
+// the node its own add produces. The ports are the order the control plane
+// hands them out in, so the new node can sit on either side of the other one.
+//
+// Regression: second review of simplyblock-operator#1327. With the removed node
+// left out, the running node moved up to the first place in the port order, and
+// the replacement of slot 0 adopted the node of slot 1.
+func TestAReplacementIsNotGivenTheNodeOfTheWorkersOtherSlot(t *testing.T) {
+	bare := func(reading NodeReading) NodeReading {
+		reading.Socket = nil
+		return reading
+	}
+	asReported := func(reading NodeReading) NodeReading { return reading }
+	for _, shape := range []struct {
+		name      string
+		perSocket int32
+		reading   func(NodeReading) NodeReading
+	}{
+		{"two nodes on one socket", 2, asReported},
+		{"a control plane that reports no socket", 1, bare},
+	} {
+		for replaced := range int32(2) {
+			for _, port := range []int32{4420, 4440} {
+				t.Run(fmt.Sprintf("%s, slot %d, port %d", shape.name, replaced, port), func(t *testing.T) {
+					readings := []NodeReading{
+						shape.reading(removedOn("removed-node", 4422)),
+						shape.reading(onSocket("running-node", 0, 4430)),
+					}
+					r, node, cluster := aMatcher(t, readings)
+					cluster.Spec.StorageNodes = &simplyblockv1alpha2.StorageNodesSpec{
+						NodesPerSocket: ptr.To(shape.perSocket),
+					}
+					if shape.perSocket == 1 {
+						cluster.Spec.StorageNodes.SocketsToUse = []string{"0", "1"}
+					}
+					node.Spec.Slot = ptr.To(replaced)
+					manages(t, r, node, "running", 1-replaced, "running-node", simplyblockv1alpha2.StorageNodePhaseOnline)
+					manages(t, r, node, "removed", replaced, "removed-node", simplyblockv1alpha2.StorageNodePhaseRemoved)
+
+					reading, found, err := r.matchBackendNode(context.Background(), node, cluster)
+					if err != nil || found {
+						t.Fatalf("matched %q (found=%v, err=%v) before its add, want none", reading.UUID, found, err)
+					}
+
+					r.API = backendNodes{readings: append(readings, shape.reading(onSocket("new-node", 0, port)))}
+					reading, found, err = r.matchBackendNode(context.Background(), node, cluster)
+					if err != nil || !found || reading.UUID != "new-node" {
+						t.Fatalf("matched %q (found=%v, err=%v) after its add, want new-node", reading.UUID, found, err)
+					}
+				})
+			}
+		}
+	}
+}
+
+// manages creates another object of the node's worker that has a backend node.
+func manages(
+	t *testing.T, r *StorageNodeReconciler, beside *simplyblockv1alpha2.StorageNode,
+	name string, slot int32, uuid string, phase simplyblockv1alpha2.StorageNodePhase,
+) {
+	t.Helper()
+	other := &simplyblockv1alpha2.StorageNode{
+		ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: beside.Namespace},
+		Spec: simplyblockv1alpha2.StorageNodeSpec{
+			ClusterRef: beside.Spec.ClusterRef, WorkerNode: beside.Spec.WorkerNode, Slot: ptr.To(slot),
+		},
+		Status: simplyblockv1alpha2.StorageNodeStatus{UUID: uuid, Phase: phase},
+	}
+	if err := r.Create(context.Background(), other); err != nil {
+		t.Fatalf("creating node %s: %v", name, err)
 	}
 }

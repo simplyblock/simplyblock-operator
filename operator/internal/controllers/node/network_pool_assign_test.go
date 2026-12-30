@@ -133,6 +133,31 @@ func TestAnExhaustedPoolHoldsTheNodeNamingTheNetwork(t *testing.T) {
 	}
 }
 
+// A removed node keeps its object and the address it had, and its replacement
+// gets that address when the pool has no other.
+//
+// Regression: second review of simplyblock-operator#1327. On a pool sized for
+// the cluster's nodes the replacement waited for an address no one gives back.
+func TestTheAddressOfARemovedNodeIsFreeForItsReplacement(t *testing.T) {
+	r, apiClient, _ := poolWorld(t)
+	for i := range 3 {
+		peer := aPeerHolding(fmt.Sprintf("peer-%d", i), fmt.Sprintf("10.10.10.%d/24", 101+i))
+		if i == 1 {
+			peer.Status.Phase = simplyblockv1alpha2.StorageNodePhaseRemoved
+		}
+		if err := r.Create(context.Background(), peer); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	if _, _, err := runCheck(t, r); err != nil {
+		t.Fatal(err)
+	}
+	if got := assignedOn(t, apiClient); got != "10.10.10.102/24" {
+		t.Errorf("assigned = %q, want the address of the removed node", got)
+	}
+}
+
 // I-46: two nodes that chose at the same moment end with two addresses, and the
 // node whose name sorts later gives its choice up.
 func TestTwoNodesThatChoseTheSameAddressSettleOnTheEarlierName(t *testing.T) {

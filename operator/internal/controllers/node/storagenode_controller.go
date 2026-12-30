@@ -712,7 +712,8 @@ func (r *StorageNodeReconciler) awaitSlot(
 	// same add can still be creating the worker's next node. The tasks do not
 	// say which worker they are for, so any add in flight is waited for here
 	// before a second one is asked for beside the first.
-	if workerHasAnotherNode(node, siblings) && addInFlight(cluster) {
+	adding := addInFlight(cluster)
+	if adding && workerHasAnotherNode(node, siblings) {
 		return stepAwaitingSlot, false, blockedf(AwaitingSlot,
 			"worker %s already has a node, and the node add in flight may be the one creating this node",
 			node.Spec.WorkerNode)
@@ -743,6 +744,11 @@ func (r *StorageNodeReconciler) awaitSlot(
 		}
 		if nodeStep(sibling.Status.Step.State) != stepAwaitingSlot {
 			// Not waiting for a slot yet, so not competing for this one.
+			continue
+		}
+		if adding && workerHasAnotherNode(sibling, siblings) {
+			// Held above until the add in flight is over, so it would leave the
+			// slot it was ranked first for unused.
 			continue
 		}
 		if slices.Contains(holders, sibling.Spec.WorkerNode) {
@@ -898,13 +904,26 @@ func (r *StorageNodeReconciler) resolve(
 	}
 	holder := slotHolderOn(held, node.Spec.WorkerNode)
 	if holder != "" && holder != node.Name {
-		// The add this node waits on is another node's of its worker, which
-		// holds the slot until the add is through and asks again if it gave up.
-		// How long that takes is bounded by that node's steps, so this step's
-		// deadline is moved with them: a node that ran it out while the other
-		// one was still asking would stay failed after the add went through.
-		deadline := metav1.NewTime(time.Now().Add(resolvingDeadline))
-		return stepResolving, false, r.recordStep(ctx, node, stepResolving, &deadline)
+		var other simplyblockv1alpha2.StorageNode
+		if err := r.Get(ctx, types.NamespacedName{Name: holder, Namespace: node.Namespace}, &other); err != nil {
+			return stepResolving, false, fmt.Errorf("read node %s, which holds the slot of worker %s: %w",
+				holder, node.Spec.WorkerNode, err)
+		}
+		if other.Status.UUID == "" {
+			// The add this node waits on is the holder's, which asks again if it
+			// gave up. This step's deadline is moved while the holder's own step
+			// still has time: a node that ran it out while the other one was
+			// asking would stay failed after the add went through.
+			if until, bounded := other.Status.Step.KubeDeadline(); !bounded || !until.After(time.Now()) {
+				return stepResolving, false, nil
+			}
+			deadline := metav1.NewTime(time.Now().Add(resolvingDeadline))
+			return stepResolving, false, r.recordStep(ctx, node, stepResolving, &deadline)
+		}
+		// A holder that has its backend node asks for nothing again, and one the
+		// control plane left in_creation keeps the slot with no step to bound
+		// it. No add is in flight, so this node asks, under the slot that is
+		// held for the worker.
 	}
 
 	r.emit(node, corev1.EventTypeWarning, NodeAddGaveUp, fmt.Sprintf(
@@ -992,6 +1011,12 @@ func (r *StorageNodeReconciler) resolveUUID(
 // lower port never shifts another socket's slots. A control plane that does not
 // report the socket leaves the port order of all the worker's nodes as the only
 // identity there is.
+//
+// A node another object already manages is not in that order, and neither is the
+// slot of the object that manages it: what is matched is the nodes nobody has
+// against the slots that have none. Port order alone gives a replacement the
+// node of the worker's other slot, because the removed node has left the order
+// and the other one has moved up.
 func (r *StorageNodeReconciler) matchBackendNode(
 	ctx context.Context,
 	node *simplyblockv1alpha2.StorageNode,
@@ -1020,26 +1045,46 @@ func (r *StorageNodeReconciler) matchBackendNode(
 		return NodeReading{}, false, nil
 	}
 
-	slot := 0
-	if node.Spec.Slot != nil {
-		slot = int(*node.Spec.Slot)
+	siblings, err := r.clusterNodeObjects(ctx, node)
+	if err != nil {
+		return NodeReading{}, false, err
 	}
+
+	// firstSlot is the slot the order starts at: the first of the node's socket,
+	// or the first of the worker where the socket is not reported.
+	slot := int(slotOf(node))
+	firstSlot := 0
 	if socket, index, ok := slotSocket(cluster, slot); ok && reportsSockets(onWorker) {
 		onWorker = slices.DeleteFunc(onWorker, func(reading NodeReading) bool {
 			return *reading.Socket != socket
 		})
-		slot = index
+		firstSlot = slot - index
+	}
+	position := slot - firstSlot
+	for i := range siblings {
+		sibling := &siblings[i]
+		if sibling.Name == node.Name || sibling.Status.UUID == "" {
+			continue
+		}
+		listed := len(onWorker)
+		onWorker = slices.DeleteFunc(onWorker, func(reading NodeReading) bool {
+			return reading.UUID == sibling.Status.UUID
+		})
+		taken := int(slotOf(sibling))
+		if len(onWorker) < listed && taken >= firstSlot && taken < slot && position > 0 {
+			position--
+		}
 	}
 	slices.SortFunc(onWorker, func(a, b NodeReading) int {
 		return int(a.RPCPort) - int(b.RPCPort)
 	})
 
-	if slot >= len(onWorker) {
+	if position >= len(onWorker) {
 		// The slot's node is not online yet. The worker's other nodes may be,
 		// which is why this is "not found" rather than an error.
 		return NodeReading{}, false, nil
 	}
-	return onWorker[slot], true, nil
+	return onWorker[position], true, nil
 }
 
 // slotSocket renders a slot as the NUMA socket it runs on and its position among
