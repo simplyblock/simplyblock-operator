@@ -155,6 +155,18 @@ func (r *StorageNodeReconciler) writeSlots(
 	return nil
 }
 
+// slotHolderOn names the node that holds the slot taken for a worker, or is
+// empty when none is. One add covers every socket of a worker, so a worker has
+// one slot at most.
+func slotHolderOn(slots []simplyblockv1alpha2.ProvisioningSlot, worker string) string {
+	for _, slot := range slots {
+		if slot.Worker == worker {
+			return slot.Node
+		}
+	}
+	return ""
+}
+
 // slotHolders is the workers currently holding a slot, which is what the
 // FoundationDB rule and the blocked message are phrased over.
 func slotHolders(slots []simplyblockv1alpha2.ProvisioningSlot) []string {
@@ -202,10 +214,19 @@ func rankContenders(
 		}
 		hosts[domain][worker] = true
 	}
+	// A removed node is read in neither loop. It keeps its object, with the
+	// domain it had and the worker it ran on, and the control plane takes that
+	// worker again under another domain: the node that replaces it says which.
 	for i := range nodes {
+		if nodes[i].Status.Phase == simplyblockv1alpha2.StorageNodePhaseRemoved {
+			continue
+		}
 		domainOf[nodes[i].Spec.WorkerNode] = nodes[i].Spec.Config.FailureDomain
 	}
 	for i := range nodes {
+		if nodes[i].Status.Phase == simplyblockv1alpha2.StorageNodePhaseRemoved {
+			continue
+		}
 		if nodes[i].Status.UUID != "" || claimedWorker(&nodes[i]) {
 			count(nodes[i].Spec.WorkerNode)
 		}

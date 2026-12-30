@@ -620,6 +620,48 @@ func TestAMemberIsNotHeldByAnotherMembersNodeThatCannotBeRead(t *testing.T) {
 	}
 }
 
+// A member that waits for a node to leave one of its workers is not through,
+// so the next member's nodes are not created yet.
+func TestAMemberWaitingForALeavingNodeHoldsBackTheNext(t *testing.T) {
+	config, objects := expandedMembers(true)
+	fast := config.Status.Members[0].Cluster
+	leaving := aNodeBuiltOnWorker1("worker-1")
+	leaving.Name, leaving.Spec.ClusterRef = nodeName(fast, "worker-1", 0), fast
+	leaving.Status.Phase = simplyblockv1alpha2.StorageNodePhaseRemoving
+	r := reconcilerFor(t, append(objects, leaving)...)
+
+	if done, err := r.createNodes(context.Background(), config); err != nil || done {
+		t.Fatalf("createNodes = %v, %v, want to wait", done, err)
+	}
+	if owner := nodeOwners(t, r)[secondWorker]; owner != "" {
+		t.Errorf("%s has a node of %s, want none before the first member is through", secondWorker, owner)
+	}
+}
+
+// A member's node can carry a later name of its slot, where the first one is
+// held by a node that moved away. It is told to its member by that name too.
+//
+// Regression: simplyblock-operator#1327 merged with #1318. Only the first name
+// was looked for, so the missing node was nobody's, and a member whose other
+// nodes were all removed would have finished without it.
+func TestAMembersNodeUnderALaterNameThatCannotBeReadIsItsOwn(t *testing.T) {
+	ctx := context.Background()
+	config, objects := expandedMembers(true)
+	dense := config.Status.Members[1].Cluster
+	moved := aNodeBuiltOnWorker1("worker-9")
+	moved.Name, moved.Spec.ClusterRef = nodeName(dense, secondWorker, 0), dense
+	later := nodeNameAt(dense, secondWorker, 0, 1)
+	config.Status.NodeRefs = []string{later}
+	r := reconcilerFor(t, append(objects, moved)...)
+
+	if done, err := r.activateCluster(ctx, config); err != nil || done {
+		t.Fatalf("activateCluster = %v, %v, want to wait", done, err)
+	}
+	if !emitted(r, "StorageNode "+later+" cannot be read") {
+		t.Errorf("no event says that member %s waits for %s", dense, later)
+	}
+}
+
 // A member the document records no node for is not finished by the nodes of
 // the other members, and is not activated on their account either. The check
 // for "every node was removed" counted the whole record, so such a member ended

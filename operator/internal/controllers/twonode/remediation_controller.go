@@ -162,7 +162,9 @@ func (r *RemediationReconciler) fenced(ctx context.Context, node *corev1.Node) (
 		return 0, "", err
 	}
 	idx := slices.IndexFunc(nodes.Items, func(sn simplyblockv1alpha2.StorageNode) bool {
-		return sn.Spec.WorkerNode == node.Name && sn.Status.UUID != ""
+		// A removed node still names the worker its replacement may run on.
+		return sn.Spec.WorkerNode == node.Name && sn.Status.UUID != "" &&
+			sn.Status.Phase != simplyblockv1alpha2.StorageNodePhaseRemoved
 	})
 	if idx < 0 {
 		return 0, "no storage node runs on the node", nil

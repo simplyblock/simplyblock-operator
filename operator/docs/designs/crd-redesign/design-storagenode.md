@@ -879,9 +879,38 @@ today.
 
 The sibling problem is what the `Posting` step also solves. One `POST` adds every
 socket of the worker, so the second socket's object must not post again. It reads
-its sibling's step rather than its `postedAt`: a sibling at `Posting` or beyond
-means the worker has been claimed, and the second object enters `Resolving`
-directly.
+the cluster's node-add slots rather than its sibling's `postedAt`: a slot another
+object holds for the worker means its add is under way, and the second object
+enters `Resolving` directly.
+
+A sibling that has its backend node is no add under way. A node that replaces a
+removed one beside a socket that still runs is owed an add of its own, and it
+queues in `AwaitingSlot` like any other, under the cap and the FoundationDB rule.
+The slot is given back when the first node of an add is through, while the same
+add may still be creating the worker's next one, so with a node add in flight
+anywhere in the cluster such an object holds in `AwaitingSlot` rather than asking
+for a second add beside it. An object the add left out returns from `Resolving` to
+`AwaitingSlot` with a `NodeAddGaveUp` event, because it holds no slot for the add
+it now needs. An object that waits in `Resolving` on another object of its worker
+has its deadline moved while that object's own step still has time. Where that
+object has its backend node and the control plane left the node `in_creation`, the
+waiting object asks again once no node add is in flight.
+
+An object held in `AwaitingSlot` because of the add in flight is not ranked against
+the workers that wait for a slot, so a free slot goes to the next of them. The
+step's deadline is moved while it is held. An object whose slot still has the
+backend node of another object, one that is being removed for example, holds in
+`AwaitingSlot` as well until that node is `Removed`, and is not ranked.
+
+An object that holds a node-add slot already and finds its slot filled this way,
+because a second object for the slot was matched to the node of its add, waits only
+while that add runs. The control plane says so of the task in
+`status.nodeAddTaskID`, which is cleared on entering `Posting`; without a task on
+record any node add in flight counts. Once the add is over the object is `Failed`,
+with a message naming the object that has the node, and its node-add slot is free.
+`Failed` is written before the slot is given back. If the object's slot is empty
+again before its step's deadline, one pass takes it back to `Provisioning`, and a
+later one can take a node-add slot.
 
 **A worker that goes away mid-add is waited for, not counted against.** The
 storage pool's MachineConfig is applied by rebooting the machine, so the first
@@ -904,9 +933,8 @@ adding it twice.
 having claimed its worker, so `nodeProvisioningBudget` stays closed and no second
 worker is handed a configuration change on top of a reboot already running — the
 same reason the cap exists at all. That is also why only the two steps that have
-claimed the worker divert into it: a claimed sibling on the same worker is read as
-an add that already happened and a reason to skip `Posting`, and a node that never
-posted must not be read that way. The steps before the claim wait where they are,
+claimed the worker divert into it: a node that never posted would count as claimed
+with no add behind it. The steps before the claim wait where they are,
 and `AwaitingSlot` declines to take a slot at all while its worker is away, which
 is what stops an add being posted against a machine that cannot answer it.
 
@@ -1003,6 +1031,21 @@ A backend node is matched to a `StorageNode` by the worker's internal IP and its
 port ascending, and position in that list is the socket ordinal, so socket 0 takes
 the lowest port. This is a positional match rather than an identity one, and it
 holds because the ports are assigned in socket order at node-add time.
+
+A backend node in status `removed` is left out of the match. The control plane
+keeps listing it on the worker it ran on, and it fills no slot: a new object for
+the worker is owed a node add, and matched to the removed node it would be
+`Removed` from its first pass. A `StorageNode` in phase `Removed` likewise holds
+no claim on its worker, on the worker's devices, or on the cluster's node-add
+slot.
+
+A backend node that another `StorageNode` manages is left out of the match as
+well, and the slot of that object with it: position is counted among the nodes
+nobody manages and the slots without one. A replacement would otherwise be given
+the node of the worker's other slot, which has moved up to the first position. A
+slot whose node was removed and has no replacement is not counted either. A slot
+no object names is counted, and so is one whose node the control plane does not
+list. An object whose own slot is filled this way is matched to nothing.
 
 Two triggers reach the step. A Secret named `simplyblock-{cluster}-upgrade`
 declares that this deployment is being adopted wholesale, which is the migration
