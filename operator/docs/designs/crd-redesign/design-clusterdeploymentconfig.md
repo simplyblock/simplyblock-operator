@@ -961,6 +961,28 @@ therefore a growth document (§6): the same `spec.clusterRef` and only the node
 sets that would be new. Re-running discovery after every expansion is how a fleet
 is grown without anybody writing a worker list by hand.
 
+**`spec.discover.mode` states what the run drafts for, because `clusterRef` alone
+cannot.** A run without `spec.discover.clusterRef` drafts a new cluster, and that
+is also exactly what a growth run looks like when the field was left out. The
+draft is valid either way, and approving the wrong one makes a second cluster of
+the workers that were to join the first. `mode: New` and `mode: Grow` say which
+was meant, and admission holds the two against each other: `Grow` requires
+`clusterRef`, and `New` refuses it.
+
+| `mode`   | `clusterRef` | The run                                                                                |
+|----------|--------------|----------------------------------------------------------------------------------------|
+| unstated | unstated     | Drafts a new cluster. Beside an existing cluster it warns (`NewClusterBesideExisting`) |
+| unstated | stated       | Drafts a growth document for that cluster                                              |
+| `New`    | unstated     | Drafts a new cluster and does not warn: the second cluster was asked for               |
+| `New`    | stated       | Refused at admission                                                                   |
+| `Grow`   | stated       | Drafts a growth document for that cluster                                              |
+| `Grow`   | unstated     | Refused at admission                                                                   |
+
+The field is optional so that a run written before it existed behaves as it did.
+The warning stays a warning and is not a refusal, for the same reason: a run
+without `mode` beside an existing cluster was valid, and the automatic first run
+(§8.4) and every stored manifest state none.
+
 **`spec.environment` is detected, not asked for.** A distribution leaves
 evidence in several places at once: the labels and annotations its installer puts
 on nodes, the services and API groups only it registers, and the node images it
@@ -2347,6 +2369,16 @@ type DiscoverSpec struct {
 	// +kubebuilder:validation:MaxLength=63
 	// +optional
 	ClusterRef string `json:"clusterRef,omitempty"`
+
+	// Mode states what the run drafts for: New, a cluster of its own, or
+	// Grow, more workers for the cluster clusterRef names. Stated, it is
+	// checked against clusterRef when the run is created: Grow requires
+	// clusterRef, and New refuses it. Unstated, clusterRef alone decides, and
+	// a run that drafts a new cluster in a namespace that already holds one
+	// says so in a warning, which New leaves out.
+	// +kubebuilder:validation:Enum=New;Grow
+	// +optional
+	Mode DiscoverMode `json:"mode,omitempty"`
 }
 
 // OperatorOpsSpec is one operation to perform against the operator itself.
