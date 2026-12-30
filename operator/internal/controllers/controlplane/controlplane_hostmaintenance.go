@@ -36,7 +36,7 @@ import (
 	"github.com/simplyblock/simplyblock-operator/internal/utils"
 )
 
-// +kubebuilder:rbac:groups="",resources=nodes,verbs=get;list;watch;patch
+// +kubebuilder:rbac:groups="",resources=nodes,verbs=get;list;watch
 
 // windowName is the window of a control plane for a worker: the control
 // plane's name, `-maintenance-`, and the first eight hex digits of the

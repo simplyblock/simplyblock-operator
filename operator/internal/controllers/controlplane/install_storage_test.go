@@ -498,6 +498,38 @@ func TestAHolderThatCannotBeLabeledHoldsThePluginBack(t *testing.T) {
 	if n := tr.wrote("DaemonSet"); n != 0 {
 		t.Fatalf("%d writes of the plugin's DaemonSet before its holder was labeled", n)
 	}
+	if tr.wrote("CSIDriver") == 0 {
+		t.Fatal("the rest of the driver was not applied: the label decides only the DaemonSet")
+	}
+}
+
+// A steady-state pass with a holder it cannot label leaves the plugin's
+// DaemonSet as it is and applies the database and the API all the same: they
+// do not depend on the label, and a node the API server will not patch must
+// not freeze them. The pass returns the failure at its end, so it is retried
+// (U-240).
+func TestAHolderThatCannotBeLabeledDoesNotStopTheSteadyStatePass(t *testing.T) {
+	cp := localClassControlPlane()
+	cp.Spec.Source.Local.NodeSelector = map[string]string{"role": "cp"}
+	r, tr := storageReconciler(t, cp, vanillaNode, heldVolume("pvc-1", "old-worker"), labeledNode("old-worker", nil))
+	r.Client = interceptor.NewClient(r.Client.(client.WithWatch), interceptor.Funcs{
+		Patch: func(ctx context.Context, c client.WithWatch, obj client.Object, p client.Patch, opts ...client.PatchOption) error {
+			if _, ok := obj.(*corev1.Node); ok {
+				return errors.New("a policy refuses label changes on nodes")
+			}
+			return c.Patch(ctx, obj, p, opts...)
+		},
+	})
+	err := r.applyEverything(context.Background(), cp)
+	if !errors.Is(err, errHolderNotLabeled) {
+		t.Fatalf("err = %v, want the holder that was not labeled, returned at the end of the pass", err)
+	}
+	if n := tr.wrote("DaemonSet"); n != 0 {
+		t.Fatalf("%d writes of the plugin's DaemonSet before its holder was labeled", n)
+	}
+	if tr.wrote("FoundationDBCluster") == 0 || tr.wrote("Deployment") == 0 {
+		t.Fatalf("writes = %v, want the database and the API applied in the same pass", tr.writes)
+	}
 }
 
 // A holder whose Node is gone is passed over: no plugin can run there, and the
@@ -583,12 +615,20 @@ func claimOfClass(class string) *corev1.PersistentVolumeClaim {
 	}
 }
 
-// The label stays on a node with no PV left while a pod there still names a
-// claim of the driver's class or a claim that is gone: its volume can still
-// be mounted, and the plugin has to be there to unmount it. A pod on another
-// class's claim, and a pod on another node, hold nothing (U-239).
+// The label stays on a node with no PV left while a pod that has not ended
+// still names a claim of the driver's class, or a claim that is gone in the
+// control plane's namespace: its volume can still be mounted, and the plugin
+// has to be there to unmount it. A pod that has ended, a gone claim in a
+// namespace the driver does not serve, another class's claim, and a pod on
+// another node hold nothing (U-239).
 func TestTheHolderLabelStaysWhileAPodStillUsesAVolume(t *testing.T) {
 	holder := map[string]string{LabelLocalStorageHolder: ""}
+	ended := func(pod *corev1.Pod, phase corev1.PodPhase) *corev1.Pod {
+		pod.Status.Phase = phase
+		return pod
+	}
+	elsewhere := podClaiming("other-0", "old-worker")
+	elsewhere.Namespace = "another-namespace"
 	for name, tc := range map[string]struct {
 		objs []client.Object
 		want bool
@@ -596,6 +636,11 @@ func TestTheHolderLabelStaysWhileAPodStillUsesAVolume(t *testing.T) {
 		"a pod on a claim of the class": {[]client.Object{
 			podClaiming("prometheus-0", "old-worker"), claimOfClass(LocalStorageClassName)}, true},
 		"a pod on a claim that is gone": {[]client.Object{podClaiming("prometheus-0", "old-worker")}, true},
+		"an evicted pod on a claim of the class": {[]client.Object{
+			ended(podClaiming("prometheus-0", "old-worker"), corev1.PodFailed), claimOfClass(LocalStorageClassName)}, false},
+		"a finished pod on a claim that is gone": {[]client.Object{
+			ended(podClaiming("job-x", "old-worker"), corev1.PodSucceeded)}, false},
+		"a gone claim in a namespace the driver does not serve": {[]client.Object{elsewhere}, false},
 		"a pod on another class's claim": {[]client.Object{
 			podClaiming("other-0", "old-worker"), claimOfClass("gp3")}, false},
 		"a pod on another node": {[]client.Object{
@@ -604,14 +649,29 @@ func TestTheHolderLabelStaysWhileAPodStillUsesAVolume(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			cp := localClassControlPlane()
-			r, _ := storageReconciler(t, append(tc.objs, cp, labeledNode("old-worker", holder))...)
+			r, tr := storageReconciler(t, append(tc.objs, cp, labeledNode("old-worker", holder))...)
 			if err := r.applyLocalStorage(context.Background(), cp); err != nil {
 				t.Fatal(err)
 			}
 			if got := isHolder(t, r, "old-worker"); got != tc.want {
 				t.Fatalf("holder label = %v, want %v", got, tc.want)
 			}
+			if n := tr.read("PodList"); n != 1 {
+				t.Fatalf("%d lists of the pods in one pass, want one", n)
+			}
 		})
+	}
+}
+
+// A pass in which no label can come off reads no pods (U-241).
+func TestAPassWithNoFormerHolderReadsNoPods(t *testing.T) {
+	cp := localClassControlPlane()
+	r, tr := storageReconciler(t, cp, heldVolume("pvc-1", "old-worker"), labeledNode("old-worker", nil))
+	if err := r.applyLocalStorage(context.Background(), cp); err != nil {
+		t.Fatal(err)
+	}
+	if n := tr.read("PodList"); n != 0 {
+		t.Fatalf("%d lists of the pods with no former holder, want none", n)
 	}
 }
 

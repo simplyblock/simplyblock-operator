@@ -72,12 +72,18 @@ func (r *ControlPlaneReconciler) applyLocalStorage(ctx context.Context, cp *simp
 	if err != nil {
 		return err
 	}
-	if err := r.labelVolumeHolders(ctx, cp, holders); err != nil {
-		return err
-	}
+	unlabeled := r.labelVolumeHolders(ctx, cp, holders)
 	objects, err := localStorageObjects(cp, r.OpenShift)
 	if err != nil {
 		return err
+	}
+	if unlabeled != nil {
+		// Everything of the driver but the DaemonSet is written: the label
+		// decides nothing else.
+		objects = slices.DeleteFunc(objects, func(obj client.Object) bool {
+			_, plugin := obj.(*appsv1.DaemonSet)
+			return plugin
+		})
 	}
 	// The key exists before the plugin that encrypts with it is applied.
 	if err := ensureLocalStorageKEK(ctx, r.Client, cp); err != nil {
@@ -89,9 +95,19 @@ func (r *ControlPlaneReconciler) applyLocalStorage(ctx context.Context, cp *simp
 	if err := unmarkLocalStorageClassDefault(ctx, r.Client); err != nil {
 		return err
 	}
+	if unlabeled != nil {
+		return fmt.Errorf("%w, so the storage plugin's DaemonSet was left as it is: %w", errHolderNotLabeled, unlabeled)
+	}
 	r.unlabelFormerHolders(ctx, holders)
 	return nil
 }
+
+// errHolderNotLabeled marks the one failure of applyLocalStorage that holds
+// back nothing but the plugin's DaemonSet. Its callers go on with the rest of
+// their pass and return it at the end, so the pass is retried: the database
+// and the API do not depend on the label, and a node the API server will not
+// patch for hours must not freeze them.
+var errHolderNotLabeled = errors.New("a node holding a volume of the control plane could not be labeled as a holder")
 
 // localStorageVolumeNodes is every node holding a PV of the driver, read from
 // the PV's node affinity.
@@ -117,6 +133,8 @@ func localStorageVolumeNode(pv *corev1.PersistentVolume) string {
 	}
 	return volumeNode(pv)
 }
+
+// +kubebuilder:rbac:groups="",resources=nodes,verbs=get;list;watch;patch
 
 // labelVolumeHolders puts the holder label on every node that holds a volume
 // and does not carry it. A holder whose Node is gone is passed over: no plugin
@@ -204,18 +222,19 @@ func (r *ControlPlaneReconciler) unlabelFormerHolders(ctx context.Context, holde
 		logger.Info("the nodes labeled as holders of the control plane's volumes could not be listed", "error", err.Error())
 		return
 	}
-	for i := range labeled.Items {
-		node := &labeled.Items[i]
-		if slices.Contains(holders, node.Name) {
-			continue
-		}
-		used, err := r.podStillUsesLocalStorage(ctx, node.Name)
-		if err != nil {
-			logger.Info("keeping the holder label of a node whose pods could not be read",
-				"node", node.Name, "error", err.Error())
-			continue
-		}
-		if used {
+	former := slices.DeleteFunc(labeled.Items, func(node corev1.Node) bool { return slices.Contains(holders, node.Name) })
+	if len(former) == 0 {
+		return
+	}
+	// Read once for the pass, and only when a label may come off.
+	inUse, err := r.nodesWhosePodsUseLocalStorage(ctx)
+	if err != nil {
+		logger.Info("keeping the holder labels of nodes whose pods could not be read", "error", err.Error())
+		return
+	}
+	for i := range former {
+		node := &former[i]
+		if inUse[node.Name] {
 			continue
 		}
 		base := node.DeepCopy()
@@ -232,24 +251,35 @@ func (r *ControlPlaneReconciler) unlabelFormerHolders(ctx context.Context, holde
 	}
 }
 
-// podStillUsesLocalStorage reports whether a pod on the node still names a
-// claim of the driver's class, or a claim that is gone.
+// nodesWhosePodsUseLocalStorage is the nodes where a running pod can still
+// have a volume of the driver mounted after its PV is gone.
 //
-// A PV can be deleted while its volume is still mounted: the claim's
-// protection stops counting a pod once it has failed or succeeded, as an
-// evicted pod has, and the driver deletes a directory volume that is still
-// bind-mounted. The pod's object stays until the kubelet has unmounted its
-// volumes, and the plugin has to be on the node for that. A claim that is
-// gone cannot say whose it was, so it counts. A pod deleted without a grace
-// period leaves no object to read and is not seen here.
-func (r *ControlPlaneReconciler) podStillUsesLocalStorage(ctx context.Context, nodeName string) (bool, error) {
+// A PV can be deleted while its volume is still mounted: the driver deletes a
+// directory volume that is still bind-mounted, and a claim deleted with its
+// protection removed takes the PV with it. The pod's object stays until the
+// kubelet has unmounted its volumes, and the plugin has to be on the node for
+// that.
+//
+// A pod counts when it has not ended and names a claim of the driver's class.
+// A claim that is gone cannot say whose it was, so it counts only in the
+// namespace of a control plane on the driver, the one namespace the driver
+// serves (design-controlplane-storage.md §5.5). A pod that has ended holds
+// nothing: the kubelet unmounts its volumes at once, and its object can stay
+// for weeks. A pod deleted without a grace period leaves no object to read.
+func (r *ControlPlaneReconciler) nodesWhosePodsUseLocalStorage(ctx context.Context) (map[string]bool, error) {
+	served := map[string]bool{}
+	for _, request := range r.localStorageRequests(ctx) {
+		served[request.Namespace] = true
+	}
 	var pods corev1.PodList
 	if err := r.List(ctx, &pods); err != nil {
-		return false, fmt.Errorf("listing pods: %w", err)
+		return nil, fmt.Errorf("listing pods: %w", err)
 	}
+	nodes := map[string]bool{}
 	for i := range pods.Items {
 		pod := &pods.Items[i]
-		if pod.Spec.NodeName != nodeName {
+		ended := pod.Status.Phase == corev1.PodSucceeded || pod.Status.Phase == corev1.PodFailed
+		if pod.Spec.NodeName == "" || ended || nodes[pod.Spec.NodeName] {
 			continue
 		}
 		for _, volume := range pod.Spec.Volumes {
@@ -258,17 +288,18 @@ func (r *ControlPlaneReconciler) podStillUsesLocalStorage(ctx context.Context, n
 			}
 			var claim corev1.PersistentVolumeClaim
 			key := client.ObjectKey{Namespace: pod.Namespace, Name: volume.PersistentVolumeClaim.ClaimName}
-			switch err := r.Get(ctx, key, &claim); {
+			err := r.Get(ctx, key, &claim)
+			switch {
 			case apierrors.IsNotFound(err):
-				return true, nil
+				nodes[pod.Spec.NodeName] = nodes[pod.Spec.NodeName] || served[pod.Namespace]
 			case err != nil:
-				return false, fmt.Errorf("reading claim %s of pod %s: %w", key, pod.Name, err)
+				return nil, fmt.Errorf("reading claim %s of pod %s: %w", key, pod.Name, err)
 			case ptr.Deref(claim.Spec.StorageClassName, "") == LocalStorageClassName:
-				return true, nil
+				nodes[pod.Spec.NodeName] = true
 			}
 		}
 	}
-	return false, nil
+	return nodes, nil
 }
 
 // localStorageRequests is one request for each control plane whose volumes are
@@ -276,6 +307,8 @@ func (r *ControlPlaneReconciler) podStillUsesLocalStorage(ctx context.Context, n
 func (r *ControlPlaneReconciler) localStorageRequests(ctx context.Context) []reconcile.Request {
 	var planes simplyblockv1alpha2.ControlPlaneList
 	if err := r.List(ctx, &planes); err != nil {
+		log.FromContext(ctx).V(1).Info("the control planes could not be listed, so none is woken for the storage driver",
+			"error", err.Error())
 		return nil
 	}
 	var requests []reconcile.Request
@@ -411,12 +444,19 @@ func (r *ControlPlaneReconciler) nodesWithRoom(ctx context.Context, namespace st
 }
 
 // applyStorageOrReport applies the local storage driver, and on failure warns
-// and reports the API server's message in the control plane's status.
+// and reports the API server's message in the control plane's status. A holder
+// that could not be labeled warns and holds the install back no further: only
+// the plugin's DaemonSet was left as it is, and every later pass applies the
+// driver again.
 func (r *ControlPlaneReconciler) applyStorageOrReport(ctx context.Context, cp *simplyblockv1alpha2.ControlPlane) error {
 	err := r.applyLocalStorage(ctx, cp)
 	if err == nil {
 		return nil
 	}
 	r.emit(cp, corev1.EventTypeWarning, ControlPlaneStorageUnavailable, err.Error())
+	if errors.Is(err, errHolderNotLabeled) {
+		log.FromContext(ctx).Info("going on with the install without writing the storage plugin's DaemonSet", "error", err.Error())
+		return nil
+	}
 	return errors.Join(err, r.report(ctx, cp, simplyblockv1alpha2.ControlPlanePhaseInstalling, err.Error()))
 }
