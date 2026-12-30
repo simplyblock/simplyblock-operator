@@ -84,9 +84,9 @@ const (
 // before the class it reserves, so a claim naming the class is never admitted
 // unreserved.
 func localStorageObjects(
-	cp *simplyblockv1alpha2.ControlPlane, openShift bool, volumeNodes []string,
+	cp *simplyblockv1alpha2.ControlPlane, openShift bool,
 ) ([]client.Object, error) {
-	ds, err := localStorageDaemonSet(cp, volumeNodes)
+	ds, err := localStorageDaemonSet(cp)
 	if err != nil {
 		return nil, err
 	}
@@ -282,7 +282,7 @@ func localStoragePolicyBinding(controlPlaneNamespace string) *admissionregistrat
 
 // localStorageDaemonSet runs the plugin on every node a claim of the class can
 // be scheduled to, and on every node still holding one of its volumes (§6.2).
-func localStorageDaemonSet(cp *simplyblockv1alpha2.ControlPlane, volumeNodes []string) (*appsv1.DaemonSet, error) {
+func localStorageDaemonSet(cp *simplyblockv1alpha2.ControlPlane) (*appsv1.DaemonSet, error) {
 	plugin, err := ownimage.SiblingOfOperator(csiDriverRepository)
 	if err != nil {
 		return nil, fmt.Errorf("choose the control plane's storage driver image: %w", err)
@@ -291,7 +291,7 @@ func localStorageDaemonSet(cp *simplyblockv1alpha2.ControlPlane, volumeNodes []s
 	spec := corev1.PodSpec{
 		ServiceAccountName: localStorageName,
 		PriorityClassName:  "system-node-critical",
-		Affinity:           localStorageAffinity(cp, volumeNodes),
+		Affinity:           localStorageAffinity(cp),
 		Tolerations:        localStorageTolerations(cp),
 		Containers: []corev1.Container{
 			localStoragePlugin(cp, image(plugin)),
@@ -454,10 +454,14 @@ func localStorageRegistrar() corev1.Container {
 }
 
 // localStorageAffinity is the union of the FoundationDB processes' placement
-// and the control plane's own, plus the nodes holding a volume of the driver.
-// Either placement being unconstrained means every node, and then there is no
-// affinity at all.
-func localStorageAffinity(cp *simplyblockv1alpha2.ControlPlane, volumeNodes []string) *corev1.Affinity {
+// and the control plane's own, plus the nodes labeled as holding a volume of
+// the driver. Either placement being unconstrained means every node, and then
+// there is no affinity at all.
+//
+// The holders share one fixed term on their label. Naming them in the
+// template would change it with every holder that comes or goes, and a
+// changed template restarts the plugin on every node.
+func localStorageAffinity(cp *simplyblockv1alpha2.ControlPlane) *corev1.Affinity {
 	controlPlane, fdb := cp.Spec.Source.Local.NodeSelector, foundationDBNodeSelector(cp)
 	if len(controlPlane) == 0 || len(fdb) == 0 {
 		return nil
@@ -466,12 +470,9 @@ func localStorageAffinity(cp *simplyblockv1alpha2.ControlPlane, volumeNodes []st
 	if !maps.Equal(controlPlane, fdb) {
 		terms = append(terms, selectorTerm(fdb))
 	}
-	if len(volumeNodes) > 0 {
-		names := slices.Compact(slices.Sorted(slices.Values(volumeNodes)))
-		terms = append(terms, corev1.NodeSelectorTerm{MatchFields: []corev1.NodeSelectorRequirement{{
-			Key: "metadata.name", Operator: corev1.NodeSelectorOpIn, Values: names,
-		}}})
-	}
+	terms = append(terms, corev1.NodeSelectorTerm{MatchExpressions: []corev1.NodeSelectorRequirement{{
+		Key: LabelLocalStorageHolder, Operator: corev1.NodeSelectorOpExists,
+	}}})
 	return &corev1.Affinity{NodeAffinity: &corev1.NodeAffinity{
 		RequiredDuringSchedulingIgnoredDuringExecution: &corev1.NodeSelector{NodeSelectorTerms: terms},
 	}}

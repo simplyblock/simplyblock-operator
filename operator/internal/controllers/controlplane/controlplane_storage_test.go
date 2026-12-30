@@ -31,10 +31,10 @@ import (
 
 const testOperatorImage = "quay.io/simplyblock-io/simplyblock-operator:v26.4.0"
 
-func storageDaemonSetFor(t *testing.T, cp *simplyblockv1alpha2.ControlPlane, volumeNodes ...string) *appsv1.DaemonSet {
+func storageDaemonSetFor(t *testing.T, cp *simplyblockv1alpha2.ControlPlane) *appsv1.DaemonSet {
 	t.Helper()
 	t.Setenv(ownimage.Env, testOperatorImage)
-	ds, err := localStorageDaemonSet(cp, volumeNodes)
+	ds, err := localStorageDaemonSet(cp)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -72,8 +72,8 @@ func placedControlPlane(cpSelector, fdbSelector map[string]string) *simplyblockv
 func TestThePluginRunsWhereEitherPlacementRuns(t *testing.T) { // U-48
 	cp := placedControlPlane(map[string]string{"role": "cp"}, map[string]string{"role": "fdb"})
 	terms := requiredTerms(storageDaemonSetFor(t, cp))
-	if len(terms) != 2 {
-		t.Fatalf("terms = %+v, want one per placement", terms)
+	if len(terms) != 3 {
+		t.Fatalf("terms = %+v, want one per placement and the holders' term", terms)
 	}
 	want := []corev1.NodeSelectorRequirement{{Key: "role", Operator: corev1.NodeSelectorOpIn, Values: []string{"cp"}}}
 	if !reflect.DeepEqual(terms[0].MatchExpressions, want) {
@@ -98,27 +98,29 @@ func TestAnUnconstrainedPlacementPlacesThePluginEverywhere(t *testing.T) { // U-
 	// The FoundationDB processes fall back to the control plane's selector when
 	// they have none, so that alone constrains both, and one term serves both.
 	cp := placedControlPlane(map[string]string{"role": "cp"}, nil)
-	if terms := requiredTerms(storageDaemonSetFor(t, cp)); len(terms) != 1 {
-		t.Fatalf("terms = %+v, want the control plane's selector once", terms)
+	if terms := requiredTerms(storageDaemonSetFor(t, cp)); len(terms) != 2 {
+		t.Fatalf("terms = %+v, want the control plane's selector once and the holders' term", terms)
 	}
 }
 
+// The holders share one term on their label, which names no node: holders come
+// and go without a change to the pod template, and so without a restart of the
+// plugin on every node.
 func TestNodesHoldingVolumesKeepThePlugin(t *testing.T) { // U-50
 	cp := placedControlPlane(map[string]string{"role": "cp"}, map[string]string{"role": "fdb"})
-	terms := requiredTerms(storageDaemonSetFor(t, cp, "worker-2", "worker-1", "worker-2"))
+	terms := requiredTerms(storageDaemonSetFor(t, cp))
 	if len(terms) != 3 {
-		t.Fatalf("terms = %+v, want the two placements and the volume holders", terms)
+		t.Fatalf("terms = %+v, want the two placements and the holders' term", terms)
 	}
 	want := []corev1.NodeSelectorRequirement{{
-		Key: "metadata.name", Operator: corev1.NodeSelectorOpIn, Values: []string{"worker-1", "worker-2"},
+		Key: LabelLocalStorageHolder, Operator: corev1.NodeSelectorOpExists,
 	}}
-	if !reflect.DeepEqual(terms[2].MatchFields, want) {
-		t.Fatalf("holder term = %+v, want %+v", terms[2].MatchFields, want)
+	if got := terms[2]; !reflect.DeepEqual(got.MatchExpressions, want) {
+		t.Fatalf("holders' term = %+v, want only %+v", got, want)
 	}
-
-	for _, term := range requiredTerms(storageDaemonSetFor(t, cp)) {
+	for _, term := range terms {
 		if len(term.MatchFields) > 0 {
-			t.Fatalf("a holder term without volumes: %+v", term)
+			t.Fatalf("a term naming a node: %+v", term)
 		}
 	}
 }
@@ -236,7 +238,7 @@ func TestThePluginImageIsTheOperatorsDriverSibling(t *testing.T) { // U-54
 	}
 
 	t.Setenv(ownimage.Env, "")
-	_, err := localStorageDaemonSet(localControlPlane(), nil)
+	_, err := localStorageDaemonSet(localControlPlane())
 	if err == nil || !strings.Contains(err.Error(), ownimage.Env) {
 		t.Fatalf("err = %v, want one naming %s", err, ownimage.Env)
 	}
@@ -319,7 +321,7 @@ func TestThePolicyExemptsOnlyTheControlPlanesNamespace(t *testing.T) { // U-59
 func TestTheSCCBindingIsBuiltOnOpenShiftOnly(t *testing.T) { // U-60
 	t.Setenv(ownimage.Env, testOperatorImage)
 	for _, openShift := range []bool{false, true} {
-		objects, err := localStorageObjects(localControlPlane(), openShift, nil)
+		objects, err := localStorageObjects(localControlPlane(), openShift)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -340,7 +342,7 @@ func TestTheSCCBindingIsBuiltOnOpenShiftOnly(t *testing.T) { // U-60
 
 func TestThePolicyIsAppliedBeforeTheClass(t *testing.T) {
 	t.Setenv(ownimage.Env, testOperatorImage)
-	objects, err := localStorageObjects(localControlPlane(), false, nil)
+	objects, err := localStorageObjects(localControlPlane(), false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -413,7 +415,7 @@ func TestThePluginIsPulledLikeTheControlPlane(t *testing.T) {
 func TestThePluginRunsInTheControlPlanesNamespace(t *testing.T) {
 	t.Setenv(ownimage.Env, testOperatorImage)
 	cp := localControlPlane()
-	objects, err := localStorageObjects(cp, true, nil)
+	objects, err := localStorageObjects(cp, true)
 	if err != nil {
 		t.Fatal(err)
 	}
