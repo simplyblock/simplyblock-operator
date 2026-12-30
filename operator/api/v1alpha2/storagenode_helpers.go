@@ -15,6 +15,10 @@ package v1alpha2
 // spelling and not an API enum: status.status carries its vocabulary through.
 const StorageNodeStatusInCreation = "in_creation"
 
+// StorageNodeStatusRemoved is the lifecycle the control plane reports for a node
+// it has removed.
+const StorageNodeStatusRemoved = "removed"
+
 // AddFinished reports whether the add of this node is over.
 //
 // A node with no UUID has not been created at all, and one the control plane
@@ -77,6 +81,10 @@ func (n *StorageNode) AddUnfinished() bool {
 //
 // A node that is being removed or deleted still holds its place, because its
 // backend node is on the worker until the control plane is through with it.
+//
+// The phase is written from the control plane's status. The status is asked as
+// well, because an object converted from v1alpha1 has no phase before its first
+// sync.
 func (n *StorageNode) HoldsWorker() bool {
-	return n.Status.Phase != StorageNodePhaseRemoved
+	return n.Status.Phase != StorageNodePhaseRemoved && n.Status.Status != StorageNodeStatusRemoved
 }

@@ -57,6 +57,26 @@ func TestStorageNodeReadsItsClusterFromTheControllerOwner(t *testing.T) {
 	}
 }
 
+// A removed node stored as v1alpha1 has no phase to convert, and holds no worker
+// from its first read on.
+//
+// Regression: review of simplyblock-operator#1348.
+func TestARemovedStorageNodeHoldsNoWorkerOnceConverted(t *testing.T) {
+	stored := &StorageNode{
+		ObjectMeta: metav1.ObjectMeta{Name: "production-7f3a9c", Namespace: "simplyblock"},
+		Spec:       StorageNodeSpec{StorageNodeSetRef: "rack-a", WorkerNode: "worker-3"},
+		Status:     StorageNodeStatus{UUID: "node-uuid", Status: v1alpha2.StorageNodeStatusRemoved},
+	}
+
+	var hub v1alpha2.StorageNode
+	if err := stored.ConvertTo(&hub); err != nil {
+		t.Fatalf("ConvertTo: %v", err)
+	}
+	if hub.Status.Phase != "" || hub.HoldsWorker() {
+		t.Errorf("phase %q, holds its worker: %v, want no phase and no worker", hub.Status.Phase, hub.HoldsWorker())
+	}
+}
+
 // A node that has not been reparented yet converts with an empty cluster rather
 // than failing. The object stays readable, which is what a read during an upgrade
 // needs, and the field is Required so the next write of it is refused until the

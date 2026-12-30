@@ -34,6 +34,18 @@ func TestOnlyARemovedNodeHoldsNoWorker(t *testing.T) {
 	}
 }
 
+// An object converted from v1alpha1 has the control plane's status and no phase
+// until its first sync.
+//
+// Regression: review of simplyblock-operator#1348. Only the phase was asked, and
+// such a node counted as holding the worker it was removed from.
+func TestANodeWithTheRemovedStatusAndNoPhaseHoldsNoWorker(t *testing.T) {
+	node := &StorageNode{Status: StorageNodeStatus{Status: StorageNodeStatusRemoved, UUID: "node-uuid"}}
+	if node.HoldsWorker() {
+		t.Error("a node the control plane reports as removed holds its worker, want it to hold nothing")
+	}
+}
+
 // A node being deleted still has its backend node on the worker.
 func TestANodeBeingDeletedStillHoldsItsWorker(t *testing.T) {
 	now := metav1.Now()
@@ -50,13 +62,13 @@ func TestANodeBeingDeletedStillHoldsItsWorker(t *testing.T) {
 // stored beside it, compared with removed.
 var removedCompared = regexp.MustCompile(
 	`Status\.Phase\s*[!=]=\s*(\w+\.)?StorageNodePhaseRemoved|` +
-		`Status\.Status\s*[!=]=\s*(\w+\.)?[Nn]odeStatusRemoved`)
+		`Status\.Status\s*[!=]=\s*(\w+\.)?(Storage)?[Nn]odeStatusRemoved\b`)
 
 // removedComparedOnPurpose lists the files that compare the phase themselves,
 // with how often and why. Anything else asks HoldsWorker.
 var removedComparedOnPurpose = map[string]int{
-	// The method itself.
-	"api/v1alpha2/storagenode_helpers.go": 1,
+	// The method itself, which asks the phase and the status.
+	"api/v1alpha2/storagenode_helpers.go": 2,
 	// syncStatus keeps a removed object removed when its record is deleted.
 	// That is about what the object is, not about what it holds.
 	"internal/controllers/node/storagenode_controller.go": 1,

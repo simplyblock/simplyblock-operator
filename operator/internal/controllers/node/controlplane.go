@@ -149,7 +149,7 @@ const (
 	nodeStatusMigratingDevices = "migrating_devices"
 	nodeStatusMigratingLvols   = "migrating_lvols"
 	nodeStatusInRemoval        = "in_removal"
-	nodeStatusRemoved          = "removed"
+	nodeStatusRemoved          = simplyblockv1alpha2.StorageNodeStatusRemoved
 	nodeStatusRemovedFailed    = "removed_failed"
 )
 
