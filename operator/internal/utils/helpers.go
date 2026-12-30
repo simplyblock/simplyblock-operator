@@ -225,3 +225,25 @@ func IsUUID(s string) bool {
 func ShellQuote(s string) string {
 	return "'" + strings.ReplaceAll(s, "'", "'\\''") + "'"
 }
+
+// ClusterActivated reports whether a status of the control plane is one only
+// an activation brings a cluster to: active, degraded, read_only, and the
+// in_expansion and in_shrink a node add or removal holds an activated cluster
+// at (sbcli Cluster.STATUS_*).
+//
+// It is what an Activate operation skips its call on and what it completes on,
+// so that the two agree on when an activation is done, and what a deployment
+// document asks for no activation on. The control plane refuses an Activate
+// only on an active cluster, without force (cluster_ops._cluster_activate),
+// and runs the re-activation on every other status, so this list rather than
+// the control plane is what keeps a serving cluster from being activated
+// again. Suspended and unready are the statuses an activation starts from, and
+// in_activation is an attempt running.
+func ClusterActivated(status string) bool {
+	switch status {
+	case ClusterStatusActive, ClusterStatusDegraded, ClusterStatusReadOnly,
+		ClusterStatusInExpansion, ClusterStatusInShrink:
+		return true
+	}
+	return false
+}

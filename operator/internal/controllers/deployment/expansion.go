@@ -23,9 +23,12 @@ package deployment
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 	"slices"
 	"sort"
+	"strings"
 	"time"
 
 	corev1 "k8s.io/api/core/v1"
@@ -229,29 +232,95 @@ func (r *ClusterDeploymentConfigReconciler) createCluster(
 // this deployment made that never came up is one it must not pass over.
 //
 // The activation is a StorageClusterOps like any other, raised by name so that
-// re-entering the step finds the one it raised rather than asking twice. What
-// happens to it afterward is that operation's business; this document has
-// described a deployment and asked for it, which is where its own job ends.
+// re-entering the step finds the one it raised rather than asking twice. The
+// name is the document's and the cluster's (activationRequestName), so each
+// document of a cluster has a request of its own. What happens to it afterward
+// is that operation's business; this document has described a deployment and
+// asked for it, which is where its own job ends.
 func (r *ClusterDeploymentConfigReconciler) activateCluster(
 	ctx context.Context, config *simplyblockv1alpha2.ClusterDeploymentConfig,
 ) (bool, error) {
+	done, _, _, err := r.activateTargets(ctx, config)
+	return done, err
+}
+
+// activateTargets is activateCluster, and also reports for how many of the
+// document's clusters it asked for the activation, and how many clusters it
+// has. A cluster it asked nothing for is one that is activated already, or one
+// whose nodes of this document were all removed.
+//
+// The step says so itself because nothing read afterward can: the request this
+// pass created is not in the cache yet (second review of
+// simplyblock-operator#1318).
+func (r *ClusterDeploymentConfigReconciler) activateTargets(
+	ctx context.Context, config *simplyblockv1alpha2.ClusterDeploymentConfig,
+) (bool, int, int, error) {
 	if config.Status.ClusterRef == "" {
-		return false, refusef(ClusterNotFound,
+		return false, 0, 0, refusef(ClusterNotFound,
 			"the document records no cluster to activate")
 	}
 	targets, err := r.expansionTargets(ctx, config)
 	if err != nil {
-		return false, err
+		return false, 0, 0, err
 	}
-	done := true
+	done, asked := true, 0
 	for _, target := range targets {
-		activated, err := r.activateTarget(ctx, config, target.cluster)
+		activated, own, err := r.activateTarget(ctx, config, target, len(targets) == 1)
 		if err != nil {
-			return false, err
+			return false, 0, 0, err
 		}
 		done = done && activated
+		if own {
+			asked++
+		}
 	}
-	return done, nil
+	return done, asked, len(targets), nil
+}
+
+// eachNodeSlot visits every slot the document's node sets ask for in a cluster:
+// each worker of each group, once for every slot a worker of the cluster has.
+// It is the one place that says which nodes a document builds, so the step
+// that creates them and the step that asks which of them are a member's cannot
+// come to differ. A visit that returns an error ends the walk with it.
+func eachNodeSlot(
+	config *simplyblockv1alpha2.ClusterDeploymentConfig,
+	cluster *simplyblockv1alpha2.StorageCluster,
+	visit func(set simplyblockv1alpha2.NodeSet, group simplyblockv1alpha2.NodeGroup, worker string, slot int32) error,
+) error {
+	for _, set := range config.Spec.NodeSets {
+		for _, group := range set.Groups {
+			for _, worker := range group.Workers {
+				for slot := int32(0); slot < slotsPerWorker(cluster); slot++ {
+					if err := visit(set, group, worker, slot); err != nil {
+						return err
+					}
+				}
+			}
+		}
+	}
+	return nil
+}
+
+// nodeNamesOf is the names of the nodes the document builds for one of its
+// clusters, over the slots createNodesFor creates them for. It is how a node on the
+// document's record whose object cannot be read is told to a member: the
+// object would have said, and it is not there.
+func (r *ClusterDeploymentConfigReconciler) nodeNamesOf(
+	ctx context.Context, target expansionTarget,
+) (map[string]bool, error) {
+	var cluster simplyblockv1alpha2.StorageCluster
+	key := client.ObjectKey{Namespace: target.document.Namespace, Name: target.cluster}
+	if err := r.Get(ctx, key, &cluster); err != nil {
+		return nil, fmt.Errorf("reading StorageCluster %s: %w", target.cluster, err)
+	}
+	names := map[string]bool{}
+	// The visit returns no error, so the walk returns none.
+	_ = eachNodeSlot(target.document, &cluster,
+		func(_ simplyblockv1alpha2.NodeSet, _ simplyblockv1alpha2.NodeGroup, worker string, slot int32) error {
+			names[nodeName(cluster.Name, worker, slot)] = true
+			return nil
+		})
+	return names, nil
 }
 
 // nodeAddInFlight reports a cluster the control plane is still adding a node
@@ -298,55 +367,167 @@ func (r *ClusterDeploymentConfigReconciler) nodeAddInFlight(
 	return true, nil
 }
 
+// clusterActivated reports whether the cluster's object says the control plane
+// has it activated. A cluster object that is gone says nothing.
+//
+// It reads status.status, the control plane's own word, and not the phase:
+// a cluster under a node add is in_expansion, which the phase reports as
+// Provisioning, and that is the status an activated cluster has exactly when a
+// document that adds workers to it reaches the Activating step.
+func (r *ClusterDeploymentConfigReconciler) clusterActivated(
+	ctx context.Context, namespace, cluster string,
+) (bool, error) {
+	var object simplyblockv1alpha2.StorageCluster
+	if err := r.Get(ctx, client.ObjectKey{Namespace: namespace, Name: cluster}, &object); err != nil {
+		if apierrors.IsNotFound(err) {
+			return false, nil
+		}
+		return false, fmt.Errorf("reading StorageCluster %s: %w", cluster, err)
+	}
+	return utils.ClusterActivated(object.Status.Status), nil
+}
+
 // activateTarget asks for one cluster to be activated once every node the
 // document created for it is online and no node add is in flight, and reports
 // the step done once it has asked. A supercluster's members are independent
 // clusters, so each is activated without waiting for the others.
+//
+// The second answer is whether the document asked for the cluster's
+// activation: its request was found, or raised here. sole says the target is
+// the document's only one, so every node on its record is this cluster's.
 func (r *ClusterDeploymentConfigReconciler) activateTarget(
-	ctx context.Context, config *simplyblockv1alpha2.ClusterDeploymentConfig, cluster string,
-) (bool, error) {
-	opName := cluster + "-activate"
+	ctx context.Context, config *simplyblockv1alpha2.ClusterDeploymentConfig,
+	target expansionTarget, sole bool,
+) (bool, bool, error) {
+	cluster := target.cluster
+	opName := activationRequestName(config.Name, cluster)
 
-	// An activation already asked for is this step done, whatever the nodes
-	// and the tasks say since. A node that leaves Online after the request, or
-	// a node add somebody starts after it, is not something this deployment
-	// waits on any more: what holds the activation back is what came before
-	// the request.
-	var raised simplyblockv1alpha2.StorageClusterOps
-	err := r.Get(ctx, client.ObjectKey{Namespace: config.Namespace, Name: opName}, &raised)
-	if err == nil {
-		return true, nil
+	// An activation this document already asked for is this step done,
+	// whatever the nodes and the tasks say since. A node that leaves Online
+	// after the request, or a node add somebody starts after it, is not
+	// something this deployment waits on any more: what holds the activation
+	// back is what came before the request.
+	//
+	// The request has to be this document's own, and the name says so: it
+	// carries the document's. Another document's request for the same cluster
+	// answered for other nodes, and under one name for the cluster a document
+	// that adds workers found it and reported Expanded while its own nodes
+	// were not up (simplyblock-operator#1313).
+	asked, taken, err := r.activationAskedFor(ctx, config, cluster, opName)
+	if err != nil {
+		return false, false, err
 	}
-	if !apierrors.IsNotFound(err) {
-		return false, fmt.Errorf("reading StorageClusterOps %s: %w", opName, err)
+	if asked {
+		return true, true, nil
 	}
 
+	online, removed, unread := 0, 0, ""
+	var own map[string]bool
 	for _, name := range config.Status.NodeRefs {
-		var node simplyblockv1alpha2.StorageNode
-		key := client.ObjectKey{Namespace: config.Namespace, Name: name}
-		if err := r.Get(ctx, key, &node); err != nil {
-			if apierrors.IsNotFound(err) {
-				// A node the document created and somebody has since removed is
-				// not one to wait for. The deployment it described is what it
-				// built, and this is no longer part of it.
+		node, err := r.readNodeOnRecord(ctx, config.Namespace, name)
+		if err != nil {
+			return false, false, err
+		}
+		if node == nil {
+			if unread != "" {
 				continue
 			}
-			return false, fmt.Errorf("reading StorageNode %s: %w", name, err)
+			// The record is every member's nodes, and an object that is not
+			// there does not say whose it is. Its name does: held by any
+			// member's missing node, a member whose own nodes were all removed
+			// waited where it had finished before.
+			if !sole {
+				if own == nil {
+					if own, err = r.nodeNamesOf(ctx, target); err != nil {
+						return false, false, err
+					}
+				}
+				if !own[name] {
+					continue
+				}
+			}
+			unread = name
+			continue
 		}
 		if node.Spec.ClusterRef != cluster {
+			continue
+		}
+		// A node the document created and somebody has since removed is not
+		// one to wait for. The deployment it described is what it built, and
+		// this is no longer part of it. It is counted for the cluster it was
+		// built for, which its object still names.
+		if node.Status.Phase == simplyblockv1alpha2.StorageNodePhaseRemoved {
+			removed++
 			continue
 		}
 		if node.Status.Phase != simplyblockv1alpha2.StorageNodePhaseOnline {
 			r.emit(config, corev1.EventTypeNormal, AwaitingNodes, fmt.Sprintf(
 				"StorageNode %s is %s rather than Online", name, node.Status.Phase))
-			return false, nil
+			return false, false, nil
 		}
+		online++
 	}
 
+	if online == 0 && unread != "" {
+		// No node of the document is online and at least one could not be
+		// read. An object that is not found is not known to be removed: the
+		// read is of the cache, which may not have seen a node an earlier pass
+		// created. Taken for removed, the document finished here for good,
+		// asked for nothing, and left a cluster nobody had activated with
+		// nothing saying why. It waits instead, as a member does for a node it
+		// cannot read yet (firstNodeNotOnline), and the step's deadline ends
+		// the wait if the nodes were deleted (review of
+		// simplyblock-operator#1318).
+		r.emit(config, corev1.EventTypeNormal, AwaitingNodes, fmt.Sprintf(
+			"StorageNode %s cannot be read, and no node of the document is Online in cluster %s",
+			unread, cluster))
+		return false, false, nil
+	}
+	if online == 0 && removed > 0 {
+		// Every node this document built for the cluster is in phase Removed.
+		// There is nothing of it left to activate, and an activation of a
+		// cluster without nodes is not one to ask for. The count is the
+		// cluster's own: a member the document records no node for is not
+		// finished by the nodes of the other members.
+		return true, false, nil
+	}
+	if online == 0 {
+		// The document records no node for this cluster: none online, none
+		// removed, none unread. "Every node is online" would be true of
+		// nothing, and the activation would be of a cluster this document is
+		// not known to have put a node into. It is not finished either, since
+		// nothing says its nodes were removed. The step waits and says so, as
+		// it does for a node it cannot read, and its deadline ends the wait.
+		r.emit(config, corev1.EventTypeNormal, AwaitingNodes, fmt.Sprintf(
+			"the document records no node for cluster %s, so its activation is not asked for", cluster))
+		return false, false, nil
+	}
+	// An activated cluster needs no activation, so none is asked for, and
+	// there is nothing the tail of a node add could spoil: the hold below is
+	// for an activation that would run inside it. Raising a request and
+	// skipping the hold would not be the same. The request acts on what the
+	// control plane says when it runs, and the object read here is older: a
+	// cluster that had left its serving status in between would be activated
+	// inside an add. A document that adds workers would also wait on every
+	// other document's adds, since a node_add task names no document.
+	//
+	// The reverse error is the harmless one. A cluster that was serving and
+	// is not any more was shut down by somebody, and bringing it back is not
+	// this document's to ask for.
+	if activated, err := r.clusterActivated(ctx, config.Namespace, cluster); err != nil {
+		return false, false, err
+	} else if activated {
+		r.emit(config, corev1.EventTypeNormal, ActivationNotNeeded, fmt.Sprintf(
+			"Every node is online and cluster %s is activated already, so no activation was asked for", cluster))
+		return true, false, nil
+	}
 	if held, err := r.nodeAddInFlight(ctx, config, cluster); err != nil || held {
-		return false, err
+		return false, false, err
 	}
-
+	if taken {
+		r.emitRequestTaken(config, opName, cluster)
+		return false, false, nil
+	}
 	ops := &simplyblockv1alpha2.StorageClusterOps{
 		ObjectMeta: metav1.ObjectMeta{Name: opName, Namespace: config.Namespace},
 		Spec: simplyblockv1alpha2.StorageClusterOpsSpec{
@@ -355,20 +536,117 @@ func (r *ClusterDeploymentConfigReconciler) activateTarget(
 		},
 	}
 	if err := controllerutil.SetControllerReference(config, ops, r.Scheme); err != nil {
-		return false, err
+		return false, false, err
 	}
 	if err := r.Create(ctx, ops); err != nil {
 		if !apierrors.IsAlreadyExists(err) {
-			return false, fmt.Errorf("asking for cluster %s to be activated: %w", cluster, err)
+			return false, false, fmt.Errorf("asking for cluster %s to be activated: %w", cluster, err)
 		}
-		// Raised on an earlier pass, which is the step being re-entered rather
-		// than anything having gone wrong.
-		return true, nil
+		// Usually raised on an earlier pass, which is the step being
+		// re-entered rather than anything having gone wrong: the read above
+		// did not show it, so it is newer than the cache. That is not known
+		// until it is read, though. An object somebody wrote under the name
+		// reads the same from here, and its outcome answers for nothing of
+		// this document, so the step is done only once the object is read and
+		// is this document's.
+		asked, taken, err := r.activationAskedFor(ctx, config, cluster, opName)
+		if err != nil {
+			return false, false, err
+		}
+		if taken {
+			r.emitRequestTaken(config, opName, cluster)
+		}
+		return asked, asked, nil
 	}
 
 	r.emit(config, corev1.EventTypeNormal, ActivationRequested, fmt.Sprintf(
 		"Every node is online, so cluster %s was asked to activate", cluster))
-	return true, nil
+	return true, true, nil
+}
+
+// emitRequestTaken says that an object carries the name of this document's
+// activation request and is not this document's: one written by hand, or what
+// a deleted document of the same name left and the garbage collector has not
+// removed yet. Its outcome says nothing about this document's nodes, and a
+// second object cannot take the name, so the step waits and names it.
+func (r *ClusterDeploymentConfigReconciler) emitRequestTaken(
+	config *simplyblockv1alpha2.ClusterDeploymentConfig, opName, cluster string,
+) {
+	r.emit(config, corev1.EventTypeWarning, ActivationRequestTaken, fmt.Sprintf(
+		"StorageClusterOps %s carries the name of this document's activation request for cluster %s "+
+			"and is not this document's; the activation is asked for once it is deleted", opName, cluster))
+}
+
+// activationRequestSuffix ends the name of every activation request a document
+// raises.
+const activationRequestSuffix = "-activate"
+
+// maxActivationRequestName is what an object's name may be.
+const maxActivationRequestName = 253
+
+// activationRequestName is the name of the request a document raises for the
+// activation of one of its clusters: <document>-<cluster>-<hash>-activate.
+//
+// It carries the document's name because the request is the document's. Named
+// for the cluster alone, the documents of one cluster shared it, so only one
+// of them could own it: the others found it, raised none, and could not tell a
+// request that failed from one that did what they needed
+// (simplyblock-operator#1342).
+//
+// The hash is of the document and the cluster, and every name carries it. The
+// two names are joined with a hyphen and may each hold one, so the joined name
+// alone does not say where the document's ends: document a-b with cluster c
+// and document a with cluster b-c would share it, and so would a document and
+// the old name of a cluster called <document>-<cluster>. A document's name may
+// also be as long as an object's name may be, and a name that does not fit is
+// cut ahead of the hash. The same two names always give the same request name,
+// which is what lets a later pass find the request.
+func activationRequestName(document, cluster string) string {
+	sum := sha256.Sum256([]byte(document + "/" + cluster))
+	tail := "-" + hex.EncodeToString(sum[:])[:10] + activationRequestSuffix
+	head := document + "-" + cluster
+	if len(head)+len(tail) > maxActivationRequestName {
+		head = strings.TrimRight(head[:maxActivationRequestName-len(tail)], "-.")
+	}
+	return head + tail
+}
+
+// legacyActivationRequestName is the name the request had when it was named
+// for the cluster alone: <cluster>-activate.
+func legacyActivationRequestName(cluster string) string {
+	return cluster + activationRequestSuffix
+}
+
+// activationAskedFor reports whether the document has asked for the activation
+// of the cluster. taken reports an object under the document's request name
+// that is not the document's, which holds the name against the request.
+//
+// A request under the cluster's old name counts when this document controls
+// it: it is the one this document raised before the request was named for the
+// document, and asking again under the new name would be a second activation
+// request for nodes that have one. Another document's request under the old
+// name is not looked at. It answered for that document's nodes, and it no
+// longer stands where this document's request goes.
+func (r *ClusterDeploymentConfigReconciler) activationAskedFor(
+	ctx context.Context, config *simplyblockv1alpha2.ClusterDeploymentConfig, cluster, opName string,
+) (asked, taken bool, err error) {
+	for _, name := range []string{opName, legacyActivationRequestName(cluster)} {
+		var raised simplyblockv1alpha2.StorageClusterOps
+		getErr := r.Get(ctx, client.ObjectKey{Namespace: config.Namespace, Name: name}, &raised)
+		if apierrors.IsNotFound(getErr) {
+			continue
+		}
+		if getErr != nil {
+			return false, false, fmt.Errorf("reading StorageClusterOps %s: %w", name, getErr)
+		}
+		if metav1.IsControlledBy(&raised, config) {
+			return true, false, nil
+		}
+		if name == opName {
+			taken = true
+		}
+	}
+	return false, taken, nil
 }
 
 // buildCluster is the StorageCluster the document's template describes.
@@ -690,11 +968,53 @@ func (r *ClusterDeploymentConfigReconciler) firstNodeNotOnline(
 			}
 			return "", fmt.Errorf("reading StorageNode %s: %w", name, err)
 		}
+		// A removed node never comes online, and the member is no longer
+		// waiting to have it (nodeOnRecord).
+		if node.Status.Phase == simplyblockv1alpha2.StorageNodePhaseRemoved {
+			continue
+		}
 		if node.Status.Phase != simplyblockv1alpha2.StorageNodePhaseOnline {
 			return name, nil
 		}
 	}
 	return "", nil
+}
+
+// nodeOnRecord reads one of the nodes a document created, and answers nil for
+// one that has been removed since: its object is gone, or it is kept in phase
+// Removed, which is how a removal through a StorageNodeOps leaves it. Either
+// way the node is no longer part of what the document built, and nothing that
+// waits for the document's nodes waits for it. Read in one place because a wait
+// that knew only the first kind sat on a removed node until its deadline
+// (review of simplyblock-operator#1318).
+//
+// The one caller that has to tell the two apart reads the object itself
+// (readNodeOnRecord): an object that is not found may be one the cache has not
+// seen yet, which matters where a document ends on "every node was removed"
+// (activateTarget).
+func (r *ClusterDeploymentConfigReconciler) nodeOnRecord(
+	ctx context.Context, namespace, name string,
+) (*simplyblockv1alpha2.StorageNode, error) {
+	node, err := r.readNodeOnRecord(ctx, namespace, name)
+	if err != nil || node == nil || node.Status.Phase == simplyblockv1alpha2.StorageNodePhaseRemoved {
+		return nil, err
+	}
+	return node, nil
+}
+
+// readNodeOnRecord reads one of the nodes a document created as it is, a node
+// in phase Removed included, and answers nil for an object that is not found.
+func (r *ClusterDeploymentConfigReconciler) readNodeOnRecord(
+	ctx context.Context, namespace, name string,
+) (*simplyblockv1alpha2.StorageNode, error) {
+	var node simplyblockv1alpha2.StorageNode
+	if err := r.Get(ctx, client.ObjectKey{Namespace: namespace, Name: name}, &node); err != nil {
+		if apierrors.IsNotFound(err) {
+			return nil, nil
+		}
+		return nil, fmt.Errorf("reading StorageNode %s: %w", name, err)
+	}
+	return &node, nil
 }
 
 // createNodesFor writes the nodes of one cluster from the node sets of the
@@ -723,35 +1043,34 @@ func (r *ClusterDeploymentConfigReconciler) createNodesFor(
 
 	var created []string
 	skipped := false
-	for _, set := range config.Spec.NodeSets {
-		for _, group := range set.Groups {
-			for _, worker := range group.Workers {
-				for slot := int32(0); slot < slotsPerWorker(&cluster); slot++ {
-					if name, there := existing[slotKey{worker: worker, slot: slot}]; there {
-						created = append(created, name)
-						continue
-					}
-					if !create {
-						skipped = true
-						continue
-					}
-					node := r.buildNode(config, &cluster, set, group, worker, slot)
-					if err := r.Create(ctx, node); err != nil {
-						if apierrors.IsAlreadyExists(err) {
-							created = append(created, node.Name)
-							continue
-						}
-						return nil, false, fmt.Errorf("creating StorageNode for worker %s slot %d: %w",
-							worker, slot, err)
-					}
-					// Counted here rather than from the length of the record,
-					// which is rebuilt every pass and holds the nodes that were
-					// already there as well.
-					countNodesCreated(config.Namespace, 1)
-					created = append(created, node.Name)
-				}
+	err = eachNodeSlot(config, &cluster,
+		func(set simplyblockv1alpha2.NodeSet, group simplyblockv1alpha2.NodeGroup, worker string, slot int32) error {
+			if name, there := existing[slotKey{worker: worker, slot: slot}]; there {
+				created = append(created, name)
+				return nil
 			}
-		}
+			if !create {
+				skipped = true
+				return nil
+			}
+			node := r.buildNode(config, &cluster, set, group, worker, slot)
+			if err := r.Create(ctx, node); err != nil {
+				if apierrors.IsAlreadyExists(err) {
+					created = append(created, node.Name)
+					return nil
+				}
+				return fmt.Errorf("creating StorageNode for worker %s slot %d: %w",
+					worker, slot, err)
+			}
+			// Counted here rather than from the length of the record,
+			// which is rebuilt every pass and holds the nodes that were
+			// already there as well.
+			countNodesCreated(config.Namespace, 1)
+			created = append(created, node.Name)
+			return nil
+		})
+	if err != nil {
+		return nil, false, err
 	}
 	return created, skipped, nil
 }
@@ -1115,13 +1434,12 @@ func (r *ClusterDeploymentConfigReconciler) nodeBeingProvisioned(
 ) (string, error) {
 	var waiting string
 	for _, name := range config.Status.NodeRefs {
-		var node simplyblockv1alpha2.StorageNode
-		key := client.ObjectKey{Namespace: config.Namespace, Name: name}
-		if err := r.Get(ctx, key, &node); err != nil {
-			if apierrors.IsNotFound(err) {
-				continue
-			}
-			return "", fmt.Errorf("reading StorageNode %s: %w", name, err)
+		node, err := r.nodeOnRecord(ctx, config.Namespace, name)
+		if err != nil {
+			return "", err
+		}
+		if node == nil {
+			continue
 		}
 		switch node.Status.Phase {
 		case simplyblockv1alpha2.StorageNodePhaseOnline:
@@ -1178,13 +1496,12 @@ func (r *ClusterDeploymentConfigReconciler) everyNodeRefOnline(
 ) (bool, error) {
 	found := 0
 	for _, name := range config.Status.NodeRefs {
-		var node simplyblockv1alpha2.StorageNode
-		key := client.ObjectKey{Namespace: config.Namespace, Name: name}
-		if err := r.Get(ctx, key, &node); err != nil {
-			if apierrors.IsNotFound(err) {
-				continue
-			}
-			return false, fmt.Errorf("reading StorageNode %s: %w", name, err)
+		node, err := r.nodeOnRecord(ctx, config.Namespace, name)
+		if err != nil {
+			return false, err
+		}
+		if node == nil {
+			continue
 		}
 		if node.Status.Phase != simplyblockv1alpha2.StorageNodePhaseOnline {
 			return false, nil
