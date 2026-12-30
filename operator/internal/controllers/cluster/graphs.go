@@ -140,11 +140,26 @@ func graphs() statemachine.MultiConfig[step] {
 		// Restart sequences a shutdown and a start, because the control plane
 		// offers no restart of its own (§9). A server-side one would collapse
 		// this graph to the line above.
+		//
+		// Each call is a step of its own and each wait another, as in the
+		// single-call actions: a step that made its call and then waited in
+		// place made the call again whenever its claim lapsed, and a second
+		// start restarts the one in progress. Requesting asks for the
+		// shutdown, ShuttingDown waits for every node to be down, Starting
+		// asks for the start, and Awaiting waits for the cluster to be active.
+		// Only Requesting is abortable: from the shutdown on, this operation is
+		// what brings the cluster back.
 		action(simplyblockv1alpha2.StorageClusterOpsActionRestart): {
-			Initial: stepShuttingDown,
+			Initial: stepRequesting,
 			States: map[step]statemachine.StateDef[step]{
+				stepRequesting: {
+					To:        []step{stepShuttingDown},
+					Abortable: true,
+					OnEnter:   deadline(requestingDeadline),
+				},
 				stepShuttingDown: {To: []step{stepStarting}, OnEnter: deadline(awaitingDeadline)},
-				stepStarting:     {OnEnter: deadline(awaitingDeadline)},
+				stepStarting:     {To: []step{stepAwaiting}, OnEnter: deadline(requestingDeadline)},
+				stepAwaiting:     {OnEnter: deadline(awaitingDeadline)},
 			},
 		},
 
@@ -206,7 +221,7 @@ var initialDeadlines = map[statemachine.Action]time.Duration{
 	action(simplyblockv1alpha2.StorageClusterOpsActionStart):          requestingDeadline,
 	action(simplyblockv1alpha2.StorageClusterOpsActionCancelTask):     requestingDeadline,
 	action(simplyblockv1alpha2.StorageClusterOpsActionGrowDevices):    growDevicesDeadline,
-	action(simplyblockv1alpha2.StorageClusterOpsActionRestart):        awaitingDeadline,
+	action(simplyblockv1alpha2.StorageClusterOpsActionRestart):        requestingDeadline,
 	action(simplyblockv1alpha2.StorageClusterOpsActionRollingRestart): checkingPeersDeadline,
 
 	action(simplyblockv1alpha2.StorageClusterOpsActionSwitchWriteProtection): checkingPeersDeadline,

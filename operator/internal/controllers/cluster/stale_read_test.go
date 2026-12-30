@@ -67,9 +67,8 @@ func TestAPassReadingTheStepBeforeTheLastWriteDoesNotCallAgain(t *testing.T) {
 	shutdown := func(f *fakeControlPlane) int { return f.shutdownCalls }
 	start := func(f *fakeControlPlane) int { return f.startCalls }
 
-	// The cluster's reading never changes, so a step that waits on its call
-	// in the same step, as both halves of a Restart do, is still waiting when
-	// the second pass arrives.
+	// The cluster's reading never changes. Every call is a step of its own,
+	// so each first pass makes the call and moves to the step that waits on it.
 	cases := []struct {
 		name   string
 		action simplyblockv1alpha2.StorageClusterOpsAction
@@ -87,9 +86,9 @@ func TestAPassReadingTheStepBeforeTheLastWriteDoesNotCallAgain(t *testing.T) {
 		{"Start", simplyblockv1alpha2.StorageClusterOpsActionStart,
 			stepRequesting, utils.ClusterStatusSuspended, start, stepAwaiting},
 		{"Restart shutting down", simplyblockv1alpha2.StorageClusterOpsActionRestart,
-			stepShuttingDown, utils.ClusterStatusActive, shutdown, stepShuttingDown},
+			stepRequesting, utils.ClusterStatusActive, shutdown, stepShuttingDown},
 		{"Restart starting", simplyblockv1alpha2.StorageClusterOpsActionRestart,
-			stepStarting, utils.ClusterStatusSuspended, start, stepStarting},
+			stepStarting, utils.ClusterStatusSuspended, start, stepAwaiting},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
