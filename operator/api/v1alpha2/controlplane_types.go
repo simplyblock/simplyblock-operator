@@ -113,13 +113,9 @@ const (
 	// ControlPlaneReasonFaultDomainLabel is FaultDomainApplied True.
 	ControlPlaneReasonFaultDomainLabel = "FaultDomainLabel"
 	// ControlPlaneReasonFaultDomainRefused is a label not applied to a running
-	// database, because a worker the database may run on does not carry it.
+	// database, because a worker the database may run on does not carry it or
+	// the workers are in fewer domains than there are coordinators.
 	ControlPlaneReasonFaultDomainRefused = "FaultDomainRefused"
-	// ControlPlaneReasonFaultDomainTooFewDomains is a label on a fleet with
-	// fewer failure domains than coordinators: the pods are spread over the
-	// domains there are and the worker stays the database's fault domain,
-	// until the fleet has a domain per coordinator.
-	ControlPlaneReasonFaultDomainTooFewDomains = "TooFewFailureDomains"
 	// ControlPlaneReasonFaultDomainUnsupported is a label in use that the
 	// workers stopped supporting, for the same two causes.
 	ControlPlaneReasonFaultDomainUnsupported = "FaultDomainUnsupported"
@@ -236,23 +232,14 @@ type FoundationDBSpec struct {
 	// processes of a class and two of three coordinators, and the loss of that
 	// domain stops the control plane for as long as it lasts.
 	//
-	// Every worker the database may run on has to carry the label. Otherwise
-	// the label is refused: an install stops before it creates the database,
-	// and a running database keeps the fault domain it has; either way the
-	// message names the workers without the label, and the FaultDomainApplied
-	// condition is False.
-	//
-	// The domain is the database's fault domain only with at least as many
-	// domains as spec.source.local.foundationDB.replicas, three by default,
-	// because the coordinators are one to a domain. With fewer, two for
-	// instance, the control plane is deployed all the same: the database's pods
-	// are spread over the domains there are, the worker stays its fault domain,
-	// and FaultDomainApplied is False with reason TooFewFailureDomains. One
-	// domain then holds most of the coordinators, and its loss stops the
-	// control plane; a small worker in a third domain is what removes that.
-	// When the fleet gets a domain per coordinator the label becomes the fault
-	// domain by itself. That, like setting or changing the label on a running
-	// control plane, restarts every database process, one at a time.
+	// Every worker the database may run on has to carry the label, and those
+	// workers have to be in at least as many domains as
+	// spec.source.local.foundationDB.replicas. Otherwise the label is refused:
+	// an install stops before it creates the database, and a running database
+	// keeps the fault domain it has; either way the message names the workers
+	// without the label, and the FaultDomainApplied condition is False.
+	// Setting or changing it on a running control plane restarts every
+	// database process, one at a time.
 	// +kubebuilder:validation:MaxLength=317
 	// +optional
 	FaultDomainLabel string `json:"faultDomainLabel,omitempty"`

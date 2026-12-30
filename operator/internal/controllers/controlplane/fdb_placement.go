@@ -40,14 +40,6 @@
 // workers, required and preferred by the same reasoning: a domain per process,
 // every worker labeled, and no class already stacked in one domain. The skew is
 // one, not zero, because the replacement of a log pod runs one pod over.
-//
-// A fleet with fewer domains than coordinators cannot have the domain as the
-// zone: the FoundationDB operator elects one coordinator per zone and would
-// never finish. The label is not refused there. The worker stays the zone and
-// the pods are spread over the domains there are as a preference, which is the
-// most two domains allow: one of them holds two of three coordinators whatever
-// is done, and its loss stops the database. Once the fleet has a domain per
-// coordinator the label becomes the zone.
 
 package controlplane
 
@@ -94,13 +86,6 @@ type fdbSpread struct {
 	// names a failure-domain label.
 	logDomain     bool
 	storageDomain bool
-
-	// zoneByWorker is a control plane that names a failure-domain label on a
-	// fleet with fewer domains than coordinators. The FoundationDB operator
-	// elects one coordinator per zone, so the domain cannot be the zone there:
-	// the worker stays the zone, and the label only spreads the pods. Read only
-	// when the control plane names a label; false is the label as the zone.
-	zoneByWorker bool
 }
 
 // requiredByDomain reports the choice over failure domains for a class.
@@ -203,22 +188,11 @@ func decideFDBSpread(
 	}
 
 	domains, unlabeled := fdbDomains(nodes, label)
-	enough := len(unlabeled) == 0 && int64(len(domains)) >= processes
-	// A database that already has the label as its zone keeps it: going back
-	// to the worker would restart every process because a domain went away.
-	liveLabel, err := liveFDBFaultDomainLabel(ctx, c, cp.Namespace)
-	if err != nil {
-		return fdbSpread{}, err
-	}
-	spread.zoneByWorker = liveLabel != label && !enough
 	chooseDomain := func(class string) bool {
-		if spread.zoneByWorker {
-			return false
-		}
 		if live.requiredByDomain(class) {
 			return true
 		}
-		return enough && !stackedByDomain[class]
+		return len(unlabeled) == 0 && int64(len(domains)) >= processes && !stackedByDomain[class]
 	}
 	spread.logDomain, spread.storageDomain = chooseDomain(fdbClassLog), chooseDomain(fdbClassStorage)
 	return spread, nil
@@ -330,17 +304,13 @@ func decideFDBFaultDomain(
 	if err != nil {
 		return fdbFaultDomainDecision{}, err
 	}
-	few, err := fdbTooFewDomains(ctx, c, cp)
-	if err != nil {
-		return fdbFaultDomainDecision{}, err
-	}
 	condition := &metav1.Condition{
 		Type:    simplyblockv1alpha2.ControlPlaneConditionFaultDomainApplied,
 		Status:  metav1.ConditionTrue,
 		Reason:  simplyblockv1alpha2.ControlPlaneReasonFaultDomainLabel,
 		Message: fmt.Sprintf("the database's fault domain is the workers' %s label", want),
 	}
-	if shortfall == "" && few == "" {
+	if shortfall == "" {
 		return fdbFaultDomainDecision{label: want, condition: condition}, nil
 	}
 	live, err := liveFDBFaultDomainLabel(ctx, c, cp.Namespace)
@@ -350,17 +320,7 @@ func decideFDBFaultDomain(
 	condition.Status = metav1.ConditionFalse
 	if live == want {
 		condition.Reason = simplyblockv1alpha2.ControlPlaneReasonFaultDomainUnsupported
-		condition.Message = "the database's fault domain is the workers' " + want + " label, and " + shortfall + few
-		return fdbFaultDomainDecision{label: want, condition: condition}, nil
-	}
-	if shortfall == "" {
-		// Too few domains is not a refusal: the pods are spread over the
-		// domains there are, and the worker stays the zone (decideFDBSpread).
-		condition.Reason = simplyblockv1alpha2.ControlPlaneReasonFaultDomainTooFewDomains
-		condition.Message = few + ": the database's pods are spread over those domains as far as they go, " +
-			"and its fault domain stays the worker, so the loss of the domain that holds most of the " +
-			"coordinators stops the control plane. With a domain per coordinator the label becomes the " +
-			"fault domain, which restarts every database process, one at a time"
+		condition.Message = "the database's fault domain is the workers' " + want + " label, and " + shortfall
 		return fdbFaultDomainDecision{label: want, condition: condition}, nil
 	}
 	condition.Reason = simplyblockv1alpha2.ControlPlaneReasonFaultDomainRefused
@@ -389,33 +349,12 @@ func (r *ControlPlaneReconciler) announceFaultDomain(
 	}
 }
 
-// fdbTooFewDomains says that the workers the database may run on are in fewer
-// failure domains than it has coordinators, empty when they are not or when
-// the control plane names no label.
-func fdbTooFewDomains(
-	ctx context.Context, c client.Reader, cp *simplyblockv1alpha2.ControlPlane,
-) (string, error) {
-	label := fdbFaultDomainLabel(cp)
-	if label == "" {
-		return "", nil
-	}
-	nodes, err := eligibleFDBWorkers(ctx, c, cp)
-	if err != nil {
-		return "", err
-	}
-	domains, _ := fdbDomains(nodes, label)
-	coordinators := coordinatorCount(foundationDBSpecOf(cp))
-	if int64(len(domains)) >= coordinators {
-		return "", nil
-	}
-	return fmt.Sprintf("the workers the database may run on are in %d failure %s (%s) and %d coordinators "+
-		"need one each", len(domains), plural(len(domains), "domain", "domains"), label, coordinators), nil
-}
-
-// fdbFaultDomainShortfall is why a failure-domain label cannot be used on this
-// fleet at all, empty when it can or when the control plane names none: a
-// worker the database may run on that does not carry it. Fewer domains than
-// coordinators is not one (fdbTooFewDomains).
+// fdbFaultDomainShortfall is why a database told to spread over failure
+// domains cannot be installed on this fleet, empty when it can or when its
+// fault domain is the worker. The FoundationDB operator elects one coordinator
+// per zone and creates no database until it has them all, so fewer domains
+// than coordinators, or a worker whose processes would have no zone, is an
+// install that waits forever on a database that never comes up.
 func fdbFaultDomainShortfall(
 	ctx context.Context, c client.Reader, cp *simplyblockv1alpha2.ControlPlane,
 ) (string, error) {
@@ -427,11 +366,18 @@ func fdbFaultDomainShortfall(
 	if err != nil {
 		return "", err
 	}
-	if _, unlabeled := fdbDomains(nodes, label); len(unlabeled) > 0 {
+	domains, unlabeled := fdbDomains(nodes, label)
+	coordinators := coordinatorCount(foundationDBSpecOf(cp))
+	switch {
+	case len(unlabeled) > 0:
 		return fmt.Sprintf("%d of the %d workers the database may run on carry no %s label, which is the "+
 			"failure domain its processes read (%s): label them, or confine the database to labeled workers "+
 			"with spec.source.local.foundationDB.nodeSelector",
 			len(unlabeled), len(nodes), label, namedWorkers(unlabeled)), nil
+	case int64(len(domains)) < coordinators:
+		return fmt.Sprintf("the workers the database may run on are in %d failure domains (%s), and %d "+
+			"coordinators need one each: lower spec.source.local.foundationDB.replicas, add a domain, or "+
+			"unset faultDomainLabel to spread by worker", len(domains), label, coordinators), nil
 	}
 	return "", nil
 }

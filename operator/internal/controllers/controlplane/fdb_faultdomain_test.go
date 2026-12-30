@@ -263,74 +263,25 @@ func TestARequiredDomainSpreadStaysRequired(t *testing.T) {
 	}
 }
 
-// Two domains for three coordinators is not refused. The FoundationDB operator
-// elects one coordinator per zone, so the domain cannot be the zone there: the
-// worker stays the zone, and the pods are spread over the two domains as far
-// as they go.
-func TestFewerDomainsThanCoordinatorsStillDeploys(t *testing.T) {
+// Fewer domains than coordinators is a database the FoundationDB operator
+// cannot elect coordinators for, one per domain, so the install says so
+// instead of waiting on it.
+func TestAnInstallNeedsADomainPerCoordinator(t *testing.T) {
 	cp := zonedControlPlane()
-	c := newClient(t, zonedWorkers("fd-a", "fd-b")...)
-
-	if held, err := fdbFaultDomainShortfall(t.Context(), c, cp); err != nil || held != "" {
-		t.Fatalf("held %q, err %v, want the install to go on with two domains", held, err)
-	}
-	spread, err := decideFDBSpread(t.Context(), c, cp, 3)
+	held, err := fdbFaultDomainShortfall(t.Context(), newClient(t, zonedWorkers("fd-a", "fd-b")...), cp)
 	if err != nil {
-		t.Fatal(err)
+		t.Fatalf("fdbFaultDomainShortfall: %v", err)
 	}
-	if !spread.zoneByWorker || spread.logDomain || spread.storageDomain {
-		t.Fatalf("spread = %+v, want the worker as the zone and the domain spread preferred", spread)
+	if held == "" {
+		t.Fatalf("two domains for three coordinators were accepted")
 	}
-
-	cluster := foundationDBCluster(cp, spread)
-	fault, _, _ := unstructured.NestedMap(cluster.Object, "spec", "faultDomain")
-	if len(fault) != 1 || fault["key"] != corev1.LabelHostname {
-		t.Errorf("faultDomain = %v, want only key %s", fault, corev1.LabelHostname)
+	held, err = fdbFaultDomainShortfall(t.Context(), newClient(t, zonedWorkers("fd-a", "fd-b", "fd-c")...), cp)
+	if err != nil || held != "" {
+		t.Errorf("three domains for three coordinators: held %q, err %v, want neither", held, err)
 	}
-	for _, class := range []string{"log", "storage"} {
-		constraint := spreadConstraint(t, cluster, class)
-		if constraint["topologyKey"] != corev1.LabelTopologyZone || constraint["whenUnsatisfiable"] != "ScheduleAnyway" {
-			t.Errorf("process class %s spreads by %v, want a preference over the zone", class, constraint)
-		}
-		if _, set := containerEnv(t, cluster, class)["ENABLE_NODE_WATCH"]; set {
-			t.Errorf("process class %s watches its Node although the worker is the zone", class)
-		}
-	}
-	for _, obj := range foundationDBObjects(cp, spread) {
-		if obj.GetName() == fdbPodClusterRole {
-			t.Errorf("the pods may read Nodes although the worker is the zone")
-		}
-	}
-
-	decision, err := decideFDBFaultDomain(t.Context(), c, cp)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if decision.label != corev1.LabelTopologyZone {
-		t.Errorf("label = %q, want the label kept for the spread", decision.label)
-	}
-	if cond := decision.condition; cond.Status != metav1.ConditionFalse ||
-		cond.Reason != simplyblockv1alpha2.ControlPlaneReasonFaultDomainTooFewDomains ||
-		!contains(cond.Message, "2 failure domains") {
-		t.Errorf("condition = %+v, want False, TooFewFailureDomains, naming the two domains", cond)
-	}
-}
-
-// With a third domain the label becomes the zone, and stays it when a domain
-// goes away again: neither way is the database restarted for a domain lost.
-func TestADomainPerCoordinatorMakesTheLabelTheZone(t *testing.T) {
-	cp := zonedControlPlane()
-	byWorker := foundationDBCluster(cp, fdbSpread{zoneByWorker: true})
-
-	spread := decide(t, cp, append(zonedWorkers("fd-a", "fd-b", "fd-c"), byWorker)...)
-	if spread.zoneByWorker || !spread.logDomain || !spread.storageDomain {
-		t.Fatalf("spread = %+v, want the label as the zone with three domains", spread)
-	}
-
-	zoned := foundationDBCluster(cp, spread)
-	spread = decide(t, cp, append(zonedWorkers("fd-a", "fd-b"), zoned)...)
-	if spread.zoneByWorker {
-		t.Errorf("a database with the label as its zone went back to the worker when a domain went away")
+	held, err = fdbFaultDomainShortfall(t.Context(), newClient(t, workers(1)...), localControlPlane())
+	if err != nil || held != "" {
+		t.Errorf("a database by worker: held %q, err %v, want neither", held, err)
 	}
 }
 
