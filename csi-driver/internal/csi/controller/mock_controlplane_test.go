@@ -36,6 +36,9 @@ type mockVolume struct {
 	// storage_node_id.
 	HostID string
 
+	// NDCS is the data chunk count GET serves, omitted when zero.
+	NDCS int
+
 	// RestrictsHosts makes connect refuse a request without a host NQN.
 	RestrictsHosts bool
 
@@ -126,6 +129,10 @@ type mockSBCLI struct {
 	// exactly the behavior under test.
 	createVolumeBodies [][]byte
 
+	// volumeNDCS is the data chunk count of every volume created from here on,
+	// and clusterNDCS what the cluster itself reports.
+	volumeNDCS, clusterNDCS int
+
 	// injectStatus, when set, is consulted before each handler. A non-zero return
 	// makes the mock respond with that HTTP status without running the handler.
 	// It lets a test drive an RPC through every control-plane response and assert
@@ -214,6 +221,7 @@ func newMockSBCLI() *mockSBCLI {
 	}
 
 	mux := http.NewServeMux()
+	mux.HandleFunc("GET /api/v2/clusters/{clusterID}/", m.locked(m.handleGetCluster))
 	mux.HandleFunc("GET /api/v2/clusters/{clusterID}/storage-pools/", m.locked(m.handleListPools))
 	mux.HandleFunc("GET /api/v2/clusters/{clusterID}/storage-pools/{poolID}/volumes/", m.locked(m.handleListVolumes))
 	mux.HandleFunc("POST /api/v2/clusters/{clusterID}/storage-pools/{poolID}/volumes/", m.locked(m.createVolume))
@@ -383,6 +391,12 @@ func (m *mockSBCLI) lookupSnapshot(w http.ResponseWriter, snapshotID string) *mo
 	return snapshot
 }
 
+func (m *mockSBCLI) handleGetCluster(w http.ResponseWriter, _ *http.Request) {
+	writeJSON(w, http.StatusOK, map[string]any{
+		"id": sanityClusterID, "status": "active", "distr_ndcs": m.clusterNDCS,
+	})
+}
+
 func (m *mockSBCLI) handleListPools(w http.ResponseWriter, _ *http.Request) {
 	writeJSON(w, http.StatusOK, []map[string]any{{
 		"name": sanityPoolName, "id": sanityPoolUUID, "cluster_id": sanityClusterID,
@@ -419,6 +433,9 @@ func (m *mockSBCLI) handleGetVolume(w http.ResponseWriter, r *http.Request) {
 	// reads the field as a UUID and refuses an empty one.
 	if volume.HostID != "" {
 		body["storage_node_id"] = volume.HostID
+	}
+	if volume.NDCS != 0 {
+		body["ndcs"] = volume.NDCS
 	}
 	writeJSON(w, http.StatusOK, body)
 }
@@ -724,7 +741,7 @@ func (m *mockSBCLI) createVolume(w http.ResponseWriter, r *http.Request) {
 			hostID = source.HostID
 		}
 	}
-	m.volumes[newID] = &mockVolume{UUID: newID, Name: body.Name, Size: size, HostID: hostID}
+	m.volumes[newID] = &mockVolume{UUID: newID, Name: body.Name, Size: size, HostID: hostID, NDCS: m.volumeNDCS}
 	w.Header().Set("Location", fmt.Sprintf("/api/v2/clusters/%s/storage-pools/%s/volumes/%s/",
 		sanityClusterID, sanityPoolUUID, newID))
 	w.WriteHeader(http.StatusCreated)

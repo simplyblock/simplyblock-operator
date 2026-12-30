@@ -187,7 +187,6 @@ parameters:
   qos_rw_mbytes: "0"
   qos_r_mbytes: "0"
   qos_w_mbytes: "0"
-  tune2fs_reserved_blocks: ""
 reclaimPolicy: Delete
 volumeBindingMode: Immediate
 allowVolumeExpansion: true

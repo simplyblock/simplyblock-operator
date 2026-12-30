@@ -77,16 +77,16 @@ type StorageClassParameters struct {
 	// MaxNamespacePerSubsys limits namespaces per NVMf subsystem.
 	// +kubebuilder:default="1"
 	MaxNamespacePerSubsys string `json:"maxNamespacePerSubsys,omitempty"`
-	// Tune2fsReservedBlocks sets the ext4 reserved-blocks percentage. Left unset, the node
-	// plugin skips tune2fs entirely and mkfs.ext4's own default reserve applies, matching a
-	// StorageClass that omits tune2fs_reserved_blocks. A default of `0` here would not be a
-	// no-op: it actively runs `tune2fs -m 0` on every volume, since the node plugin only skips
-	// the call when the parameter is empty (see stageVolume in the CSI driver), not when it is
-	// `0`.
+	// Tune2fsReservedBlocks was the ext4 reserved-block percentage.
+	//
+	// Deprecated: the driver no longer creates ext4 filesystems and ignores it.
 	Tune2fsReservedBlocks string `json:"tune2fsReservedBlocks,omitempty"`
 	// +operator-sdk:csv:customresourcedefinitions:type=spec,displayName="Filesystem"
 	// Filesystem is the filesystem used to format logical volumes of this pool.
+	// ext4 is no longer created. The value stays in the enum so that a pool that
+	// already has it can still be read and updated, and a new pool cannot state it.
 	// +kubebuilder:validation:Enum=ext4;xfs
+	// +kubebuilder:validation:XValidation:rule="self != 'ext4' || (oldSelf.hasValue() && oldSelf.value() == 'ext4')",message="ext4 is no longer supported for new pools: use xfs",optionalOldSelf=true
 	// +kubebuilder:default=xfs
 	Filesystem string `json:"filesystem,omitempty"`
 }

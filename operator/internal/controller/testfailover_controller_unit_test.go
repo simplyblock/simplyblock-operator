@@ -1030,7 +1030,7 @@ func TestFailoverPlacingPVCarriesSourceVolumeContext(t *testing.T) {
 		t.Errorf("bubble PV VolumeAttributes did not carry the source class params: %+v", pv.Spec.CSI.VolumeAttributes)
 	}
 	// The clone carries the source's filesystem; without this the node plugin
-	// defaults to ext4 and refuses to mount the XFS volume.
+	// falls back to its own default, which an ext4 source would not match.
 	if pv.Spec.CSI.FSType != testFSTypeXFS {
 		t.Errorf("bubble PV fsType = %q, want the source's xfs", pv.Spec.CSI.FSType)
 	}

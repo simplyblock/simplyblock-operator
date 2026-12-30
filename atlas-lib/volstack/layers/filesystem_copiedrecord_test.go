@@ -359,42 +359,35 @@ func TestFilesystemReportsTheRecordItFormattedOver(t *testing.T) {
 //
 // Regression: SFAM-2887 follow-up.
 func TestFilesystemDoesNotDiscardWhenFormattingOverARecord(t *testing.T) {
-	for fsType, keeps := range map[string]func([]string) bool{
-		"xfs":  func(o []string) bool { return slices.Contains(o, "-K") },
-		"ext4": func(o []string) bool { return extendedOptionsContain(o, "nodiscard") },
-	} {
-		for _, owner := range notThisVolume {
-			t.Run(fsType+"/"+owner.String(), func(t *testing.T) {
-				l, ops := newRecordedFS(fsType, fsType, owner, zeroDevice())
-				if _, err := l.Ensure(context.Background(), belowArtifact()); err != nil {
-					t.Fatalf("ensure: %v", err)
-				}
-				if len(ops.formatted) != 1 {
-					t.Fatalf("formatted %+v, want once", ops.formatted)
-				}
-				if !keeps(ops.formatted[0].options) {
-					t.Errorf("formatted over a record with %v, which discards the whole device",
-						ops.formatted[0].options)
-				}
-			})
-		}
+	for _, owner := range notThisVolume {
+		t.Run(owner.String(), func(t *testing.T) {
+			l, ops := newRecordedFS("xfs", "xfs", owner, zeroDevice())
+			if _, err := l.Ensure(context.Background(), belowArtifact()); err != nil {
+				t.Fatalf("ensure: %v", err)
+			}
+			if len(ops.formatted) != 1 {
+				t.Fatalf("formatted %+v, want once", ops.formatted)
+			}
+			if !slices.Contains(ops.formatted[0].options, "-K") {
+				t.Errorf("formatted over a record with %v, which discards the whole device",
+					ops.formatted[0].options)
+			}
+		})
 	}
 }
 
 // A volume with no record is formatted as it always was: mkfs's discard on a
 // never-written volume is harmless, and this change does not reach it.
 func TestFilesystemDiscardsAsBeforeWithoutARecord(t *testing.T) {
-	for _, fsType := range []string{"xfs", "ext4"} {
-		l, ops := newRecordedFS(fsType, "", RecordOwnerAnotherVolume, zeroDevice())
-		if _, err := l.Ensure(context.Background(), belowArtifact()); err != nil {
-			t.Fatalf("%s: ensure: %v", fsType, err)
-		}
-		if len(ops.formatted) != 1 {
-			t.Fatalf("%s: formatted %+v, want once", fsType, ops.formatted)
-		}
-		if o := ops.formatted[0].options; slices.Contains(o, "-K") || extendedOptionsContain(o, "nodiscard") {
-			t.Errorf("%s: a volume with no record was formatted with %v", fsType, o)
-		}
+	l, ops := newRecordedFS("xfs", "", RecordOwnerAnotherVolume, zeroDevice())
+	if _, err := l.Ensure(context.Background(), belowArtifact()); err != nil {
+		t.Fatalf("ensure: %v", err)
+	}
+	if len(ops.formatted) != 1 {
+		t.Fatalf("formatted %+v, want once", ops.formatted)
+	}
+	if o := ops.formatted[0].options; slices.Contains(o, "-K") {
+		t.Errorf("a volume with no record was formatted with %v", o)
 	}
 }
 
@@ -432,5 +425,17 @@ func TestFilesystemForgetsTheRecordBetweenFormats(t *testing.T) {
 	}
 	if p := l.Params().(FilesystemParams); p.FormattedOverRecord != nil {
 		t.Errorf("the format with no record reported %+v from the one before it", p.FormattedOverRecord)
+	}
+}
+
+// A copied record naming ext4 cannot decide what a never-written volume is
+// formatted as, since ext4 is no longer created: the default is used.
+func TestFilesystemFormatsAsTheDefaultWhenACopiedRecordNamesExt4(t *testing.T) {
+	l, ops := newRecordedFS("", "ext4", RecordOwnerAnotherVolume, zeroDevice())
+	if _, err := l.Ensure(context.Background(), belowArtifact()); err != nil {
+		t.Fatalf("ensure: %v", err)
+	}
+	if len(ops.formatted) != 1 || ops.formatted[0].fsType != "xfs" {
+		t.Fatalf("formatted %+v, want once as xfs", ops.formatted)
 	}
 }

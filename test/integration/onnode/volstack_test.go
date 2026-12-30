@@ -97,7 +97,7 @@ func newHarness(t *testing.T) *harness {
 		volume: plans.Volume{
 			UUID:        uuid,
 			StagingPath: staging,
-			FsType:      envOr("SB_FSTYPE", "ext4"),
+			FsType:      envOr("SB_FSTYPE", "xfs"),
 		},
 		records: records,
 	}

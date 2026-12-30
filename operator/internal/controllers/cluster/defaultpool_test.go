@@ -9,9 +9,7 @@
 // spec.volumeDefaults.filesystem, and structural defaulting only reaches inside
 // an object that is present: a pool written with spec.volumeDefaults absent
 // comes back with no filesystem, its generated StorageClass carries no
-// csi.storage.k8s.io/fstype, and the node plugin formats ext4 instead. Nothing
-// in the operator says ext4 anywhere, so the only place that shows up is a
-// mounted volume.
+// csi.storage.k8s.io/fstype, and the node plugin's own fallback decides instead.
 package cluster
 
 import (
@@ -83,7 +81,7 @@ func TestTheDefaultPoolIsFormattedXFS(t *testing.T) {
 
 	if stored.Spec.VolumeDefaults == nil {
 		t.Fatal("the default pool has no volume defaults, so its class carries no filesystem " +
-			"and its volumes are formatted ext4")
+			"and the node plugin decides what its volumes are formatted with")
 	}
 	if got := stored.Spec.VolumeDefaults.Filesystem; got != "xfs" {
 		t.Errorf("the default pool's filesystem is %q, want xfs", got)

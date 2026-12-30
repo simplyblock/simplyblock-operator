@@ -60,7 +60,7 @@ func growStatePath() string {
 func (h *harness) growPlan(t *testing.T) volstack.Plan {
 	t.Helper()
 	volume := h.volume
-	volume.FsType = envOr("SB_GROW_FS", "ext4")
+	volume.FsType = envOr("SB_GROW_FS", "xfs")
 
 	switch shape := envOr("SB_GROW_PLAN", "lvm"); shape {
 	case "plain":

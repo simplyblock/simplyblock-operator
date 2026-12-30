@@ -42,6 +42,8 @@
 //	                composite, the three LVM layers, and the filesystem.
 //	volstack/plans  Which layers a kind of volume is brought up from, and in
 //	                what order: one constructor per plan the design names.
+//	xfs             How XFS is laid out on an erasure-coded volume, and which
+//	                block sizes a kernel mounts.
 //	kube            Map a logical volume to the Kubernetes objects representing it.
 //	controlplane    Client for the simplyblock control-plane API.
 //	nfsexport       Publish a pNFS export on its metadata-server host.

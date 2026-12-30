@@ -72,8 +72,7 @@ func TestVolumeStackMovesBetweenHosts(t *testing.T) {
 		shape  string
 		fsType string
 	}{
-		{name: "ext4 on a plain plan", uuid: handoffUUID + "01", shape: "plain", fsType: "ext4"},
-		{name: "ext4 over LVM", uuid: handoffUUID + "02", shape: "lvm", fsType: "ext4"},
+		{name: "xfs on a plain plan", uuid: handoffUUID + "01", shape: "plain", fsType: "xfs"},
 		{name: "xfs over LVM", uuid: handoffUUID + "03", shape: "lvm", fsType: "xfs"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

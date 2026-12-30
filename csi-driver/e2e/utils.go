@@ -943,8 +943,8 @@ func createStorageClass(
 		scParamPool:      poolNameForTests(),
 		// XFS, matching the default a StoragePool's spec.volumeDefaults declares
 		// and therefore what a volume on this cluster is formatted with unless
-		// somebody asked for otherwise. Absent, the node plugin would fall back
-		// to ext4 and every spec would exercise a filesystem no pool asks for.
+		// somebody asked for otherwise. It is stated rather than left to
+		// the node plugin's fallback.
 		scParamFSType: "xfs",
 	}
 	for key, value := range extraParams {

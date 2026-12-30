@@ -142,6 +142,14 @@ const (
 	ParamStripeWidth = "stripe_width"
 	ParamStripeSize  = "stripe_size"
 
+	// ParamXFSBlockSize decides the block size of a new XFS volume. Absent or
+	// XFSBlockSizeAuto makes it the erasure-coding stripe (4 KiB, 8 KiB, or
+	// 16 KiB) when every node of the cluster can mount that, and 4 KiB otherwise.
+	// XFSBlockSize4K always formats with 4 KiB. Read by the CSI driver alone.
+	ParamXFSBlockSize = "xfs_block_size"
+	XFSBlockSizeAuto  = "auto"
+	XFSBlockSize4K    = "4k"
+
 	// The QoS limits' older spelling. Empty or absent means unset (0). These are
 	// read for as long as a class carrying them exists, which is indefinitely: a
 	// class's parameters are immutable, so one an older operator generated can
@@ -254,6 +262,21 @@ const (
 	AnnoKVMCapableManagedBy = "storage.simplyblock.io/kvm-capable-managed-by"
 	// AnnoKVMCapableManagedByAutoDetect is AnnoKVMCapableManagedBy's one value.
 	AnnoKVMCapableManagedByAutoDetect = "auto-detect"
+	// LabelXFSLargeBlockCapable marks a node whose kernel mounts XFS with blocks
+	// of up to 16 KiB, self-probed and self-applied the same way as
+	// LabelVDOCapable. New volumes get blocks larger than 4 KiB only when it is
+	// "true" on every node running the driver, and are then pinned to such nodes.
+	// An operator turns the feature off for the whole cluster by setting it to
+	// "false" by hand on one node.
+	LabelXFSLargeBlockCapable = "storage.simplyblock.io/xfs-large-block-capable"
+	// AnnoXFSLargeBlockCapableManagedBy stamps every LabelXFSLargeBlockCapable
+	// value the node plugin's own probe writes, with
+	// AnnoXFSLargeBlockCapableManagedByAutoDetect. A label without it is an
+	// operator's override, left alone.
+	AnnoXFSLargeBlockCapableManagedBy = "storage.simplyblock.io/xfs-large-block-capable-managed-by"
+	// AnnoXFSLargeBlockCapableManagedByAutoDetect is
+	// AnnoXFSLargeBlockCapableManagedBy's one value.
+	AnnoXFSLargeBlockCapableManagedByAutoDetect = "auto-detect"
 	// AnnoSelectedStorageNode pins a PVC's logical volume to a specific storage
 	// node. It is the canonical placement/pin annotation: the operator's pin
 	// controller, drain, and rebalancer key off it, and the CSI controller reads

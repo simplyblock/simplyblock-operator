@@ -78,6 +78,15 @@ const (
 	// none, and its VDO volume was sized by VDO.
 	CtxVDOLogicalBytes = "vdoLogicalBytes"
 
+	// The volume-context keys a new XFS filesystem is laid out from, written by
+	// the controller service when it creates the volume. CtxECStripeBytes is the
+	// full stripe of the volume's erasure coding, and CtxXFSBlockBytes the block
+	// size, both in bytes. They are fixed at creation because a filesystem's block
+	// size is, and a clone carries its source's. A volume created before they
+	// existed carries neither and has 4 KiB blocks.
+	CtxECStripeBytes = "ecStripeBytes"
+	CtxXFSBlockBytes = "xfsBlockBytes"
+
 	// The topology keys the node service reports and the controller service
 	// places against. The beta zone key is still read because clusters upgraded
 	// from it keep the label. The per-slot storage-node keys are

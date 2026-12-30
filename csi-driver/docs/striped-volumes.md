@@ -190,7 +190,8 @@ records the class's numbers.
 logical volume's own geometry (`-d su=<stripe_size>,sw=<stripe_width>`). The
 class's `xfs_su`/`xfs_sw` and the driver's default stripe hints are not used for
 a striped volume: mkfs.xfs refuses a command line that states the stripe unit
-twice.
+twice. The block size follows the members' erasure coding when `stripe_size` is a
+multiple of it (xfs-stripe-alignment.md).
 
 ### Operations
 

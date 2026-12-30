@@ -29,7 +29,7 @@ new scenarios below:
 | Area | Existing proof |
 |---|---|
 | Basic lifecycle | CSI controller and node DaemonSet become ready; a dynamically provisioned filesystem PVC binds and mounts. |
-| Filesystem and block I/O | ext4 nested-file persistence; XFS format and persistence; raw-block presence, persistence, and basic expansion. |
+| Filesystem and block I/O | Nested-file persistence on the default filesystem; XFS format and persistence; raw-block presence, persistence, and basic expansion. |
 | Expansion | An in-use filesystem PVC updates PVC capacity and filesystem size; a raw-block PVC completes the resize flow. |
 | Snapshots and clones | Two point-in-time snapshot restores preserve the expected data; a clone contains source data; explicit snapshot and Delete-reclaim PV removal work. |
 | Parameters | `qos_rw_iops`, `qos_rw_mbytes`, PVC QoS override, and `encryption=True` provision mountable volumes. |
@@ -73,14 +73,14 @@ timeout happened.  For success cases, verify read-after-write data, not merely
 
 | ID | Pri. | Scenario and setup | Why it exists / what it proves | Expected outcome |
 |---|---:|---|---|---|
-| FS-01 | P0 | For both ext4 and XFS, write a multi-megabyte checksum file, `fsync`, delete/recreate the pod, and verify SHA-256. | Existing marker tests can miss torn/corrupted writes. | Checksum and byte count match exactly after republish. |
-| FS-02 | P1 | Mount ext4 and XFS volumes with explicit mount flags such as `noatime`; inspect `/proc/mounts` in the workload. | Proves `NodeStageVolume` forwards mount flags and does not silently drop them. | Requested supported flags appear on the mount and normal read/write works. |
+| FS-01 | P0 | On XFS, write a multi-megabyte checksum file, `fsync`, delete/recreate the pod, and verify SHA-256. | Existing marker tests can miss torn/corrupted writes. | Checksum and byte count match exactly after republish. |
+| FS-02 | P1 | Mount an XFS volume with explicit mount flags such as `noatime`; inspect `/proc/mounts` in the workload. | Proves `NodeStageVolume` forwards mount flags and does not silently drop them. | Requested supported flags appear on the mount and normal read/write works. |
 | FS-03 | P1 | Use an XFS StorageClass carrying stripe geometry parameters supported by the driver; inspect `xfs_info`. | Exercises the driver's XFS stripe option path, not only generic XFS formatting. | The filesystem mounts and reports the expected supported stripe geometry. |
 | FS-04 | P1 | Format/mount a filesystem volume, fill it near a safe threshold, delete/recreate the pod, then delete the PVC. | Validates capacity accounting and cleanup under real allocation pressure. | Writes fail only at filesystem ENOSPC; no corruption occurs; PV and lvol are fully deleted afterwards. |
 | FS-05 | P1 | Write data, snapshot/clone it, then change the source data and remount all three. | Establishes copy-on-write isolation, not merely initial copy correctness. | Source has new content; snapshot restore and clone retain the earlier checksum; their writes do not affect the source. |
 | FS-06 | P1 | Create a raw-block PVC; write nontrivial binary data at multiple offsets; republish and verify per-offset checksums. | A first-sector text marker is insufficient for raw-block data integrity. | Every offset reads exactly as written after pod restart. |
 | FS-07 | P1 | Expand a raw-block PVC, record device size before and after, and write/read a marker in the newly added tail region. | Current test only proves that a nonzero device remains accessible. | Device size increases to at least requested capacity (allowing documented alignment); tail I/O succeeds and old data remains unchanged. |
-| FS-08 | P1 | Expand in-use ext4 and XFS PVCs after writing checksummed data. | Expansion must preserve existing data across both supported filesystems. | PVC and filesystem sizes grow; original checksum remains exact; new tail-space write succeeds. |
+| FS-08 | P1 | Expand an in-use XFS PVC after writing checksummed data. | Expansion must preserve existing data while the filesystem grows. | PVC and filesystem sizes grow; original checksum remains exact; new tail-space write succeeds. |
 | FS-09 | P2 | Create and mount a PVC with an unsupported/invalid `csi.storage.k8s.io/fstype`. | Checks failure containment around mkfs/mount errors. | Pod does not become ready; events/logs identify the format/mount error; cleanup removes any created backend lvol. |
 | FS-10 | P2 | Request an unsupported mount option. | Ensures invalid options do not result in a falsely successful publish. | Pod remains unready with a clear mount failure; no leaked target mount survives after deletion. |
 

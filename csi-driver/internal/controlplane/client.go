@@ -194,6 +194,10 @@ type LvolResp struct {
 	UUID     string `json:"id"`
 	LvolSize int64  `json:"size"`
 	Status   string `json:"status"`
+
+	// NDCS is the volume's data chunk count, zero when it has no scheme of its
+	// own and uses the cluster's.
+	NDCS int `json:"ndcs"`
 }
 
 // Connection holds the shared HTTP transport to a webappapi service.
@@ -215,6 +219,9 @@ type APIClient struct {
 // ClusterStatus is a partial view of the GET /clusters/{id}/ response in v2.
 type ClusterStatus struct {
 	Status string `json:"status"`
+
+	// NDCS is the cluster's data chunk count.
+	NDCS int `json:"distr_ndcs"`
 }
 
 // SnapshotResp is the response of GET /snapshots/. Field tags match the v2 SnapshotDTO

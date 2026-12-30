@@ -35492,9 +35492,6 @@ const newPlanDialog = () => ({
       options: [{
         v: "xfs",
         l: "xfs"
-      }, {
-        v: "ext4",
-        l: "ext4"
       }]
     }, {
       k: "s3Mode",

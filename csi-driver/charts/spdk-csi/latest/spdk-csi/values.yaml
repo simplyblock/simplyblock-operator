@@ -126,9 +126,13 @@ logicalVolume:
   numDataChunks: "1"
   numParityChunks: "1"
   max_namespace_per_subsys: "1"
-  tune2fs_reserved_blocks: "0"
+  # xfs_block_size is "auto" or "4k". auto, the default, gives a new volume XFS
+  # blocks as large as its erasure-coding stripe when every node's kernel mounts
+  # them (Linux 6.12 or newer), and 4 KiB blocks otherwise. 4k forces 4 KiB.
+  xfs_block_size: ""
   # xfs_su and xfs_sw set the XFS stripe unit/width (mkfs.xfs -d su=,sw=).
-  # Both must be set together; if unset here, the CSI driver defaults to su=16k, sw=1.
+  # Both must be set together, and they keep the blocks at 4 KiB. If unset, the driver aligns
+  # the filesystem to the volume's erasure-coding stripe.
   xfs_su: ""
   xfs_sw: ""
   fabric: tcp

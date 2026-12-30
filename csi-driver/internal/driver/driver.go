@@ -444,6 +444,7 @@ func startNodeServer(
 
 	go advertiseVDOCapability(kubeClient, nodeName)
 	go advertiseKVMCapability(kubeClient, nodeName)
+	go advertiseXFSLargeBlockCapability(kubeClient, nodeName)
 	go advertiseSubnets(kubeClient, nodeName)
 	go advertiseHostNQN(kubeClient, nodeName)
 
@@ -466,6 +467,16 @@ func advertiseKVMCapability(kubeClient kubernetes.Interface, nodeName string) {
 	err := node.AdvertiseKVMCapability(context.Background(), kubeClient, nodeName)
 	if err != nil {
 		klog.Errorf("failed to advertise kvm-capable for node %s: %v", nodeName, err)
+	}
+}
+
+// advertiseXFSLargeBlockCapability publishes whether this node's kernel mounts
+// XFS with blocks above the page size, in the background for the same reason as
+// the VDO probe.
+func advertiseXFSLargeBlockCapability(kubeClient kubernetes.Interface, nodeName string) {
+	err := node.AdvertiseXFSLargeBlockCapability(context.Background(), kubeClient, nodeName)
+	if err != nil {
+		klog.Errorf("failed to advertise xfs-large-block-capable for node %s: %v", nodeName, err)
 	}
 }
 

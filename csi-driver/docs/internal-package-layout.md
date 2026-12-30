@@ -217,8 +217,8 @@ depend on `fabric`.
 
 **`internal/mount`** took the filesystem half of `nodeserver.go`, 469 lines of
 it: the blkid probe, mkfs, mount, filesystem resize, the XFS stripe and
-feature option builders, the supported-filesystem set, the `nouuid` rule, the
-ext4 reserved-block adjustment, dead-mount detection, force unmount, and the
+feature option builders, the supported-filesystem set, the `nouuid` rule,
+dead-mount detection, force unmount, and the
 whole lifecycle of the directory or file a volume is mounted on. `nodeserver.go`
 went from 1,497 lines to 1,110.
 

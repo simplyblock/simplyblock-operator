@@ -10,6 +10,7 @@ package mount
 
 import (
 	"context"
+	"encoding/binary"
 	"os"
 	"path/filepath"
 	"strings"
@@ -18,47 +19,7 @@ import (
 	k8smount "k8s.io/mount-utils"
 )
 
-// A reservation the volume asked for is passed as it was asked for.
-func TestFormatPassesARequestedReservation(t *testing.T) {
-	fe, calls := scriptedExec([]scriptedResult{{out: ""}})
-	ops := NewWith(nil, fe).FilesystemOps()
-
-	if err := ops.Format(context.Background(), "/dev/fake", "ext4", []string{"-m", "5"}); err != nil {
-		t.Fatalf("Format: %v", err)
-	}
-
-	got := strings.Join((*calls)[0], " ")
-	want := "mkfs.ext4 -F -m 5 /dev/fake"
-	if got != want {
-		t.Fatalf("format command:\n got %s\nwant %s", got, want)
-	}
-}
-
-// A volume that asked for no reservation is formatted with none of this
-// package's choosing, which leaves mke2fs at its own default.
-//
-// Asking for nothing and asking for zero are different requests, which is what
-// the filesystem layer's own FormatParameters says of the field this comes from:
-// a class that sets tune2fs_reserved_blocks to "0" gets -m 0, and a class that
-// omits it gets what it got before the volume stack existed, when an unset value
-// meant tune2fs was never run at all.
-func TestFormatLeavesTheReservationAloneWhenTheVolumeAsksForNone(t *testing.T) {
-	fe, calls := scriptedExec([]scriptedResult{{out: ""}})
-	ops := NewWith(nil, fe).FilesystemOps()
-
-	if err := ops.Format(context.Background(), "/dev/fake", "ext4", nil); err != nil {
-		t.Fatalf("Format: %v", err)
-	}
-
-	got := strings.Join((*calls)[0], " ")
-	want := "mkfs.ext4 -F /dev/fake"
-	if got != want {
-		t.Fatalf("format command:\n got %s\nwant %s", got, want)
-	}
-}
-
-// Every other filesystem is given its options as they are, with the device last
-// and nothing of the ext family's added.
+// The options are passed as they are, with the device last.
 func TestFormatPassesTheVolumeOptionsThroughForXFS(t *testing.T) {
 	fe, calls := scriptedExec([]scriptedResult{{out: ""}})
 	ops := NewWith(nil, fe).FilesystemOps()
@@ -161,6 +122,62 @@ func TestOtherMountsOfASolelyHeldOrUnmountedPathIsNone(t *testing.T) {
 	for _, path := range []string{testStaging, "/not/mounted"} {
 		if others, err := ops.OtherMounts(context.Background(), path); err != nil || len(others) != 0 {
 			t.Errorf("OtherMounts(%s) = %v, %v; want none", path, others, err)
+		}
+	}
+}
+
+// mountingUpTo makes ops believe the kernel mounts XFS blocks of up to n bytes.
+func mountingUpTo(ops *FilesystemOperations, n int64) *FilesystemOperations {
+	ops.m.maxXFSBlock = func() (int64, error) { return n, nil }
+	return ops
+}
+
+// A block size the kernel cannot mount is refused before mkfs writes anything:
+// the filesystem would be created and never mount on this node.
+func TestFormatRefusesABlockTheKernelCannotMount(t *testing.T) {
+	options := []string{"-b", "size=16384", "-d", "su=16384,sw=1"}
+
+	fe, calls := scriptedExec(nil)
+	err := mountingUpTo(NewWith(nil, fe).FilesystemOps(), 4096).Format(context.Background(), "/dev/fake", "xfs", options)
+	if err == nil {
+		t.Fatal("formatted with 16 KiB blocks on a node that mounts 4 KiB")
+	}
+	for _, want := range []string{"16384", "4096", "6.12"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("the refusal does not mention %s: %v", want, err)
+		}
+	}
+	if len(*calls) != 0 {
+		t.Errorf("ran %v", *calls)
+	}
+
+	fe, calls = scriptedExec([]scriptedResult{{out: ""}})
+	err = mountingUpTo(NewWith(nil, fe).FilesystemOps(), 65536).Format(context.Background(), "/dev/fake", "xfs", options)
+	if err != nil || len(*calls) != 1 {
+		t.Errorf("Format = %v after %v, want one mkfs", err, *calls)
+	}
+}
+
+// A clone or a PersistentVolume restored without its node affinity can reach a
+// node whose kernel is too old, and is refused naming the block size.
+func TestMountRefusesABlockTheKernelCannotMount(t *testing.T) {
+	for block, wantErr := range map[uint32]bool{4096: false, 16384: true} {
+		device := filepath.Join(t.TempDir(), "dev")
+		super := make([]byte, 4096)
+		copy(super, "XFSB")
+		binary.BigEndian.PutUint32(super[4:], block)
+		if err := os.WriteFile(device, super, 0o600); err != nil {
+			t.Fatal(err)
+		}
+
+		fm := k8smount.NewFakeMounter(nil)
+		ops := mountingUpTo(NewWith(fm, nil).FilesystemOps(), 4096)
+		err := ops.Mount(context.Background(), device, filepath.Join(t.TempDir(), "stage"), "xfs", nil)
+		if (err != nil) != wantErr {
+			t.Errorf("mounting %d-byte blocks: %v, want an error: %t", block, err, wantErr)
+		}
+		if mounted := len(fm.MountPoints) == 1; mounted == wantErr {
+			t.Errorf("%d-byte blocks: mounted = %t", block, mounted)
 		}
 	}
 }

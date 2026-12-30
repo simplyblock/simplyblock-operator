@@ -30,6 +30,9 @@ import (
 	"k8s.io/utils/exec"
 
 	"github.com/simplyblock/atlas/errs/deferrers"
+	"github.com/simplyblock/atlas/xfs"
+
+	csicommon "github.com/simplyblock/csi-driver/internal/csi/common"
 )
 
 // Mounter performs the node-local half of staging: reading a device, mounting
@@ -40,6 +43,10 @@ import (
 type Mounter struct {
 	mounter k8smount.Interface
 	execer  exec.Interface
+
+	// maxXFSBlock is the largest XFS block this node's kernel mounts. Nil asks
+	// the running kernel, and a test sets it.
+	maxXFSBlock func() (int64, error)
 }
 
 // New returns a Mounter driving the real system.
@@ -90,66 +97,98 @@ func (m *Mounter) UnmountContext(ctx context.Context, target string) error {
 	return nil
 }
 
-// Supported reports whether this driver formats and mounts fsType.
+// Supported reports whether this driver mounts fsType. It creates only XFS, and
+// ext4 is here for the volumes formatted before it was dropped.
 func Supported(fsType string) bool {
 	return supportedOnDiskFilesystems[fsType]
 }
 
 // FormatOptions returns the mkfs options for fsType, given the provisioning
-// parameters carried in the volume context.
+// parameters carried in the volume context. XFS is the only filesystem the
+// driver creates, so every other one gets none.
+//
+// The layout comes from, in this order:
+//
+//   - the class's own xfs_su and xfs_sw, when either is set (xfsStripeOptions);
+//   - the erasure-coding stripe and the block size the controller wrote into the
+//     context when it created the volume (xfsLayout);
+//   - neither, for a volume created before the controller wrote them or one whose
+//     stripe it could not read: 4 KiB blocks aligned to 16 KiB, a multiple of
+//     every stripe the control plane offers.
 //
 // vdo is true when a layer such as VDO sits between this filesystem and the
 // backend device, and changes two things, both because the caller — the one
 // place that knows a layer like that is in play — must decide rather than
 // this package inferring it from a parameter of its own:
 //
-//   - mkfs's default full-device discard is skipped (-K for mkfs.xfs, -E
-//     nodiscard for mke2fs). Confirmed live on both, formatting the same 20G
-//     VDO volume: 11.5s vs. 0.13s for XFS, 12.08s vs. 0.09s for ext4 — VDO's
-//     block map has to process a discard proportionally to the volume's
-//     size, unlike the plain backend device, where a full-device discard is
-//     apparently near-free. A freshly created VDO volume has nothing on it
-//     worth discarding in the first place.
-//   - XFS's stripe hints (below) are also omitted regardless of what the
-//     volume context says: they describe the erasure-coded backend device,
-//     and once VDO virtualizes and relocates blocks, the filesystem no
-//     longer sits directly on that device at all. Applying them there would
-//     be misleading rather than merely useless. ext4 has no equivalent hint.
+//   - mkfs's default full-device discard is skipped (-K). Confirmed live
+//     formatting a 20G VDO volume: 11.5s vs. 0.13s — VDO's block map has to
+//     process a discard proportionally to the volume's size, unlike the plain
+//     backend device, where a full-device discard is apparently near-free. A
+//     freshly created VDO volume has nothing on it worth discarding in the
+//     first place.
+//   - The block size and the stripe hints are omitted regardless of what the
+//     volume context says: they describe the erasure-coded backend device, and
+//     once VDO virtualizes and relocates blocks, the filesystem no longer sits
+//     directly on that device at all.
 func FormatOptions(fsType string, volumeContext map[string]string, vdo bool) []string {
-	switch fsType {
-	case "xfs":
-		options := append([]string{}, xfsFeatureOptions()...)
-		if vdo {
-			return append(options, "-K")
-		}
-		return append(options, xfsStripeOptions(volumeContext)...)
-	case "ext4":
-		if vdo {
-			return []string{"-E", "nodiscard"}
-		}
-		return nil
-	default:
+	if fsType != fsTypeXFS {
 		return nil
 	}
+	options := append([]string{}, xfsFeatureOptions()...)
+	if vdo {
+		return append(options, "-K")
+	}
+	if volumeContext["xfs_su"] == "" && volumeContext["xfs_sw"] == "" {
+		if layout, ok := xfsLayout(volumeContext); ok {
+			return append(options, layout.FormatOptions()...)
+		}
+		klog.V(4).Infof("the volume context names no erasure-coding stripe; formatting with %d-byte blocks aligned to %s",
+			xfs.DefaultBlockBytes, defaultXFSStripeUnit)
+	}
+	return append(options, xfsStripeOptions(volumeContext)...)
 }
 
 // StripedFormatOptions returns the mkfs options for fsType on a striped
-// volume: the filesystem's feature options and nothing about stripe geometry.
-// The volume stack's filesystem layer passes the striped logical volume's own
-// geometry (mkfs.xfs -d su=<chunk>,sw=<stripes>), which is the one that is
-// true of the device, and mkfs.xfs refuses a command line that states su
-// twice. So the class's xfs_su/xfs_sw, and their default, have no place here.
-func StripedFormatOptions(fsType string) []string {
-	if fsType == "xfs" {
-		return append([]string{}, xfsFeatureOptions()...)
+// volume: the filesystem's feature options, the block size the controller chose,
+// and nothing about stripe geometry. The volume stack's filesystem layer passes
+// the striped logical volume's own geometry (mkfs.xfs -d su=<chunk>,sw=<stripes>),
+// which is the one that is true of the device, and mkfs.xfs refuses a command
+// line that states su twice. So the class's xfs_su/xfs_sw, and their default,
+// have no place here.
+func StripedFormatOptions(fsType string, volumeContext map[string]string) []string {
+	if fsType != fsTypeXFS {
+		return nil
 	}
-	return nil
+	options := append([]string{}, xfsFeatureOptions()...)
+	if layout, ok := xfsLayout(volumeContext); ok {
+		options = append(options, "-b", fmt.Sprintf("size=%d", layout.BlockBytes))
+	}
+	return options
+}
+
+// fsTypeXFS is the filesystem the driver creates.
+const fsTypeXFS = "xfs"
+
+// xfsLayout reads the layout the controller wrote into the volume context, and
+// answers false when it wrote none or wrote one mkfs.xfs could not use.
+func xfsLayout(volumeContext map[string]string) (xfs.Layout, bool) {
+	stripe, stripeOK := powerOfTwo(volumeContext[csicommon.CtxECStripeBytes])
+	block, blockOK := powerOfTwo(volumeContext[csicommon.CtxXFSBlockBytes])
+	if !stripeOK || !blockOK || block < xfs.DefaultBlockBytes || block > stripe || stripe > xfs.LargestStripeBytes {
+		return xfs.Layout{}, false
+	}
+	return xfs.Layout{StripeBytes: stripe, BlockBytes: block}, true
+}
+
+func powerOfTwo(value string) (int64, bool) {
+	n, err := strconv.ParseInt(value, 10, 64)
+	return n, err == nil && n > 0 && n&(n-1) == 0
 }
 
 // defaultXFSStripeUnit and defaultXFSStripeWidth are the fallback mkfs.xfs
 // stripe geometry used when the StorageClass does not override xfs_su/xfs_sw.
-// These are a starting point based on initial testing, not a computed value
-// derived from cluster NDCS (which did not reliably improve performance).
+// They are used only for a volume whose erasure-coding stripe is not known.
 const (
 	defaultXFSStripeUnit  = "16k"
 	defaultXFSStripeWidth = "1"
@@ -247,12 +286,12 @@ func checkXFSFormatConfig() error {
 	return nil
 }
 
-// supportedOnDiskFilesystems are the filesystems this driver formats and mounts.
+// supportedOnDiskFilesystems are the filesystems this driver mounts.
 // The annotation is writable by anyone who can edit the claim, so a value
 // outside this set is ignored rather than passed on to mkfs.
 var supportedOnDiskFilesystems = map[string]bool{
-	"ext4": true,
-	"xfs":  true,
+	"ext4":    true,
+	fsTypeXFS: true,
 }
 
 // stagingMountDead reports whether stagingPath is a dead or corrupted mount: the

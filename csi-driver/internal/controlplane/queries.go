@@ -92,6 +92,27 @@ func (c *ClusterClient) StorageNodeStatus(ctx context.Context, nodeID string) (s
 	return c.API.getStorageNodeStatus(ctx, nodeID)
 }
 
+// DataChunks is how many data chunks a stripe of the volume has: the volume's own
+// count, or the cluster's for a volume that states none.
+func (c *ClusterClient) DataChunks(ctx context.Context, lvolID string) (int, error) {
+	volume, err := c.API.getVolumeByUUID(ctx, c.poolID, lvolID)
+	if err != nil {
+		return 0, err
+	}
+	if volume.NDCS != 0 {
+		return volume.NDCS, nil
+	}
+	raw, err := c.API.do(ctx, http.MethodGet, c.API.v2cluster(), nil)
+	if err != nil {
+		return 0, err
+	}
+	var cluster ClusterStatus
+	if err := json.Unmarshal(raw, &cluster); err != nil {
+		return 0, fmt.Errorf("failed to unmarshal cluster response: %w", err)
+	}
+	return cluster.NDCS, nil
+}
+
 // ClusterStatus reports the cluster's own status, normalized to lowercase, and
 // whether that status is one a volume may be served in. Both "active" and
 // "degraded" are serving states: a degraded cluster has lost redundancy, not

@@ -104,6 +104,10 @@ spec:
                         - ext4
                         - xfs
                       type: string
+                      x-kubernetes-validations:
+                        - message: 'ext4 is no longer supported for new pools: use xfs'
+                          optionalOldSelf: true
+                          rule: self != 'ext4' || (oldSelf.hasValue() && oldSelf.value() == 'ext4')
                     maxNamespacePerSubsys:
                       default: "1"
                       type: string
@@ -303,6 +307,10 @@ spec:
                         - xfs
                         - pnfs
                       type: string
+                      x-kubernetes-validations:
+                        - message: 'ext4 is no longer supported for new pools: use xfs'
+                          optionalOldSelf: true
+                          rule: self != 'ext4' || (oldSelf.hasValue() && oldSelf.value() == 'ext4')
                     iops:
                       format: int32
                       minimum: 0

@@ -50,10 +50,9 @@ var _ = ginkgo.Describe("SPDKCSI-RECONNECT-FULLLOSS", func() {
 		//
 		// The marker was synced before the outage, so it must survive: a journal
 		// replay never rolls back synced data, and raw block has no journal. Run for
-		// raw block, `ext4`, and `xfs`, since each reacts differently to losing its device.
+		// raw block and `xfs`, since each reacts differently to losing its device.
 		modes := []fullLossMode{
 			{name: "raw block", block: true},
-			{name: "ext4 filesystem", fsType: "ext4"},
 			{name: "xfs filesystem", fsType: "xfs"},
 		}
 

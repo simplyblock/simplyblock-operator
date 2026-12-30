@@ -22,10 +22,16 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"strconv"
+	"strings"
 
+	"k8s.io/klog"
 	k8smount "k8s.io/mount-utils"
 
+	"github.com/simplyblock/atlas/errs/deferrers"
+	"github.com/simplyblock/atlas/kube"
 	"github.com/simplyblock/atlas/volstack/layers"
+	"github.com/simplyblock/atlas/xfs"
 )
 
 // FilesystemOperations is the stack's FilesystemOps over one node's mounter.
@@ -55,33 +61,23 @@ var _ layers.FilesystemOps = (*FilesystemOperations)(nil)
 // answering from cache while writing nowhere.
 var ErrDeadMount = errors.New("the mount is dead, because the device behind it is gone")
 
-// extFamily are the filesystems mke2fs creates, which are the ones that take -F.
-var extFamily = map[string]bool{"ext2": true, "ext3": true, "ext4": true}
-
 // Format writes a new filesystem on device.
 //
 // The layer calls this only for a device its content reading found blank, so
 // nothing here re-decides that: a format arriving here is one that has already
-// been established as safe.
+// been established as safe. The options are passed as they are with the device
+// last, which is where every mkfs expects it.
 //
-// The ext family is given -F, which is the only argument of this package's
-// choosing, and every filesystem is then given its options as they are with the
-// device last, which is where every mkfs expects it.
-//
-// No reservation is added here, and the omission is the point. Whether part of
-// the filesystem is held back for privileged processes is the volume's to state,
-// and the layer above passes -m when it was asked for one; asking for nothing is
-// a different request from asking for zero, which is what the layer's own
-// FormatParameters says of the field it comes from. A default of this package's
-// would answer both the same way and would silently change what a class that
-// says nothing has always got, which is mke2fs's own reservation.
+// A block size this node's kernel cannot mount is refused before anything is
+// written. mkfs.xfs would create the filesystem and only the mount would fail,
+// with an errno that names neither the block nor the kernel.
 func (o *FilesystemOperations) Format(_ context.Context, device, fsType string, options []string) error {
-	args := make([]string, 0, len(options)+2)
-	if extFamily[fsType] {
-		args = append(args, "-F")
+	if block := blockSizeOption(options); fsType == fsTypeXFS && block > xfs.DefaultBlockBytes {
+		if err := o.m.refuseLargeBlock(device, block); err != nil {
+			return err
+		}
 	}
-	args = append(args, options...)
-	args = append(args, device)
+	args := append(append([]string{}, options...), device)
 
 	tool := "mkfs." + fsType
 	output, err := o.m.execer.Command(tool, args...).CombinedOutput()
@@ -91,12 +87,75 @@ func (o *FilesystemOperations) Format(_ context.Context, device, fsType string, 
 	return nil
 }
 
+// blockSizeOption is the block size mkfs.xfs is asked for, and zero when the
+// options state none.
+func blockSizeOption(options []string) int64 {
+	for i := 0; i+1 < len(options); i++ {
+		if value, found := strings.CutPrefix(options[i+1], "size="); options[i] == "-b" && found {
+			n, _ := strconv.ParseInt(value, 10, 64)
+			return n
+		}
+	}
+	return 0
+}
+
+// refuseLargeBlock answers an error naming the block size and the remedy when
+// this node's kernel cannot mount an XFS filesystem with it.
+func (m *Mounter) refuseLargeBlock(device string, block int64) error {
+	limit := m.maxXFSBlock
+	if limit == nil {
+		limit = hostMaxXFSBlock
+	}
+	largest, err := limit()
+	if err != nil {
+		// An unreadable kernel release is no evidence against the mount, and the
+		// kernel refuses what it cannot serve.
+		klog.Warningf("cannot tell which XFS block sizes this node mounts: %v", err)
+		return nil
+	}
+	if block <= largest {
+		return nil
+	}
+	return fmt.Errorf("the XFS filesystem of %s has %d-byte blocks and this node's kernel mounts at most %d: "+
+		"blocks above the page size need Linux 6.12 or newer with transparent huge pages; "+
+		"run the pod on a node labeled %s=true", device, block, largest, kube.LabelXFSLargeBlockCapable)
+}
+
+func hostMaxXFSBlock() (int64, error) {
+	kernel, err := xfs.HostKernel()
+	return kernel.MaxBlockBytes(), err
+}
+
+// xfsBlockOf reads the block size of the XFS filesystem on device, and zero when
+// it cannot be read: the mount that follows says what is wrong with the device.
+func xfsBlockOf(device string) int64 {
+	f, err := os.Open(device)
+	if err != nil {
+		return 0
+	}
+	defer deferrers.Close(f)
+	block, _, err := xfs.ReadBlockBytes(f)
+	if err != nil {
+		return 0
+	}
+	return block
+}
+
 // Mount attaches source at target, creating the directory the mount lands on.
 //
 // The directory is this package's to make: the layer describes a filesystem and
 // owns nothing about the paths beneath it, and a staging path that does not
 // exist yet is the ordinary case on a volume's first stage.
+//
+// An XFS filesystem with blocks this node's kernel cannot mount is refused by
+// name. The volume's node affinity keeps it off such a node, and a clone or a
+// PersistentVolume restored without that affinity arrives here.
 func (o *FilesystemOperations) Mount(_ context.Context, source, target, fsType string, options []string) error {
+	if fsType == fsTypeXFS {
+		if err := o.m.refuseLargeBlock(source, xfsBlockOf(source)); err != nil {
+			return err
+		}
+	}
 	if err := os.MkdirAll(target, 0o755); err != nil {
 		return fmt.Errorf("create the mount point %s: %w", target, err)
 	}

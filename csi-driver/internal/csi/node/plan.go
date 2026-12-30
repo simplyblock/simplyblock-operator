@@ -251,21 +251,20 @@ func stackVolume(
 	// Named by the record or the capability; empty otherwise, so the layer
 	// mounts what the device carries (a static PV without fsType: a test
 	// fail-over's clone, a PV Ramen restored without the field) and formats
-	// a blank device as ext4.
+	// a blank device as XFS.
 	fsType := stagedFsType(vc, volCap)
 	return plans.Volume{
-		UUID:                  deviceLvolID(vc),
-		PVName:                vc[csicommon.CSIStoragePVNameKey],
-		PVCNamespace:          vc[csicommon.CSIStorageNamespaceKey],
-		PVCName:               vc[csicommon.CSIStorageNameKey],
-		StagingPath:           stagingPath,
-		FsType:                fsType,
-		DefaultFsType:         "ext4",
-		MountFlags:            volumeMountFlags(volCap),
-		FormatOptions:         formatOptions(volCap, vc),
-		ReservedBlocksPercent: vc["tune2fs_reserved_blocks"],
-		Encrypted:             boolFromContext(vc[csicommon.ParamEncryption]),
-		ReadOnly:              readOnlyBlock(volCap),
+		UUID:          deviceLvolID(vc),
+		PVName:        vc[csicommon.CSIStoragePVNameKey],
+		PVCNamespace:  vc[csicommon.CSIStorageNamespaceKey],
+		PVCName:       vc[csicommon.CSIStorageNameKey],
+		StagingPath:   stagingPath,
+		FsType:        fsType,
+		DefaultFsType: defaultFsType,
+		MountFlags:    volumeMountFlags(volCap),
+		FormatOptions: formatOptions(volCap, vc),
+		Encrypted:     boolFromContext(vc[csicommon.ParamEncryption]),
+		ReadOnly:      readOnlyBlock(volCap),
 	}
 }
 
@@ -274,7 +273,7 @@ func stackVolume(
 // logical volume, so it gets no stripe hints of the driver's (mount.StripedFormatOptions).
 func formatOptions(volCap *csi.VolumeCapability, vc map[string]string) []string {
 	if stripeWidth(vc) > 1 {
-		return mount.StripedFormatOptions(fsTypeOrDefault(volCap))
+		return mount.StripedFormatOptions(fsTypeOrDefault(volCap), vc)
 	}
 	return mount.FormatOptions(fsTypeOrDefault(volCap), vc, wantsVDO(vc))
 }

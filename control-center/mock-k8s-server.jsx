@@ -124,7 +124,7 @@ const pvToK8s = v => ({
     persistentVolumeReclaimPolicy: "Delete",
     storageClassName: v.pvc ? d2(v.pvc.storage_class) : null,
     claimRef: v.pvc ? {kind: "PersistentVolumeClaim", namespace: v.pvc.namespace, name: v.pvc.name} : null,
-    csi: {driver: "csi.simplyblock.io", volumeHandle: v.uuid, fsType: (v.pvc && v.pvc.filesystem) || "ext4",
+    csi: {driver: "csi.simplyblock.io", volumeHandle: v.uuid, fsType: (v.pvc && v.pvc.filesystem) || "xfs",
       volumeAttributes: {
         // everything simplyblock-specific about a volume travels here
         pool_name: v.pool_name, cluster_id: v.cluster_id,

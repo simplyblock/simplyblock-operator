@@ -14,7 +14,7 @@ metadata:
   {{- end }}
 provisioner: csi.simplyblock.io
 parameters:
-  csi.storage.k8s.io/fstype: ext4
+  csi.storage.k8s.io/fstype: xfs
   pool_name: {{ .Values.logicalVolume.pool_name }}
   qos_rw_iops: "{{ .Values.logicalVolume.qos_rw_iops }}"
   qos_rw_mbytes: "{{ .Values.logicalVolume.qos_rw_mbytes }}"
@@ -25,7 +25,9 @@ parameters:
   distr_npcs: "{{ .Values.logicalVolume.numParityChunks }}"
   fabric: "{{ .Values.logicalVolume.fabric }}"
   max_namespace_per_subsys: "{{ .Values.logicalVolume.max_namespace_per_subsys }}"
-  tune2fs_reserved_blocks: "{{ .Values.logicalVolume.tune2fs_reserved_blocks }}"
+{{- with .Values.logicalVolume.xfs_block_size }}
+  xfs_block_size: "{{ . }}"
+{{- end }}
 {{- if and .Values.logicalVolume.xfs_su .Values.logicalVolume.xfs_sw }}
   xfs_su: "{{ .Values.logicalVolume.xfs_su }}"
   xfs_sw: "{{ .Values.logicalVolume.xfs_sw }}"

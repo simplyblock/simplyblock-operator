@@ -118,7 +118,7 @@ spec:
   # What every volume in the pool is created with. Immutable once set, because a
   # StorageClass's parameters are: changing them means creating a new pool.
   # volumeDefaults:
-  #   filesystem: ext4
+  #   filesystem: xfs
   #   fabric: tcp
   #   enableDHCHAP: false
   #
