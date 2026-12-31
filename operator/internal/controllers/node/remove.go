@@ -44,6 +44,7 @@ import (
 	"strings"
 	"time"
 
+	atlascp "github.com/simplyblock/atlas/controlplane"
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -620,8 +621,8 @@ const unexplainedRemovalRefusal = "failed to remove storage node"
 func (r *StorageNodeOpsReconciler) removalDeferral(
 	ops *simplyblockv1alpha2.StorageNodeOps, clusterID string, err error,
 ) error {
-	var answer *ControlPlaneError
-	if !errors.As(err, &answer) || answer.Status != http.StatusBadRequest {
+	var answer *atlascp.StatusError
+	if !errors.As(err, &answer) || answer.StatusCode != http.StatusBadRequest {
 		return nil
 	}
 	reason := refusalReason(answer.Body)
@@ -685,8 +686,8 @@ func (r *StorageNodeOpsReconciler) clusterBusy(clusterID string) string {
 // own decision and not something a retry changes. A timeout or a 5xx says nothing
 // about whether the call took effect.
 func refused(err error) bool {
-	var answer *ControlPlaneError
-	return errors.As(err, &answer) && answer.Status >= 400 && answer.Status < 500
+	var answer *atlascp.StatusError
+	return errors.As(err, &answer) && answer.StatusCode >= 400 && answer.StatusCode < 500
 }
 
 // drainMigrate moves every PV-managed volume to a peer, one migration object per

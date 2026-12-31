@@ -20,21 +20,22 @@ import (
 	"strings"
 	"testing"
 
+	atlascp "github.com/simplyblock/atlas/controlplane"
 	"github.com/simplyblock/simplyblock-operator/internal/cpinformer/subscriptions"
 	"github.com/simplyblock/simplyblock-operator/internal/utils"
 )
 
 // bareRemovalRefusal is the control plane's answer to a refused node DELETE,
 // which carries no reason.
-var bareRemovalRefusal = &ControlPlaneError{
-	Status: http.StatusBadRequest, Body: `{"detail":"Failed to remove storage node"}`,
+var bareRemovalRefusal = &atlascp.StatusError{
+	Op: "test", StatusCode: http.StatusBadRequest, Body: `{"detail":"Failed to remove storage node"}`,
 }
 
 // admissionRefusal is the answer the admission gives with its reason, the way
 // prepare-removal answers and the DELETE answers once it carries one.
-func admissionRefusal(reason string) *ControlPlaneError {
-	return &ControlPlaneError{
-		Status: http.StatusBadRequest,
+func admissionRefusal(reason string) *atlascp.StatusError {
+	return &atlascp.StatusError{
+		Op: "test", StatusCode: http.StatusBadRequest,
 		Body: `{"error":"Preconditions are not met","detail":"Can not remove node ` + opsNodeID +
 			`: ` + reason + `"}`,
 	}
@@ -160,8 +161,8 @@ func TestAnAdmissionRefusedForAReasonThatPassesWaits(t *testing.T) {
 // the drain failed the operation on it.
 func TestAShutdownTheControlPlaneCannotRunYetWaits(t *testing.T) {
 	const reason = "Node node-2222 is restarting in this cluster, shutdown refused"
-	api := aControlPlane().refusing("ShutdownNode", &ControlPlaneError{
-		Status: http.StatusConflict, Body: `{"detail":"` + reason + `"}`,
+	api := aControlPlane().refusing("ShutdownNode", &atlascp.StatusError{
+		Op: "test", StatusCode: http.StatusConflict, Body: `{"detail":"` + reason + `"}`,
 	})
 	r, _ := aDraining(t, api, &scriptedMover{})
 

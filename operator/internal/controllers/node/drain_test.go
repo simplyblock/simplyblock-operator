@@ -23,6 +23,7 @@ import (
 	"testing"
 	"time"
 
+	atlascp "github.com/simplyblock/atlas/controlplane"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/tools/events"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -239,8 +240,8 @@ func TestShuttingDownSendsNothingToANodeAlreadyOnItsWay(t *testing.T) {
 
 // A refused shutdown changed nothing, and the node is still serving.
 func TestARefusedShutdownEndsTheDrain(t *testing.T) {
-	api := aControlPlane().refusing("ShutdownNode", &ControlPlaneError{
-		Status: http.StatusBadRequest, Body: `{"detail":"node is busy"}`,
+	api := aControlPlane().refusing("ShutdownNode", &atlascp.StatusError{
+		Op: "test", StatusCode: http.StatusBadRequest, Body: `{"detail":"node is busy"}`,
 	})
 	r, _ := aDraining(t, api, &scriptedMover{})
 
@@ -291,7 +292,7 @@ func TestMigratingDevicesPreparesTheRemovalOfAnOfflineNode(t *testing.T) {
 // failure says, because nothing in a removal brings a node back.
 func TestARefusedAdmissionEndsTheDrainAndSaysTheNodeIsOffline(t *testing.T) {
 	api := aControlPlane().reporting(nodeStatusOffline).refusing("PrepareRemoval",
-		&ControlPlaneError{Status: http.StatusBadRequest, Body: `{"detail":"Can not remove node: FTT"}`})
+		&atlascp.StatusError{Op: "test", StatusCode: http.StatusBadRequest, Body: `{"detail":"Can not remove node: FTT"}`})
 	r, _ := aDraining(t, api, &scriptedMover{})
 
 	_, err := performing(t, r, aDrain(), stepMigratingDevices)
@@ -672,8 +673,8 @@ func TestVerificationHoldsWhileAUsersVolumeIsStillThere(t *testing.T) {
 func TestABenchmarkVolumeThatCannotBeDeletedEndsTheDrain(t *testing.T) {
 	api := aControlPlane().
 		holding(onNode("volume-bench", "sb-fio-baseline-read")).
-		refusing("DeleteVolume", &ControlPlaneError{
-			Status: http.StatusBadRequest, Body: `{"detail":"the volume has snapshots"}`,
+		refusing("DeleteVolume", &atlascp.StatusError{
+			Op: "test", StatusCode: http.StatusBadRequest, Body: `{"detail":"the volume has snapshots"}`,
 		})
 	r, _ := aDraining(t, api, &scriptedMover{})
 
@@ -693,7 +694,7 @@ func TestASystemVolumeDeleteWithNoAnswerIsRetried(t *testing.T) {
 	cases := map[string]error{
 		"a timeout": fmt.Errorf("http error: Delete %q: %w",
 			"https://webappapi/storage-pools/p/volumes/v/", context.DeadlineExceeded),
-		"a 5xx": &ControlPlaneError{Status: http.StatusBadGateway, Body: "bad gateway"},
+		"a 5xx": &atlascp.StatusError{Op: "test", StatusCode: http.StatusBadGateway, Body: "bad gateway"},
 	}
 	for name, failure := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -731,8 +732,8 @@ func TestAnEmptyNodePassesVerification(t *testing.T) {
 // A refusal of the removal is the control plane's answer about what the cluster
 // can afford to lose. Retrying cannot change it, so the operation fails.
 func TestARefusedRemovalEndsTheDrain(t *testing.T) {
-	api := aControlPlane().refusing("RemoveNode", &ControlPlaneError{
-		Status: http.StatusBadRequest, Body: `{"detail":"the cluster cannot lose this node"}`,
+	api := aControlPlane().refusing("RemoveNode", &atlascp.StatusError{
+		Op: "test", StatusCode: http.StatusBadRequest, Body: `{"detail":"the cluster cannot lose this node"}`,
 	})
 	r, _ := aDraining(t, api, &scriptedMover{})
 
@@ -752,7 +753,7 @@ func TestARemovalWithNoAnswerIsRetriedRatherThanFailed(t *testing.T) {
 	cases := map[string]error{
 		"a timeout": fmt.Errorf("http error: Delete %q: %w",
 			"https://webappapi/storage-nodes/x", context.DeadlineExceeded),
-		"a 5xx": &ControlPlaneError{Status: http.StatusBadGateway, Body: "bad gateway"},
+		"a 5xx": &atlascp.StatusError{Op: "test", StatusCode: http.StatusBadGateway, Body: "bad gateway"},
 	}
 	for name, failure := range cases {
 		t.Run(name, func(t *testing.T) {

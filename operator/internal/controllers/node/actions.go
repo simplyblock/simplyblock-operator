@@ -33,6 +33,7 @@ import (
 	"strings"
 	"time"
 
+	atlascp "github.com/simplyblock/atlas/controlplane"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
@@ -288,9 +289,9 @@ func restartCallStored(
 //
 // Regression: 2026-12-22-restart-cr-wedge.
 func restartCallAnswer(err error, nodeRef string) error {
-	var answer *ControlPlaneError
+	var answer *atlascp.StatusError
 	if errors.As(err, &answer) {
-		switch answer.Status {
+		switch answer.StatusCode {
 		case http.StatusConflict:
 			return fatalf("the control plane refused the restart of node %s: %s",
 				nodeRef, refusalReason(answer.Body))
@@ -318,11 +319,11 @@ const (
 // final and ends the operation. A 5xx or no answer is retried. The hint comes
 // before deferredAgain, so a message without what is next keeps it.
 func answered(err error, held, what, hint string) error {
-	var answer *ControlPlaneError
+	var answer *atlascp.StatusError
 	switch {
 	case err == nil:
 		return nil
-	case errors.As(err, &answer) && answer.Status == http.StatusConflict:
+	case errors.As(err, &answer) && answer.StatusCode == http.StatusConflict:
 		message := deferredCall + what + ": " + refusalReason(answer.Body)
 		if hint != "" {
 			message += "; " + hint

@@ -135,9 +135,9 @@ func TestRefusedClusterGrowthFails(t *testing.T) {
 	api := &fakeControlPlane{
 		cluster: func(string) (atlascp.Cluster, error) { return activeCluster(), nil },
 		growDevices: func(string) (atlascp.ClusterDeviceGrowth, error) {
-			return atlascp.ClusterDeviceGrowth{}, &ControlPlaneError{
-				Status: http.StatusConflict,
-				Body:   `{"detail":"Online device growth needs a cluster in lblk device mode"}`,
+			return atlascp.ClusterDeviceGrowth{}, &atlascp.StatusError{
+				Op: "test", StatusCode: http.StatusConflict,
+				Body: `{"detail":"Online device growth needs a cluster in lblk device mode"}`,
 			}
 		},
 	}
@@ -166,8 +166,8 @@ func TestRefusedClusterGrowthCarriesOnlyTheControlPlanesMessage(t *testing.T) {
 	api := &fakeControlPlane{
 		cluster: func(string) (atlascp.Cluster, error) { return activeCluster(), nil },
 		growDevices: func(string) (atlascp.ClusterDeviceGrowth, error) {
-			return atlascp.ClusterDeviceGrowth{}, &ControlPlaneError{
-				Status: http.StatusConflict,
+			return atlascp.ClusterDeviceGrowth{}, &atlascp.StatusError{
+				Op: "test", StatusCode: http.StatusConflict,
 				Body: `{"detail":"Online device growth needs a cluster in lblk device mode",` +
 					`"stacktrace":"Traceback (most recent call last): File \"/app/x.py\""}`,
 			}

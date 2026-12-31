@@ -17,6 +17,7 @@ import (
 	"net/http"
 	"sort"
 
+	atlascp "github.com/simplyblock/atlas/controlplane"
 	corev1 "k8s.io/api/core/v1"
 	logf "sigs.k8s.io/controller-runtime/pkg/log"
 
@@ -181,6 +182,6 @@ func (r *StorageClusterReconciler) applyServiceClasses(
 // isNotFound reports a control plane that answered 404, which for the QoS
 // endpoint means one older than it.
 func isNotFound(err error) bool {
-	var refused *ControlPlaneError
-	return errors.As(err, &refused) && refused.Status == http.StatusNotFound
+	var refused *atlascp.StatusError
+	return errors.As(err, &refused) && refused.StatusCode == http.StatusNotFound
 }

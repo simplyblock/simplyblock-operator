@@ -29,6 +29,7 @@ import (
 	"sync"
 	"testing"
 
+	atlascp "github.com/simplyblock/atlas/controlplane"
 	"github.com/simplyblock/atlas/ptr"
 
 	simplyblockv1alpha2 "github.com/simplyblock/simplyblock-operator/api/v1alpha2"
@@ -448,8 +449,8 @@ func TestA409IsHeldWithItsReasonByEveryAction(t *testing.T) {
 			continue
 		}
 		t.Run(string(action), func(t *testing.T) {
-			done, err := answeredBy(t, action, &ControlPlaneError{
-				Status: http.StatusConflict, Body: `{"detail":"` + reason + `"}`,
+			done, err := answeredBy(t, action, &atlascp.StatusError{
+				Op: "test", StatusCode: http.StatusConflict, Body: `{"detail":"` + reason + `"}`,
 			})
 
 			var blocked *blockedStepError
@@ -469,7 +470,7 @@ func TestA409IsHeldWithItsReasonByEveryAction(t *testing.T) {
 // A held shutdown says that spec.force takes the node down past the hold.
 func TestAHeldShutdownPointsAtSpecForce(t *testing.T) {
 	_, err := answeredBy(t, simplyblockv1alpha2.StorageNodeOpsActionShutdown,
-		&ControlPlaneError{Status: http.StatusConflict, Body: `{"detail":"a peer is restarting"}`})
+		&atlascp.StatusError{Op: "test", StatusCode: http.StatusConflict, Body: `{"detail":"a peer is restarting"}`})
 
 	if err == nil || !strings.Contains(err.Error(), "spec.force") {
 		t.Errorf("err = %v, want it to name spec.force", err)
@@ -487,8 +488,8 @@ func TestARefusalEndsEveryActionAndNoAnswerIsRetried(t *testing.T) {
 		err      error
 		terminal bool
 	}{
-		"a 400":     {&ControlPlaneError{Status: http.StatusBadRequest, Body: `{"detail":"bad node"}`}, true},
-		"a 5xx":     {&ControlPlaneError{Status: http.StatusBadGateway, Body: "bad gateway"}, false},
+		"a 400":     {&atlascp.StatusError{Op: "test", StatusCode: http.StatusBadRequest, Body: `{"detail":"bad node"}`}, true},
+		"a 5xx":     {&atlascp.StatusError{Op: "test", StatusCode: http.StatusBadGateway, Body: "bad gateway"}, false},
 		"no answer": {fmt.Errorf("http error: %w", context.DeadlineExceeded), false},
 	}
 	for _, action := range requestingActions {
