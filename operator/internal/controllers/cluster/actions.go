@@ -135,12 +135,13 @@ func (r *StorageClusterOpsReconciler) request(
 		}
 
 	case simplyblockv1alpha2.StorageClusterOpsActionShutdown:
-		active, err := r.clusterActive(ctx, clusterID)
-		if err != nil {
-			return false, err
+		down, err := r.clusterShutDown(ctx, clusterID)
+		if err != nil || down {
+			return down, err
 		}
-		if !active {
-			return true, nil
+		took, err := r.shutdownCallTook(ctx, ops, clusterID)
+		if err != nil || took {
+			return took, err
 		}
 		call = func() error {
 			if err := r.API.Shutdown(ctx, clusterID); err != nil {
@@ -283,8 +284,7 @@ func (r *StorageClusterOpsReconciler) await(
 		return r.awaitActivation(ctx, ops, clusterID)
 
 	case simplyblockv1alpha2.StorageClusterOpsActionShutdown:
-		active, err := r.clusterActive(ctx, clusterID)
-		return !active, err
+		return r.clusterShutDown(ctx, clusterID)
 
 	case simplyblockv1alpha2.StorageClusterOpsActionCancelTask:
 		// A cancel the control plane accepted is one it has started, and it
@@ -339,15 +339,21 @@ func (r *StorageClusterOpsReconciler) runningTask(
 // shutDownCluster is the first half of Restart, and startCluster the second.
 // The control plane offers no restart of its own, which is what makes this the
 // one action with two side effects (§6.4).
+//
+// Both halves wait in the step that makes the call, so this one is finished
+// only once the shutdown is (clusterShutDown), and the call is made again only
+// when nothing shows it took (shutdownCallTook): the sweep takes longer than
+// the claim's lease, and a second sweep beside the first would chase it.
 func (r *StorageClusterOpsReconciler) shutDownCluster(
 	ctx context.Context, ops *simplyblockv1alpha2.StorageClusterOps, clusterID string,
 ) (bool, error) {
-	active, err := r.clusterActive(ctx, clusterID)
-	if err != nil {
-		return false, err
+	down, err := r.clusterShutDown(ctx, clusterID)
+	if err != nil || down {
+		return down, err
 	}
-	if !active {
-		return true, nil
+	took, err := r.shutdownCallTook(ctx, ops, clusterID)
+	if err != nil || took {
+		return false, err
 	}
 	_, err = r.once(ctx, ops, func() error {
 		if err := r.API.Shutdown(ctx, clusterID); err != nil {
@@ -356,6 +362,72 @@ func (r *StorageClusterOpsReconciler) shutDownCluster(
 		return nil
 	})
 	return false, err
+}
+
+// clusterShutDown is the completion condition of a cluster shutdown: the
+// cluster has left active and every node the control plane's shutdown stops
+// is offline.
+//
+// The cluster's status alone is not it. The control plane answers the call at
+// once and stops the nodes one after another behind it, and the cluster is
+// degraded, and then suspended, while most of them are still running: a
+// shutdown read as finished there hands Start, or whoever powers the machines
+// off, a cluster that is still going down (SFAM-2922).
+//
+// The status is still asked, so that a node list that is empty for any reason
+// cannot read as a cluster with nothing left to stop.
+func (r *StorageClusterOpsReconciler) clusterShutDown(
+	ctx context.Context, clusterID string,
+) (bool, error) {
+	active, err := r.clusterActive(ctx, clusterID)
+	if err != nil || active {
+		return false, err
+	}
+	nodes, err := r.storageNodes(ctx, clusterID)
+	if err != nil {
+		return false, err
+	}
+	return len(nodesStillUp(nodes)) == 0, nil
+}
+
+// nodesStillUp lists the nodes a cluster shutdown has yet to take offline,
+// each with the status it reports.
+//
+// A node a removal has already stopped is the removal's, and the control
+// plane's shutdown passes it by (cluster_grace_shutdown skips the removal's
+// shut-down statuses), so no status it reports is waited on. A node whose
+// removal was only requested is still up and is stopped like any other.
+func nodesStillUp(nodes []utils.NodeStatusResponse) []string {
+	var up []string
+	for _, node := range nodes {
+		status := lower(node.Status)
+		if status == utils.NodeStatusOffline ||
+			(utils.NodeIsLeaving(status) && status != utils.NodeStatusPendingRemoval) {
+			continue
+		}
+		up = append(up, fmt.Sprintf("%s (%s)", node.UUID, node.Status))
+	}
+	return up
+}
+
+// shutdownCallTook reports whether the current step has already made the call
+// that shuts the cluster down and the cluster has left active since, which is
+// the sweep that call started under way. It is asked of a shutdown that is not
+// finished (clusterShutDown), to decide whether the call is made.
+//
+// A cluster that has left active is not by itself a shutdown under way: one
+// that was degraded before the operation began still has every other node to
+// stop, and nothing would stop them if the call were skipped on its status.
+// The claim is what says the call was made, and the status that it took.
+func (r *StorageClusterOpsReconciler) shutdownCallTook(
+	ctx context.Context, ops *simplyblockv1alpha2.StorageClusterOps, clusterID string,
+) (bool, error) {
+	claim := ops.Status.Step.Claim
+	if claim == nil || claim.State != ops.Status.Step.State {
+		return false, nil
+	}
+	active, err := r.clusterActive(ctx, clusterID)
+	return !active, err
 }
 
 func (r *StorageClusterOpsReconciler) startCluster(
