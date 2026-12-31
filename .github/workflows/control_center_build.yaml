@@ -28,10 +28,10 @@ jobs:
         working-directory: control-center/mock
     steps:
       - name: Checkout repository
-        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v4
 
       - name: Set up Go
-        uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: control-center/mock/go.mod
 
@@ -49,7 +49,7 @@ jobs:
       contents: read
     steps:
       - name: Checkout repository
-        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v4
 
       # Docker Hub and ECR Public are public registries, so only a release run
       # (one that names a version) logs in and pushes there. A branch build
@@ -68,7 +68,7 @@ jobs:
           internal-password: ${{ secrets.INTERNAL_PASSWORD }}
 
       - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
 
       # Sanitizes the branch name into a tag, and refuses a branch whose name
       # would overwrite a release tag.
@@ -98,7 +98,7 @@ jobs:
           } >> "$GITHUB_OUTPUT"
 
       - name: Build and push multi-arch control-center-mock image (Internal; DockerHub + ECR on release)
-        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: control-center/mock
           file: control-center/mock/Dockerfile
@@ -115,7 +115,7 @@ jobs:
       contents: read
     steps:
       - name: Checkout repository
-        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v4
 
       # The image build strips the fixture backend out of index.html and ships
       # only the files it references. Until the console sources are committed
@@ -150,7 +150,7 @@ jobs:
 
       - name: Set up Docker Buildx
         if: steps.sources.outputs.present == 'true'
-        uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
 
       # Docker tags cannot contain "/," but branch names (e.g., feature/foo) can,
       # so the branch name is sanitized into a tag, and a branch whose name
@@ -184,7 +184,7 @@ jobs:
 
       - name: Build and push multi-arch control-center image (Internal; DockerHub + ECR on release)
         if: steps.sources.outputs.present == 'true'
-        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: control-center
           file: control-center/deploy/Dockerfile
