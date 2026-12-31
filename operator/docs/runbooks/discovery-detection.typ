@@ -197,7 +197,7 @@ volume over more than one path, so workloads with volumes need nodes on another 
 
 #v(4pt)
 `vcpuCount` in the draft is the number of physical cores of the NUMA node chosen on each worker (section
-8.7), taken from the worker with the fewest. It is never below 4, the API's minimum. A worker whose chosen disks
+8.8), taken from the worker with the fewest. It is never below 4, the API's minimum. A worker whose chosen disks
 span NUMA nodes contributes nothing to it.
 
 = Memory and huge pages
