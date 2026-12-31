@@ -682,3 +682,45 @@ func TestTheReportCarriesTheDiskAPartitionIsOn(t *testing.T) {
 		t.Errorf("the encoded report writes a parent for something that is not a partition:\n%s", encoded)
 	}
 }
+
+// What a RAID controller says about a disk reaches the report, and a disk no
+// controller said anything about carries no hardwareRAID object at all. The
+// operator decides nothing on it yet. The support tool shows it, and that is
+// the only place a reader of a probe report can see it.
+func TestTheReportCarriesWhatTheRAIDControllerSays(t *testing.T) {
+	volume := oneFreeDisk()
+	volume.HostDriver = "hpsa"
+	volume.HardwareRAID = blockdev.HardwareRAID{
+		Finding:  blockdev.HardwareRAIDVolume,
+		Level:    "RAID 5",
+		Evidence: `hpsa reports raid_level "RAID 5", a logical drive`,
+	}
+	plain := oneFreeDisk()
+	plain.Name, plain.Path = "nvme1n1", "/dev/nvme1n1"
+
+	encoded, err := Encode(FromInventory(testNode, probedAt, inventory.Inventory{
+		Devices: []blockdev.Candidate{volume, plain},
+	}, nil))
+	if err != nil {
+		t.Fatalf("encode the report: %v", err)
+	}
+	decoded, err := Decode(encoded)
+	if err != nil {
+		t.Fatalf("decode the report: %v", err)
+	}
+
+	got := decoded.Devices[0]
+	if got.HostDriver != "hpsa" {
+		t.Errorf("hostDriver = %q, want hpsa", got.HostDriver)
+	}
+	want := HardwareRAID{Finding: "Volume", Level: "RAID 5", Evidence: volume.HardwareRAID.Evidence}
+	if got.HardwareRAID == nil || *got.HardwareRAID != want {
+		t.Errorf("hardwareRAID = %+v, want %+v", got.HardwareRAID, want)
+	}
+	if decoded.Devices[1].HardwareRAID != nil {
+		t.Errorf("wrote a hardwareRAID object for a disk no controller spoke about: %+v", decoded.Devices[1].HardwareRAID)
+	}
+	if strings.Count(string(encoded), `"hardwareRAID"`) != 1 {
+		t.Errorf("the encoded report should write hardwareRAID once, for the volume:\n%s", encoded)
+	}
+}

@@ -274,6 +274,8 @@ below destroys what is on the disk.
   [Change the setting in the hypervisor or the storage controller, or `blockdev --setrw /dev/<disk>` if it was set on the host.],
   [`Removable`], [The device is removable: CD/DVD drive, USB stick, card reader.], [`the kernel reports the device as removable ...`],
   [Not usable for storage. If a real disk shows up as removable (some hypervisors do this), change the virtual disk type.],
+  [`USB`], [The device is on a USB bus: a USB stick, or a disk in a USB enclosure, which the kernel reports as fixed.], [`the device is on a USB bus ...`],
+  [Not usable for storage. Move the disk to an internal SATA, SAS, or NVMe slot.],
   [`NoCapacity`], [The device reports a size of zero: an unused loop or network block device, an empty card reader.], [`the device reports a size of zero`],
   [Nothing; expected.],
   [`FabricNamespace`], [The disk is a remote NVMe volume attached over the network, for example a simplyblock volume in use on this worker.], [`the namespace is reached over a fabric ...`],

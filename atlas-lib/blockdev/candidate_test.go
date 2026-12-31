@@ -382,6 +382,76 @@ func TestCandidatesRejectsARemovableDevice(t *testing.T) {
 	}
 }
 
+// A disk on a USB bus is never backend storage, even when the kernel reports
+// it as fixed.
+//
+// A USB enclosure holding a SATA or NVMe disk sets removable to 0, so the
+// removable refusal does not catch it, and it reads as a blank whole disk on
+// every other ground. The stick beside it is refused on both grounds, which
+// shows that the bus refusal does not replace the removable one.
+func TestCandidatesRejectsEveryDeviceOnAUSBBus(t *testing.T) {
+	const (
+		fixed     = "devices/pci0000:00/0000:5e:00.0/nvme/nvme0/nvme0n1"
+		enclosure = "devices/pci0000:00/0000:14:00.0/usb2/2-1/2-1:1.0/host4/target4:0:0/4:0:0:0/block/sdd"
+		stick     = "devices/pci0000:00/0000:14:00.0/usb1/1-3/1-3:1.0/host3/target3:0:0/3:0:0:0/block/sdc"
+	)
+	h := tree{files: map[string]string{}, links: map[string]string{}}
+
+	h.blockAttrs(fixed, "259:0", 6251233968, false, false, false)
+	h.links["class/block/nvme0n1"] = "../../" + fixed
+	h.links[fixed+"/device"] = ".."
+
+	// A 4 TB disk in a USB enclosure, which the kernel reports as fixed.
+	h.blockAttrs(enclosure, "8:48", 7814037168, true, false, false)
+	h.files["devices/pci0000:00/0000:14:00.0/usb2/2-1/2-1:1.0/host4/target4:0:0/4:0:0:0/vendor"] = "WD      "
+	h.files["devices/pci0000:00/0000:14:00.0/usb2/2-1/2-1:1.0/host4/target4:0:0/4:0:0:0/model"] = "Elements 25A3   "
+	h.links["class/block/sdd"] = "../../" + enclosure
+	h.links[enclosure+"/device"] = "../.."
+
+	h.blockAttrs(stick, "8:32", 60063744, false, false, true)
+	h.links["class/block/sdc"] = "../../" + stick
+	h.links[stick+"/device"] = "../.."
+
+	h.files["self/mountinfo"] = ""
+	h.files["swaps"] = ""
+
+	root := h.write(t)
+	in := Inspector{
+		Config: ScanConfig{SysfsRoot: root, ProcRoot: root},
+		// Only the fixed disk is served: a device refused for its bus is not
+		// opened, so an opener reaching either USB device fails the test.
+		Prober: NewProberWithOpener(contentOpener(map[string]sparse{
+			"nvme0n1": blank(6251233968 * 512),
+		}), WithRegionSize(MinRegionSize)),
+		Exclusive: free,
+	}
+
+	cands, err := in.Candidates(context.Background())
+	if err != nil {
+		t.Fatalf("collect the candidates: %v", err)
+	}
+
+	disk := found(t, cands, "sdd")
+	if disk.Available() {
+		t.Error("handed over sdd, a disk in a USB enclosure, as backend storage")
+	}
+	if !disk.RejectedFor(ReasonUSB) {
+		t.Errorf("rejected sdd for %v, want %s", disk.Rejections, ReasonUSB)
+	}
+	if disk.Reading.Content != ContentUnknown {
+		t.Errorf("read sdd as %v, but a device refused for its bus must not be opened", disk.Reading.Content)
+	}
+
+	usbStick := found(t, cands, "sdc")
+	if !usbStick.RejectedFor(ReasonUSB) || !usbStick.RejectedFor(ReasonRemovable) {
+		t.Errorf("rejected sdc for %v, want both %s and %s", usbStick.Rejections, ReasonUSB, ReasonRemovable)
+	}
+
+	if fixedDisk := found(t, cands, "nvme0n1"); !fixedDisk.Available() {
+		t.Errorf("rejected the fixed disk beside them: %v", fixedDisk.Rejections)
+	}
+}
+
 func TestCandidatesRejectsADiskTheKernelWillNotHandOver(t *testing.T) {
 	held := func(path string) error {
 		if path == "/dev/nvme0n1" {

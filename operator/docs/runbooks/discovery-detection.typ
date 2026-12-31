@@ -197,7 +197,7 @@ volume over more than one path, so workloads with volumes need nodes on another 
 
 #v(4pt)
 `vcpuCount` in the draft is the number of physical cores of the NUMA node chosen on each worker (section
-8.7), taken from the worker with the fewest. It is never below 4, the API's minimum. A worker whose chosen disks
+8.8), taken from the worker with the fewest. It is never below 4, the API's minimum. A worker whose chosen disks
 span NUMA nodes contributes nothing to it.
 
 = Memory and huge pages
@@ -344,7 +344,9 @@ The probe lists every block device in `/sys/class/block`. Hidden NVMe multipath 
   [Rotational], [`queue/rotational`], [True for a spinning disk.], [Review.],
   [Read-only, removable], [`ro`, `removable`], [Either one refuses the device (`ReadOnly`, `Removable`).], [Availability.],
   [NUMA node], [The device's PCI parent], [The memory node, or unknown.], [NUMA placement.],
-  [Subsystem NQN], [`subsysnqn` of the NVMe subsystem], [Empty for non-NVMe devices.], [Recognizes simplyblock volumes (section 8.6).],
+  [Subsystem NQN], [`subsysnqn` of the NVMe subsystem], [Empty for non-NVMe devices.], [Recognizes simplyblock volumes (section 8.7).],
+  [Host driver], [`scsi_host/host<n>/proc_name` of the nearest SCSI host in the device path], [For example `ahci`, `mpt3sas`, `megaraid_sas`. Empty for NVMe and virtio-blk.], [Review. Selects the hardware RAID rule below.],
+  [Hardware RAID], [The host driver's own per-device attributes, see "Hardware RAID controllers"], [`Volume`, `Passthrough`, `SuspectedVolume`, or nothing, with the level and the evidence.], [Review only. No device is refused for it.],
 )
 
 == Device kinds
@@ -368,13 +370,31 @@ The bus is read from the directories the device's sysfs path passes through. The
   [`NVMeFabric`], [An NVMe multipath subsystem with a controller on `tcp`, `rdma`, or `fc`, or with no readable controller.], [Always refused (`FabricNamespace`). A remote volume, not a local disk.],
   [`Virtio`], [`virtio<n>`.], [Logical block device mode.],
   [`MMC`], [`mmc_host` or `mmc<n>`: SD or eMMC card.], [Logical block device mode.],
-  [`USB`], [`usb<n>`.], [Logical block device mode. Usually also `Removable`.],
+  [`USB`], [`usb<n>`.], [Always refused (`USB`), and a USB stick also as `Removable`.],
   [`SATA`], [`ata<n>`.], [Logical block device mode.],
   [`SAS`], [`end_device-`, `sas_`, or `expander-`.], [Logical block device mode.],
   [`iSCSI`], [`session<n>`.], [Logical block device mode, and only when named in `blockAllowList`.],
   [`SCSI`], [`host<n>` and none of the above.], [Logical block device mode.],
   [(unknown)], [None of the above.], [Refused (`UnknownTransport`).],
 )
+
+== Hardware RAID controllers
+
+A RAID controller in RAID mode presents a volume as one disk and hides the physical disks it is built from.
+No attribute common to every driver says so, so the probe asks the driver of the SCSI host. The rules follow
+what each driver writes in the kernel source. The report carries the finding and touches no rejection.
+
+#grid((1fr, 3fr, 2.2fr), ([Host driver], [Rule], [Finding]),
+  [`hpsa`, `smartpqi`], [`raid_level` of the SCSI device: `N/A` for a physical disk, the level otherwise (`RAID 5`, `RAID-1(1+0)`).], [`Passthrough` or `Volume` with the level.],
+  [`aacraid`], [`level` of the SCSI device: `JBOD` for a passed-through disk, the container type otherwise.], [`Passthrough` or `Volume` with the level.],
+  [`mpt3sas`, `mpt2sas`], [SCSI channel 1 holds the volumes of IR firmware. The level is read from `raid_devices/<H:C:T:L>/level`.], [`Volume` on channel 1, `Passthrough` on every other channel.],
+  [`megaraid_sas`], [SCSI channel 2 and above hold logical drives, channels 0 and 1 physical ones. The driver reports no level.], [`Volume` or `Passthrough`.],
+  [Any other driver], [The model names a volume: `LOGICAL VOLUME`, `PERC`, `MegaRAID`, `ServeRAID`. The vendor is not evidence, because HPE and Dell sell physical disks under their own name. `Virtual Disk` is not evidence either, because VMware and Hyper-V name every guest disk that way.], [`SuspectedVolume`, or nothing.],
+  [None (NVMe, virtio-blk)], [No rule.], [Nothing.],
+)
+
+QEMU's `megasas` and `megasas-gen2` devices drive the real `megaraid_sas` driver: `use_jbod=off` presents
+every disk as a logical drive on channel 2, `use_jbod=on` as a physical disk on channel 0.
 
 == Usage on the host
 

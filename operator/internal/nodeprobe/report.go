@@ -588,6 +588,16 @@ type Device struct {
 	// needs before it proposes handing them to a cluster.
 	SubsystemNQN string `json:"subsystemNQN,omitempty"`
 
+	// HostDriver is the driver of the SCSI host the device sits behind, such as
+	// ahci, mpt3sas, or megaraid_sas, and is empty for a device behind none.
+	HostDriver string `json:"hostDriver,omitempty"`
+
+	// HardwareRAID is what a RAID controller's driver says about the device,
+	// and is nil for a device no driver said anything about. Nothing decides
+	// on it yet, so a report written before the field existed loses nothing
+	// by its absence, and the report version is unchanged.
+	HardwareRAID *HardwareRAID `json:"hardwareRAID,omitempty"`
+
 	// Available reports whether the device may be handed over: a whole disk, on
 	// a bus the scan recognized, that nothing is using and that positively
 	// reads as holding nothing.
@@ -602,6 +612,23 @@ type Device struct {
 	// Available. Both are written, rather than one being derived from the
 	// other, so that a reader on an older schema still gets the verdict.
 	Rejections []Rejection `json:"rejections,omitempty"`
+}
+
+// HardwareRAID is what a RAID controller's driver says about a disk, in the
+// spelling atlas/blockdev uses.
+type HardwareRAID struct {
+	// Finding is Volume for a logical volume the controller assembled,
+	// Passthrough for a physical disk it presents directly, and
+	// SuspectedVolume for a disk whose model names a controller's volume
+	// behind a driver the probe cannot ask.
+	Finding string `json:"finding"`
+
+	// Level is the RAID level in the driver's own spelling, and is empty when
+	// the driver reports none.
+	Level string `json:"level,omitempty"`
+
+	// Evidence is the attribute or the rule the finding rests on, in words.
+	Evidence string `json:"evidence,omitempty"`
 }
 
 // Controller is one NVMe controller on the PCI bus.
