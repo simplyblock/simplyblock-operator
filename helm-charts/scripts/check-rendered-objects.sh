@@ -797,6 +797,34 @@ checkSnapshotController() {
   [ "$ok" -eq 1 ] && echo "  snapshot controller: rendered on Kubernetes, left to the platform on OpenShift"
 }
 
+# checkServiceAccountAuth asserts that a standalone release is refused with
+# driver.enableServiceAccountAuth: the control plane it installs does not trust
+# the plugins' accounts, so every CSI call would get a 401. A managed release
+# renders, because its control plane may list them.
+checkServiceAccountAuth() {
+  local out ok=1
+  if out="$(chart_template "${CAPABILITIES[@]}" \
+      --set driver.enableServiceAccountAuth=true 2>&1)"; then
+    echo "  service account auth: standalone rendered, want a refusal"
+    ok=0
+  elif [[ "$out" != *"driver.enableServiceAccountAuth=true does not work with deployment.profile=standalone"* ]]; then
+    echo "  service account auth: standalone was refused for another reason: ${out}"
+    ok=0
+  fi
+  if ! out="$(chart_template "${CAPABILITIES[@]}" --set deployment.profile=managed \
+      --set controlplane.managed.endpoint=https://cp.example.com \
+      --set driver.enableServiceAccountAuth=true 2>&1)"; then
+    echo "  service account auth: managed was refused: ${out}"
+    ok=0
+  fi
+
+  if [ "$ok" -eq 1 ]; then
+    echo "  service account auth: refused on standalone, rendered on managed"
+  else
+    fail=1
+  fi
+}
+
 checkBootstrapNotRendered
 check standalone "${COMMON[@]}"
 check managed "${COMMON[@]}"
@@ -812,5 +840,6 @@ checkNUMAPlugin
 checkCSILinkCertificate
 checkOperatorRollout
 checkSnapshotController
+checkServiceAccountAuth
 
 exit "$fail"
