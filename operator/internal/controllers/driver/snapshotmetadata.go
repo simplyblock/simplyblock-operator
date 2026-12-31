@@ -167,8 +167,9 @@ func snapshotMetadataCertificate(d *simplyblockv1alpha2.SimplyblockDriver) *unst
 				svc + "." + d.Namespace + ".svc",
 				svc + "." + d.Namespace + ".svc.cluster.local",
 			},
-			"issuerRef": map[string]any{"kind": "ClusterIssuer", "name": utils.CertManagerClusterIssuerName},
-			"usages":    []any{"digital signature", "key encipherment", "server auth"},
+			"issuerRef":  map[string]any{"kind": "ClusterIssuer", "name": utils.CertManagerClusterIssuerName},
+			"usages":     []any{"digital signature", "server auth"},
+			"privateKey": utils.CertificatePrivateKey(),
 		},
 	}}
 	u.SetGroupVersionKind(certificateGVK)

@@ -32,6 +32,15 @@ func IsCertManagerTLSProvider(provider string) bool {
 	return NormalizeTLSProvider(provider) == TLSProviderCertManager
 }
 
+// CertificatePrivateKey is the spec.privateKey every Certificate the operator
+// issues requests: ML-DSA-65 (FIPS 204), a post-quantum signature algorithm.
+// cert-manager 1.22 issues it only with the MLDSAPrivateKeys feature gate on,
+// and only from the SelfSigned and CA issuers. Each call returns a new map,
+// because the objects that embed it are mutated after they are built.
+func CertificatePrivateKey() map[string]any {
+	return map[string]any{"algorithm": "MLDSA", "size": int64(65)}
+}
+
 func BuildServiceServingCertificate(namespace, serviceName, secretName string) *unstructured.Unstructured {
 	names := ServiceCertificateNames(serviceName, namespace)
 	dnsNames := make([]any, len(names))
@@ -54,7 +63,8 @@ func BuildServiceServingCertificate(namespace, serviceName, secretName string) *
 					"kind": "ClusterIssuer",
 					"name": CertManagerClusterIssuerName,
 				},
-				"dnsNames": dnsNames,
+				"dnsNames":   dnsNames,
+				"privateKey": CertificatePrivateKey(),
 				// Stated, because cert-manager's default adds key encipherment.
 				"usages": []any{"digital signature"},
 			},

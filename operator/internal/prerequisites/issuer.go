@@ -116,7 +116,7 @@ func EnsureCAChain(ctx context.Context, c client.Client, chain CAChain) error {
 			"isCA":       true,
 			"commonName": caCertificateName,
 			"secretName": caSecretName,
-			"privateKey": map[string]any{"algorithm": "ECDSA", "size": int64(256)},
+			"privateKey": utils.CertificatePrivateKey(),
 			"issuerRef":  map[string]any{"kind": "ClusterIssuer", "name": chain.RootIssuer},
 		}),
 		certManagerObject("ClusterIssuer", "", CAIssuerName, map[string]any{"ca": map[string]any{"secretName": caSecretName}}),
@@ -152,6 +152,7 @@ func namespacedCertificates(namespace string) []*unstructured.Unstructured {
 			"commonName": caBundleCertificateName,
 			"issuerRef":  map[string]any{"kind": "ClusterIssuer", "name": CAIssuerName},
 			"usages":     []any{"digital signature"},
+			"privateKey": utils.CertificatePrivateKey(),
 		}),
 		// The operator's own client certificate for mutual TLS. cert-manager
 		// puts the CA beside it, so this one Secret is all the operator mounts.
@@ -160,6 +161,7 @@ func namespacedCertificates(namespace string) []*unstructured.Unstructured {
 			"commonName": "simplyblock-operator",
 			"issuerRef":  map[string]any{"kind": "ClusterIssuer", "name": CAIssuerName},
 			"usages":     []any{"digital signature", "client auth"},
+			"privateKey": utils.CertificatePrivateKey(),
 		}),
 		// The CSI link's serving certificate, on every install: OLM has no
 		// chart to issue it. The plugins verify it with the chain's CA.
@@ -171,8 +173,9 @@ func namespacedCertificates(namespace string) []*unstructured.Unstructured {
 				csiLinkServiceName + "." + namespace,
 				csiLinkServiceName + "." + namespace + ".svc",
 			},
-			"issuerRef": map[string]any{"kind": "ClusterIssuer", "name": CAIssuerName},
-			"usages":    []any{"digital signature", "server auth"},
+			"issuerRef":  map[string]any{"kind": "ClusterIssuer", "name": CAIssuerName},
+			"usages":     []any{"digital signature", "server auth"},
+			"privateKey": utils.CertificatePrivateKey(),
 		}),
 	}
 }

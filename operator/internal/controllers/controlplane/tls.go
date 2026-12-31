@@ -261,7 +261,8 @@ func fdbPeerCertificate(cp *simplyblockv1alpha2.ControlPlane) []client.Object {
 			"usages": []any{
 				"digital signature", "server auth", "client auth",
 			},
-			"dnsNames": names,
+			"dnsNames":   names,
+			"privateKey": utils.CertificatePrivateKey(),
 		},
 	}}
 	return []client.Object{certificate}
