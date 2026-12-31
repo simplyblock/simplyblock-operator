@@ -147,6 +147,39 @@ func TestScanReportsWhatARAIDControllerSaysAboutEachDisk(t *testing.T) {
 	}
 }
 
+// Regression: review of #1363. A hypervisor names its guest disks "Virtual
+// disk" (VMware, behind vmw_pvscsi) and "Virtual Disk" (Hyper-V and Azure,
+// behind storvsc). Neither driver is one the scan asks, so the model string
+// decided, and every disk of a VMware or Hyper-V worker read as a suspected
+// RAID volume. Broadcom's own "Virtual Disk" volumes sit behind megaraid_sas,
+// whose channel already says what they are.
+func TestScanReportsNoRAIDForAHypervisorsVirtualDisk(t *testing.T) {
+	const (
+		pvscsi  = "devices/pci0000:00/0000:03:00.0"
+		storvsc = "devices/LNXSYSTM:00/LNXSYBUS:00/ACPI0004:00/VMBUS:00/f8b3781b-1e82-4818-a1c3-63d806ec15bb"
+	)
+	t2 := tree{files: map[string]string{}, links: map[string]string{}}
+	dev := t2.scsiDisk("sda", "8:0", pvscsi, "host0", "", "vmw_pvscsi", "0:0:0:0")
+	t2.files[dev+"/vendor"] = "VMware  "
+	t2.files[dev+"/model"] = "Virtual disk    "
+	dev = t2.scsiDisk("sdb", "8:16", storvsc, "host1", "", "storvsc", "1:0:0:0")
+	t2.files[dev+"/vendor"] = "Msft    "
+	t2.files[dev+"/model"] = "Virtual Disk    "
+	root := t2.write(t)
+
+	disks, err := Scan(ScanConfig{SysfsRoot: root})
+	if err != nil {
+		t.Fatalf("scan the block devices: %v", err)
+	}
+	for _, name := range []string{"sda", "sdb"} {
+		got := scanned(t, disks, name)
+		if got.HardwareRAID.Finding != HardwareRAIDNone {
+			t.Errorf("%s behind %s: read the finding %q, want none (evidence %q)",
+				name, got.HostDriver, got.HardwareRAID.Finding, got.HardwareRAID.Evidence)
+		}
+	}
+}
+
 // The scan reports a RAID volume and refuses nothing over it: whether a volume
 // may back a cluster is a decision for the candidacy rules, and none of them
 // has been made yet.

@@ -86,13 +86,18 @@ const physicalDiskRAIDLevel = "N/A"
 // volumeModels are fragments of the model string a RAID controller writes into
 // a volume's INQUIRY data, compared without regard to case. They name the
 // controller or the volume, which no physical disk's model does: "LOGICAL
-// VOLUME" from HPE Smart Array, "PERC" from Dell, "Virtual Disk" and
-// "MegaRAID" from Broadcom's own firmware, "ServeRAID" from IBM and Lenovo.
+// VOLUME" from HPE Smart Array, "PERC" from Dell, "MegaRAID" from Broadcom's
+// own firmware, "ServeRAID" from IBM and Lenovo.
+//
+// Broadcom's firmware also names its volumes "Virtual Disk" and the fragment is
+// still left out: VMware and Hyper-V name every guest disk the same way, and
+// Broadcom's volumes sit behind megaraid_sas, whose channel decides before the
+// model is read.
 //
 // A vendor string is deliberately not among the evidence. HPE and Dell sell
 // physical disks under their own vendor string, so a disk reporting HP is as
 // likely to be a passed-through drive as a volume.
-var volumeModels = []string{"logical volume", "virtual disk", "perc ", "megaraid", "serveraid"}
+var volumeModels = []string{"logical volume", "perc ", "megaraid", "serveraid"}
 
 // hostDriverOf reads the driver of the SCSI host a resolved device path passes
 // through, or returns "" for a path through no SCSI host.

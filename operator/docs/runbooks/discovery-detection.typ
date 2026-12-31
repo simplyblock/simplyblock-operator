@@ -389,7 +389,7 @@ what each driver writes in the kernel source. The report carries the finding and
   [`aacraid`], [`level` of the SCSI device: `JBOD` for a passed-through disk, the container type otherwise.], [`Passthrough` or `Volume` with the level.],
   [`mpt3sas`, `mpt2sas`], [SCSI channel 1 holds the volumes of IR firmware. The level is read from `raid_devices/<H:C:T:L>/level`.], [`Volume` on channel 1, `Passthrough` on every other channel.],
   [`megaraid_sas`], [SCSI channel 2 and above hold logical drives, channels 0 and 1 physical ones. The driver reports no level.], [`Volume` or `Passthrough`.],
-  [Any other driver], [The model names a volume: `LOGICAL VOLUME`, `Virtual Disk`, `PERC`, `MegaRAID`, `ServeRAID`. The vendor is not evidence, because HPE and Dell sell physical disks under their own name.], [`SuspectedVolume`, or nothing.],
+  [Any other driver], [The model names a volume: `LOGICAL VOLUME`, `PERC`, `MegaRAID`, `ServeRAID`. The vendor is not evidence, because HPE and Dell sell physical disks under their own name. `Virtual Disk` is not evidence either, because VMware and Hyper-V name every guest disk that way.], [`SuspectedVolume`, or nothing.],
   [None (NVMe, virtio-blk)], [No rule.], [Nothing.],
 )
 
