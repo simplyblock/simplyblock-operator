@@ -472,7 +472,8 @@ func advertiseKVMCapability(kubeClient kubernetes.Interface, nodeName string) {
 
 // advertisePNFSClientCapability publishes whether this node's NFS client can
 // open the device a pNFS layout names, in the background for the same reason
-// as the VDO probe.
+// as the VDO probe. Unlike the VDO label it is retried until it lands, because
+// every new pNFS volume is pinned to nodes carrying it.
 func advertisePNFSClientCapability(kubeClient kubernetes.Interface, nodeName string) {
 	err := node.AdvertisePNFSClientCapability(context.Background(), kubeClient, nodeName)
 	if err != nil {

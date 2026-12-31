@@ -668,18 +668,24 @@ every byte through the metadata server, and nothing fails. The node plugin
 therefore links the device under both `nvme-eui.` and `wwn-0x`, with the same hex,
 so a kernel that predates `nvme-eui.` finds it too.
 
-At start, the CSI node plugin reads its kernel's `blocklayoutdriver` from
-`/lib/modules`, decompressing `.xz`, `.zst`, and `.gz`, and labels its own node
-`storage.simplyblock.io/pnfs-client-capable` `true` when the module knows either
-linked prefix, and `false` otherwise or when the module is absent. A layout client
-built into the kernel counts as capable, since every kernel with the SCSI layout
-tries `wwn-0x`. The module is read rather than the kernel version compared,
-because distributions backport the prefix. A hand-set label, one without the
-`pnfs-client-capable-managed-by` annotation, is left alone, as for `vdo-capable`.
+Every kernel with the SCSI layout tries `wwn-0x`, so a node whose kernel has the
+layout client at all can open the device. At start, the CSI node plugin asks the
+kernel inventory for `blocklayoutdriver`: loaded, built in, listed in the module
+index, or set in the build configuration (`/proc/config.gz` or the module
+directory's `config`). It labels its own node
+`storage.simplyblock.io/pnfs-client-capable` `false` only when the kernel is known
+to lack the layout client, and `true` otherwise, including for a kernel nothing
+could be read about, which it reports. The kernel version is not compared, because
+distributions backport the layout client's prefixes. A hand-set label, one without
+the `pnfs-client-capable-managed-by` annotation, is left alone, as for
+`vdo-capable`. A failed label patch is retried with backoff until it lands.
 
 The controller plugin pins every pNFS volume to nodes labeled `true`, through the
-PersistentVolume's node affinity, so a pod using it is not scheduled where its I/O
-would go through the metadata server. The probe logs what it found instead of
+PersistentVolume's node affinity, joined to every segment of the backing volume's
+topology, so a pod using it is not scheduled where its I/O would go through the
+metadata server. Because the pin keeps a volume's pods Pending on every other
+node, a node is labeled `false` only on evidence, and an unlabeled node is one
+whose patch is still being retried. The probe logs what it found instead of
 recording an event. No node is checked for server capabilities, because the MDS
 guest brings its own kernel and NFS server.
 

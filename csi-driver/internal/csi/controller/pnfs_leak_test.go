@@ -167,3 +167,33 @@ func TestAPNFSVolumeIsPinnedToNodesWhoseClientCanOpenItsDevice(t *testing.T) {
 		}
 	}
 }
+
+// The pin joins the backing volume's topology rather than replacing it: every
+// segment keeps what it required, such as a zone, and also requires the label.
+// The backing topology is not modified, because the backing volume's own
+// response still carries it.
+func TestThePNFSPinJoinsEveryBackingSegment(t *testing.T) {
+	backing := []*csi.Topology{
+		{Segments: map[string]string{"topology.kubernetes.io/zone": "zone-a"}},
+		{Segments: map[string]string{"topology.kubernetes.io/zone": "zone-b", kube.LabelVDOCapable: vdoCapableTrue}},
+	}
+	got := pnfsClientTopology(backing)
+	if len(got) != len(backing) {
+		t.Fatalf("got %d segments, want %d", len(got), len(backing))
+	}
+	for i, segment := range got {
+		for key, value := range backing[i].GetSegments() {
+			if segment.GetSegments()[key] != value {
+				t.Errorf("segment %d lost %s=%s: %v", i, key, value, segment.GetSegments())
+			}
+		}
+		if segment.GetSegments()[kube.LabelPNFSClientCapable] != vdoCapableTrue {
+			t.Errorf("segment %d does not require %s=true: %v", i, kube.LabelPNFSClientCapable, segment.GetSegments())
+		}
+	}
+	for i, segment := range backing {
+		if _, added := segment.GetSegments()[kube.LabelPNFSClientCapable]; added {
+			t.Errorf("backing segment %d was modified: %v", i, segment.GetSegments())
+		}
+	}
+}
