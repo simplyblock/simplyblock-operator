@@ -180,6 +180,43 @@ func TestScanReportsNoRAIDForAHypervisorsVirtualDisk(t *testing.T) {
 	}
 }
 
+// Regression: review of #1363. A partition has no device link of its own, so
+// the scan read the host driver for it and then stopped before asking the
+// controller anything: a partition of a RAID volume, which a logical block
+// device deployment can take, read as on no volume at all. It carries the
+// finding of the disk it is on.
+func TestAPartitionCarriesTheRAIDFindingOfItsDisk(t *testing.T) {
+	h := raidControllerHost()
+	for _, p := range []struct{ disk, device, part, devNo string }{
+		{"sda", "devices/pci0000:00/0000:3b:00.0/host0/target0:1:0/0:1:0:0", "sda1", "8:1"},
+		{"sdc", "devices/pci0000:00/0000:3c:00.0/host1/target1:0:1/1:0:1:0", "sdc1", "8:33"},
+	} {
+		block := p.device + "/block/" + p.disk + "/" + p.part
+		h.blockAttrs(block, p.devNo, 1953523120, false, false, false)
+		h.files[block+"/partition"] = "1"
+		h.links["class/block/"+p.part] = "../../" + block
+	}
+	root := h.write(t)
+
+	disks, err := Scan(ScanConfig{SysfsRoot: root})
+	if err != nil {
+		t.Fatalf("scan the block devices: %v", err)
+	}
+	for part, want := range map[string]HardwareRAIDFinding{
+		"sda1": HardwareRAIDVolume,
+		"sdc1": HardwareRAIDPassthrough,
+	} {
+		got := scanned(t, disks, part)
+		if got.Kind != KindPartition {
+			t.Fatalf("%s: read the kind %q, want a partition", part, got.Kind)
+		}
+		if got.HardwareRAID.Finding != want {
+			t.Errorf("%s: read the finding %q, want %q (evidence %q)",
+				part, got.HardwareRAID.Finding, want, got.HardwareRAID.Evidence)
+		}
+	}
+}
+
 // The scan reports a RAID volume and refuses nothing over it: whether a volume
 // may back a cluster is a decision for the candidacy rules, and none of them
 // has been made yet.

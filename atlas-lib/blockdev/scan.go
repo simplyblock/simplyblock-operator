@@ -402,6 +402,9 @@ func scanOne(cfg ScanConfig, dir, name string) (Disk, error) {
 
 	device, err := filepath.EvalSymlinks(filepath.Join(dir, "device"))
 	if err != nil {
+		if disk.Kind == KindPartition {
+			disk.HardwareRAID = partitionRAIDOf(disk.HostDriver, resolved)
+		}
 		return disk, nil
 	}
 	disk.Vendor = strings.TrimSpace(sysfs.String(device, "vendor"))
@@ -409,6 +412,18 @@ func scanOne(cfg ScanConfig, dir, name string) (Disk, error) {
 	disk.Serial = strings.TrimSpace(sysfs.String(device, "serial"))
 	disk.HardwareRAID = hardwareRAIDOf(disk.HostDriver, device, disk.Model)
 	return disk, nil
+}
+
+// partitionRAIDOf decides what the controller says about the disk a partition
+// is on. A partition has no device link of its own, and it is on a volume
+// exactly when its disk is, so the controller is asked through the disk's.
+// resolved is the partition's resolved directory, which sits inside its disk's.
+func partitionRAIDOf(driver, resolved string) HardwareRAID {
+	device, err := filepath.EvalSymlinks(filepath.Join(filepath.Dir(resolved), "device"))
+	if err != nil {
+		return HardwareRAID{}
+	}
+	return hardwareRAIDOf(driver, device, strings.TrimSpace(sysfs.String(device, "model")))
 }
 
 // hidden reports whether the kernel marked this gendisk as one it presents to
