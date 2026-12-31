@@ -7,6 +7,9 @@ package controlplane
 // the external test that holds it to the node controller's default.
 const DeviceNearlyFullDefaultRatio = deviceNearlyFullDefaultRatio
 
-// MDSMonitor is the monitor of the pNFS metadata servers, for the external
-// test that holds it to the driver's pods.
-var MDSMonitor = mdsMonitor
+// The monitors of the pNFS metadata servers and of the CSI sidecars, for the
+// external tests that hold them to the driver's pods.
+var (
+	MDSMonitor        = mdsMonitor
+	CSISidecarMonitor = csiSidecarMonitor
+)

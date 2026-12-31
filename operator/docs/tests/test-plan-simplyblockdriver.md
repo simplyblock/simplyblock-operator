@@ -97,6 +97,8 @@ File: `operator/internal/controllers/driver/simplyblockdriver_controller_unit_te
 | U-122 | The disruption budget allows one controller pod down at a time                       | Positive | `TestControllerDisruptionBudgetAllowsOneAtATime`       |
 | U-123 | The leader-election Role grants Leases only, bound to the controller account         | Negative | `TestTheLeaderElectionRoleCoversLeasesOnly`            |
 | U-124 | The set carries the StatefulSet, budget, and Lease Role                              | Positive | `TestTheObjectSetCarriesTheHAObjects`                  |
+| U-125 | Every controller sidecar serves metrics on a declared port no other container uses   | Positive | `TestEverySidecarServesItsMetricsOnItsOwnPort`         |
+| U-126 | The `PodMonitor` selects the controller pods and scrapes every sidecar               | Positive | `TestTheCSISidecarMonitorFindsEverySidecar`            |
 
 `U-44` holds the boundary design §4.1 draws. The `csi-snapshotter` sidecar is part
 of this driver's controller plugin, and the detection applies to the cluster's

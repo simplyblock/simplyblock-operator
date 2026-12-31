@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 
 	simplyblockv1alpha2 "github.com/simplyblock/simplyblock-operator/api/v1alpha2"
 	"github.com/simplyblock/simplyblock-operator/internal/controllers/controlplane"
@@ -52,4 +53,27 @@ func TestTheMDSMonitorFindsTheMDSPods(t *testing.T) {
 		}
 	}
 	t.Errorf("the monitor scrapes a port the pods do not name: %s", spec)
+}
+
+// U-126 in test-plan-simplyblockdriver.md: the monitor selects the pods the
+// driver controller applies, and scrapes the port of every sidecar.
+func TestTheCSISidecarMonitorFindsEverySidecar(t *testing.T) {
+	u := controlplane.CSISidecarMonitor("simplyblock")
+	app, _, _ := unstructured.NestedString(u.Object, "spec", "selector", "matchLabels", "app")
+	if app != utils.CSIControllerAppLabel {
+		t.Errorf("the monitor selects app=%q, the pods carry %q", app, utils.CSIControllerAppLabel)
+	}
+	endpoints, _, err := unstructured.NestedSlice(u.Object, "spec", "podMetricsEndpoints")
+	if err != nil {
+		t.Fatal(err)
+	}
+	scraped := map[any]bool{}
+	for _, e := range endpoints {
+		scraped[e.(map[string]any)["port"]] = true
+	}
+	for _, m := range utils.CSISidecarMetricsPorts {
+		if !scraped[m.PortName] {
+			t.Errorf("the monitor does not scrape %s of %s", m.PortName, m.Container)
+		}
+	}
 }

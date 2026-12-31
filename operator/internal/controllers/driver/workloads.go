@@ -24,6 +24,7 @@
 package driver
 
 import (
+	"fmt"
 	"slices"
 	"strconv"
 
@@ -246,7 +247,7 @@ func nodeVolumes(n objectNames, driver string) []corev1.Volume {
 // the anti-affinity, and the disruption budget. They are the chart's, and a
 // StatefulSet's selector cannot change after it is created.
 func controllerLabels() map[string]string {
-	return map[string]string{"app": "csi-controller"}
+	return map[string]string{"app": utils.CSIControllerAppLabel}
 }
 
 // leaderElectionArgs make a sidecar, or the plugin, act only while it holds
@@ -307,8 +308,8 @@ func controllerStatefulSet(d *simplyblockv1alpha2.SimplyblockDriver, image strin
 		}),
 		controllerPluginContainer(d, image),
 	}
-	// Last, so the positional tweaks below stay pointed at the snapshotter and
-	// the health monitor. Present only when the deployment asks for it: the
+	// Last, so the positional tweak below stays pointed at the snapshotter.
+	// Present only when the deployment asks for it: the
 	// sidecar publishes a CSIAddonsNode and restarts in a loop on a cluster that
 	// serves no csiaddons.openshift.io CRDs.
 	if csiAddonsEnabled(d) {
@@ -317,13 +318,9 @@ func controllerStatefulSet(d *simplyblockv1alpha2.SimplyblockDriver, image strin
 	if snapshotMetadataEnabled(d) {
 		containers = append(containers, snapshotMetadataSidecar(d, s.snapshotMetadata))
 	}
-	// The snapshotter runs privileged in the chart, and the health monitor
-	// exposes a port. Both are properties of the container rather than of the
-	// loop above.
+	// The snapshotter runs privileged in the chart, which is a property of the
+	// container rather than of the loop above.
 	containers[1].SecurityContext = &corev1.SecurityContext{Privileged: ptr.To(true)}
-	containers[4].Ports = []corev1.ContainerPort{
-		{ContainerPort: 8080, Name: "http-endpoint", Protocol: corev1.ProtocolTCP},
-	}
 
 	volumes := []corev1.Volume{
 		{
@@ -403,7 +400,7 @@ func controllerSidecar(
 	d *simplyblockv1alpha2.SimplyblockDriver, name, image string,
 	mounts []corev1.VolumeMount, args []string,
 ) corev1.Container {
-	return corev1.Container{
+	c := corev1.Container{
 		Name:            name,
 		Image:           image,
 		ImagePullPolicy: pullPolicy(d),
@@ -412,6 +409,13 @@ func controllerSidecar(
 		VolumeMounts:    mounts,
 		Resources:       d.Spec.ControllerResources,
 	}
+	for _, m := range utils.CSISidecarMetricsPorts {
+		if m.Container == name {
+			c.Args = append(c.Args, fmt.Sprintf("--http-endpoint=:%d", m.Port))
+			c.Ports = []corev1.ContainerPort{{ContainerPort: m.Port, Name: m.PortName, Protocol: corev1.ProtocolTCP}}
+		}
+	}
+	return c
 }
 
 // csiAddonsControllerPort is where this sidecar's own gRPC server listens for
