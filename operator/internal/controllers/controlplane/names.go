@@ -86,6 +86,12 @@ const (
 	clusterRoleName        = "simplyblock-role"
 	clusterRoleBindingName = "simplyblock-binding"
 
+	// controlPlaneRoleName and controlPlaneBindingName grant that account what it
+	// writes in its own namespace: exec into the KMS pod, and the upgrade's
+	// patches of its own workloads (#204).
+	controlPlaneRoleName    = "simplyblock-control-plane"
+	controlPlaneBindingName = "simplyblock-control-plane-binding"
+
 	// podTeardownRoleName and podTeardownBindingName grant the same account the
 	// one thing it does that is confined to its own namespace, deleting a storage
 	// node's SPDK pod and Service, so it is a Role rather than another rule on

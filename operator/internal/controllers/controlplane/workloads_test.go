@@ -544,16 +544,18 @@ func TestTheBackupMergeRunnerNamesItsRealModule(t *testing.T) {
 	}
 }
 
-// The control plane's account is granted exec on pods, which is the strongest
-// thing in its role and the one an audit has to be able to find. Losing it would
-// stop the control plane driving the storage nodes' processes, which is not a
-// failure any count reports.
+// The control plane's account keeps exec on pods in its namespace, which the
+// KMS setup needs and which is not a failure any count reports, and its
+// cluster-wide grants on tokens and nodes.
 func TestTheControlPlanesAccountKeepsTheGrantsItCannotWorkWithout(t *testing.T) {
 	cp := localControlPlane()
 
+	if !permits(managementAPIObjects(cp), cp.Namespace, "create", "pods/exec") {
+		t.Errorf("the control plane's account cannot exec into pods in %s", cp.Namespace)
+	}
 	role := findClusterRole(t, managementAPIObjects(cp), clusterRoleName)
 
-	want := map[string]bool{"pods/exec": false, "tokenreviews": false, "nodes": false}
+	want := map[string]bool{"tokenreviews": false, "nodes": false}
 	for _, rule := range role.Rules {
 		for _, resource := range rule.Resources {
 			if _, tracked := want[resource]; tracked {
