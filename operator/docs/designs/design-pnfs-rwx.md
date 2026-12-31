@@ -683,11 +683,13 @@ the `pnfs-client-capable-managed-by` annotation, is left alone, as for
 The controller plugin pins every pNFS volume to nodes labeled `true`, through the
 PersistentVolume's node affinity, joined to every segment of the backing volume's
 topology, so a pod using it is not scheduled where its I/O would go through the
-metadata server. Because the pin keeps a volume's pods Pending on every other
-node, a node is labeled `false` only on evidence, and an unlabeled node is one
-whose patch is still being retried. The probe logs what it found instead of
-recording an event. No node is checked for server capabilities, because the MDS
-guest brings its own kernel and NFS server.
+metadata server. An ObjectStore gateway mounts its buckets by delivery to its own
+node rather than through a claim, so the PersistentVolume's affinity never places
+it, and the gateway pod requires the same label itself. Because the pin keeps a
+volume's pods Pending on every other node, a node is labeled `false` only on
+evidence, and an unlabeled node is one whose patch is still being retried. The
+probe logs what it found instead of recording an event. No node is checked for
+server capabilities, because the MDS guest brings its own kernel and NFS server.
 
 ---
 

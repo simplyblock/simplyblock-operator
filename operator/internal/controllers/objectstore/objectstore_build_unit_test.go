@@ -16,6 +16,7 @@ import (
 	policyv1 "k8s.io/api/policy/v1"
 
 	"github.com/simplyblock/atlas/bucketdelivery"
+	"github.com/simplyblock/atlas/kube"
 	simplyblockv1alpha2 "github.com/simplyblock/simplyblock-operator/api/v1alpha2"
 	"github.com/simplyblock/simplyblock-operator/internal/utils"
 )
@@ -167,6 +168,45 @@ func TestBuildDeploymentRequiresGatewayReplicasOnDifferentNodes(t *testing.T) {
 	}
 	if len(affinity.PodAntiAffinity.PreferredDuringSchedulingIgnoredDuringExecution) != 0 {
 		t.Errorf("also carries a Preferred rule; want only the Required one, so this is never silently soft")
+	}
+}
+
+// Regression: review of #1364. A gateway pod does not mount its buckets
+// through a claim: the S3Bucket controller delivers each bucket's pNFS
+// volume to whichever nodes the gateway pods landed on, so the volume's node
+// affinity never placed them. A gateway on a node whose kernel lacks the pNFS
+// layout client served every byte through the metadata server, with nothing
+// failing to say so. The gateway requires the label a pNFS volume does.
+func TestBuildDeploymentRequiresANodeWhosePNFSClientCanOpenTheDevice(t *testing.T) {
+	store := testObjectStoreSpec()
+	store.Spec.NodeSelector = map[string]string{"node-role.example/storage": "s3"}
+	spec := buildDeployment(store).Spec.Template.Spec
+
+	if spec.Affinity == nil || spec.Affinity.NodeAffinity == nil ||
+		spec.Affinity.NodeAffinity.RequiredDuringSchedulingIgnoredDuringExecution == nil {
+		t.Fatalf("pod template carries no required node affinity, want %s=true", kube.LabelPNFSClientCapable)
+	}
+	terms := spec.Affinity.NodeAffinity.RequiredDuringSchedulingIgnoredDuringExecution.NodeSelectorTerms
+	if len(terms) == 0 {
+		t.Fatal("required node affinity has no terms")
+	}
+	for i, term := range terms {
+		found := false
+		for _, expr := range term.MatchExpressions {
+			if expr.Key == kube.LabelPNFSClientCapable && expr.Operator == corev1.NodeSelectorOpIn &&
+				slices.Equal(expr.Values, []string{"true"}) {
+				found = true
+			}
+		}
+		if !found {
+			t.Errorf("node selector term %d = %+v, want it to require %s=true", i, term, kube.LabelPNFSClientCapable)
+		}
+	}
+	if spec.NodeSelector["node-role.example/storage"] != "s3" {
+		t.Errorf("nodeSelector = %v, want the ObjectStore's own selector kept beside the requirement", spec.NodeSelector)
+	}
+	if spec.Affinity.PodAntiAffinity == nil {
+		t.Error("the node requirement replaced the replicas' anti-affinity")
 	}
 }
 
