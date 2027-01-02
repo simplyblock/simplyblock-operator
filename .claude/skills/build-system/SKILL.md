@@ -118,7 +118,7 @@ renders it against the release's image and attaches it to the GitHub release.
 repository. Before running it, know these four things:
 
 1. **The image must already be pushed.** The recipe `curl`s quay.io for the
-   digest of the operator, cluster, SPDK, and rebalancer images and fails with
+   digest of the operator, cluster, SPDK, and NUMA plugin images and fails with
    "could not fetch digest, is the image pushed?" when one is missing. It pins
    digests, not tags, for airgap `relatedImages`.
 2. **`operator-sdk` must be on `PATH`:** it is not one of the pinned `.bin`

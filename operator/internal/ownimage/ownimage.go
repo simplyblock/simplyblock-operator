@@ -4,11 +4,10 @@
 // Package ownimage derives the images the operator deploys from the operator's
 // own image reference.
 //
-// Every image the operator ships beside itself (the CSI driver, the pNFS
-// metadata server, and the rebalancer the migration Jobs run) is built from the
-// same commit and pushed to the same registries under the same tag. So the
-// operator's own registry and tag, with another repository, is the image of the
-// same release. Deriving them here keeps the controllers from each carrying a
+// Every image the operator ships beside itself (the CSI driver and the pNFS
+// metadata server) is built from the same commit and pushed to the same
+// registries under the same tag. So the operator's own registry and tag, with
+// another repository, is the image of the same release. Deriving them here keeps the controllers from each carrying a
 // literal default, and a literal default is always some other release.
 //
 // The operator's reference comes from SB_OPERATOR_IMAGE rather than from its
@@ -25,6 +24,17 @@ import (
 // Env names the operator's own image. The chart and the Kustomize installer
 // set it to exactly what they deploy the manager from.
 const Env = "SB_OPERATOR_IMAGE"
+
+// Operator is the operator's own image reference, exactly as Env names it,
+// digest included. It is what a binary that ships in the operator's image runs
+// from, and it fails when Env is unset.
+func Operator() (string, error) {
+	operator := os.Getenv(Env)
+	if operator == "" {
+		return "", fmt.Errorf("%s is unset", Env)
+	}
+	return operator, nil
+}
 
 // SiblingOfOperator is repository at the operator's own registry and tag.
 //

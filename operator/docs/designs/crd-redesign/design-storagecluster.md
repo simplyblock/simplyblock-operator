@@ -730,7 +730,6 @@ spec:
   enableVolumeAutoPlacement: true
 
   volumeMigrationSettings:
-    rebalancerImage: quay.io/simplyblock-io/rebalancer:26.2.2
     dataRealignment:
       interval: 10m
       minMoves: 4

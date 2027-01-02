@@ -47,16 +47,6 @@ image:
     tag: "main"
     # -- Simplyblock Operator image pull policy.
     pullPolicy: Always
-  rebalancer:
-    # Empty pins nothing: the operator runs the rebalancer from its own registry
-    # and tag, so the two stay in lockstep wherever the operator is pulled from.
-    # A repository pins it at the operator's tag, and a tag pins it in the
-    # operator's registry.
-    # -- Rebalancer image repository. Empty runs the rebalancer from the operator's registry, which
-    # keeps the two in lockstep.
-    repository: ""
-    # -- Rebalancer image tag. Empty uses `image.operator.tag`.
-    tag: ""
   numaResource:
     # -- NUMA resource plugin image.
     repository: quay.io/simplyblock-io/numa-resource-plugin

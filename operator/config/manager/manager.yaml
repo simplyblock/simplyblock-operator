@@ -86,8 +86,8 @@ spec:
         image: controller:latest
         name: manager
         # The operator's own image, for the images it derives from it: the probe
-        # Jobs run it, and the CSI driver and the rebalancer are its siblings at
-        # the same registry and tag. config/default copies the container's image
+        # Jobs and the rebalancer pods run it, and the CSI driver is its sibling
+        # at the same registry and tag. config/default copies the container's image
         # into both, so they name whatever the manager was deployed from.
         env:
         - name: SB_OPERATOR_IMAGE
