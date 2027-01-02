@@ -7,14 +7,14 @@
 #
 # It is run by hand on a machine worth keeping a transcript of, not in CI:
 #
-#     oc debug node/<node> --quiet --no-stdin=false --no-tty=true \
+#     oc debug node/<node> --quiet --no-tty=true \
 #         -- chroot /host python3 - \
 #         < hack/inventory/capture-host.py \
 #         | gzip -9 > atlas-lib/inventory/testdata/hosts/<name>.json.gz
 #
-# --no-stdin=false is what sends this script to the node. `oc debug` passes
-# stdin only when it is starting a shell, so a command given after -- gets none
-# and the capture writes an empty file with no error to say why.
+# --no-tty=true is what sends this script to the node. Given a command after --,
+# `oc debug` drops stdin unless a TTY flag is set, whatever --no-stdin says, so
+# without it the capture writes an empty file with no error to say why.
 #
 # Only the trees the readers walk are taken, and a symlink into /sys/devices is
 # followed a little way so the class directories have the attributes behind them.

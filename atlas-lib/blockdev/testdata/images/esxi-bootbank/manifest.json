@@ -1,0 +1,16 @@
+{
+  "name": "esxi-bootbank",
+  "tool": "ESXi installer, default layout on the boot disk",
+  "tool_version": "VMware ESXi 8.0.3-0.70.24677879, from boot.cfg",
+  "command": "(not reproducible locally: written by the ESXi installer on a physical host)",
+  "device_size": 4293918720,
+  "logical_block_size": 512,
+  "region_size": 1048576,
+  "captured": "2026-12-16T10:02:00Z",
+  "captured_on": "VMware ESXi 8.0.3 (busybox dd), physical 512e NVMe namespace",
+  "blkid": "(not run: ESXi has no blkid)",
+  "head_sha256": "34922335f63685828f44d3de0b860d2812ef89be4b31318af51ace7fb4782337",
+  "tail_sha256": "30e14955ebf1352266dc2ff8067e68104607e750abb9d3b36582b8af909fcb58",
+  "filled": false,
+  "note": "Partition 5 of an ESXi 8.0.3 boot disk, BOOTBANK1: FAT16. The head is 2 MiB. The BIOS parameter block, both FATs, and the root directory are as captured. Sanitized: every non-zero byte outside the structure the detectors read is replaced by 0xA5, and zero bytes stay zero, so the layout of the capture is kept and its content is not. That covers the boot code and the data clusters, which hold VMware's bootloader and the VIB archives."
+}

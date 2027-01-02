@@ -1,0 +1,16 @@
+{
+  "name": "esxi-esp",
+  "tool": "ESXi installer, default layout on the boot disk",
+  "tool_version": "VMware ESXi 8.0.3-0.70.24677879, from boot.cfg",
+  "command": "(not reproducible locally: written by the ESXi installer on a physical host)",
+  "device_size": 104857600,
+  "logical_block_size": 512,
+  "region_size": 1048576,
+  "captured": "2026-12-16T10:02:00Z",
+  "captured_on": "VMware ESXi 8.0.3 (busybox dd), physical 512e NVMe namespace",
+  "blkid": "(not run: ESXi has no blkid)",
+  "head_sha256": "375f99dad75120b96b4a2183ecff5fd5347c635f65eec670b6fb06ab8d25224d",
+  "tail_sha256": "bf9cf66cf1386beb5cafa7722a37c7d8dae594c2fdfa8e8dff3ab2ce658687ad",
+  "filled": false,
+  "note": "Partition 1 of an ESXi 8.0.3 boot disk, the EFI system partition: FAT16. The head is 2 MiB. The BIOS parameter block, both FATs, and the root directory are as captured. Sanitized: every non-zero byte outside the structure the detectors read is replaced by 0xA5, and zero bytes stay zero, so the layout of the capture is kept and its content is not. That covers the boot code and the data clusters, which hold VMware's bootloader and the VIB archives."
+}

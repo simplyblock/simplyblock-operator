@@ -1,0 +1,16 @@
+{
+  "name": "esxi-vmfs",
+  "tool": "ESXi installer (vmkfstools)",
+  "tool_version": "VMware ESXi 8.0.3-0.70.24677879, from boot.cfg",
+  "command": "(not reproducible locally: written by the ESXi installer on a physical host)",
+  "device_size": 886769524224,
+  "logical_block_size": 512,
+  "region_size": 1048576,
+  "captured": "2026-12-16T10:02:00Z",
+  "captured_on": "VMware ESXi 8.0.3 (busybox dd), physical 512e NVMe namespace",
+  "blkid": "(not run: ESXi has no blkid)",
+  "head_sha256": "3aaaaeabdb1cc1bc9087cf7f64108ac202c110a499bd488319aec18a0a79a848",
+  "tail_sha256": "30e14955ebf1352266dc2ff8067e68104607e750abb9d3b36582b8af909fcb58",
+  "filled": false,
+  "note": "Partition 8 of an ESXi 8.0.3 boot disk, the local datastore, VMFS 6. The first MiB is zero: the VMFS LVM volume header (magic 0xC001D00D) starts at 1048576, exactly where a 1 MiB head region ends, so the head is 2 MiB, one region and the window past it. Sanitized: the host's MAC address in the volume UUID (binary twice, text once) is replaced by 02:00:00:00:00:01, and the device's vml. identifier and NVMe serial in the device names by synthetic values of the same length; any checksum over those bytes no longer matches. Every other byte is as captured. The tail is entirely zero, as captured."
+}
