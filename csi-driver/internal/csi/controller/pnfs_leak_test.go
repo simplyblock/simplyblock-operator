@@ -20,6 +20,8 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/kubernetes/fake"
 
+	"github.com/simplyblock/atlas/kube"
+
 	csicommon "github.com/simplyblock/csi-driver/internal/csi/common"
 )
 
@@ -137,5 +139,61 @@ func TestPendingPNFSExportKeepsItsVolume(t *testing.T) {
 	if len(registry.deleted) != 0 || mockVolumeCount(mock) != 1 {
 		t.Errorf("a pending export was rolled back: deleted=%v volumes=%d",
 			registry.deleted, mockVolumeCount(mock))
+	}
+}
+
+// Regression: 2026-11-18-pnfs-rhel95-no-nvme-eui (lab cluster 111). A pod on a
+// node whose NFS client cannot open the layout's device sends every byte
+// through the metadata server, so a pNFS volume is pinned to the nodes that
+// can, as a VDO volume is to the nodes that can run VDO.
+func TestAPNFSVolumeIsPinnedToNodesWhoseClientCanOpenItsDevice(t *testing.T) {
+	mock := newMockSBCLI()
+	defer mock.Close()
+	cs := newPNFSTestServer(t, mock, &fakeRegistry{
+		record: ExportRecord{Phase: "Ready", ServiceAddress: "10.0.0.9"},
+	})
+
+	resp, err := cs.CreateVolume(context.Background(), pnfsCreateVolumeRequest("pvc-pinned"))
+	if err != nil {
+		t.Fatalf("CreateVolume: %v", err)
+	}
+	topology := resp.GetVolume().GetAccessibleTopology()
+	if len(topology) == 0 {
+		t.Fatal("no accessible topology, want the pnfs-client-capable segment")
+	}
+	for _, segment := range topology {
+		if got := segment.GetSegments()[kube.LabelPNFSClientCapable]; got != vdoCapableTrue {
+			t.Errorf("segment %v has %s=%q, want true", segment.GetSegments(), kube.LabelPNFSClientCapable, got)
+		}
+	}
+}
+
+// The pin joins the backing volume's topology rather than replacing it: every
+// segment keeps what it required, such as a zone, and also requires the label.
+// The backing topology is not modified, because the backing volume's own
+// response still carries it.
+func TestThePNFSPinJoinsEveryBackingSegment(t *testing.T) {
+	backing := []*csi.Topology{
+		{Segments: map[string]string{"topology.kubernetes.io/zone": "zone-a"}},
+		{Segments: map[string]string{"topology.kubernetes.io/zone": "zone-b", kube.LabelVDOCapable: vdoCapableTrue}},
+	}
+	got := pnfsClientTopology(backing)
+	if len(got) != len(backing) {
+		t.Fatalf("got %d segments, want %d", len(got), len(backing))
+	}
+	for i, segment := range got {
+		for key, value := range backing[i].GetSegments() {
+			if segment.GetSegments()[key] != value {
+				t.Errorf("segment %d lost %s=%s: %v", i, key, value, segment.GetSegments())
+			}
+		}
+		if segment.GetSegments()[kube.LabelPNFSClientCapable] != vdoCapableTrue {
+			t.Errorf("segment %d does not require %s=true: %v", i, kube.LabelPNFSClientCapable, segment.GetSegments())
+		}
+	}
+	for i, segment := range backing {
+		if _, added := segment.GetSegments()[kube.LabelPNFSClientCapable]; added {
+			t.Errorf("backing segment %d was modified: %v", i, segment.GetSegments())
+		}
 	}
 }

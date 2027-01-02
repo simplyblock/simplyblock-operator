@@ -25,6 +25,7 @@ import (
 	"k8s.io/apimachinery/pkg/util/intstr"
 
 	"github.com/simplyblock/atlas/bucketdelivery"
+	"github.com/simplyblock/atlas/kube"
 	"github.com/simplyblock/atlas/ptr"
 	simplyblockv1alpha2 "github.com/simplyblock/simplyblock-operator/api/v1alpha2"
 )
@@ -144,14 +145,34 @@ func tlsSecretName(name string) string {
 	return name
 }
 
-// gatewayAntiAffinity keeps an ObjectStore's gateway replicas off the same
-// node as each other: required rather than preferred, matching
-// spreadAcrossHosts's own reasoning (internal/controllers/controlplane/
-// podspec.go) — two instances on one machine survive a process crash and
-// not the machine, which is the whole point of running more than one
-// (tasks.md D1).
-func gatewayAntiAffinity(store *simplyblockv1alpha2.ObjectStore) *corev1.Affinity {
+// gatewayAffinity places an ObjectStore's gateway pods.
+//
+// The anti-affinity keeps the replicas off the same node as each other:
+// required rather than preferred, matching spreadAcrossHosts's own reasoning
+// (internal/controllers/controlplane/podspec.go) — two instances on one
+// machine survive a process crash and not the machine, which is the whole
+// point of running more than one (tasks.md D1).
+//
+// The node affinity requires a node whose NFS client can open a pNFS layout's
+// device, the label every pNFS volume's PersistentVolume requires
+// (design-pnfs-rwx.md §7.3). Every bucket is a pNFS volume, and a gateway
+// mounts it through the S3Bucket controller's delivery to the gateway's node,
+// not through a claim, so the volume's own node affinity never places the
+// gateway. A gateway on another node would serve every byte through the
+// metadata server.
+func gatewayAffinity(store *simplyblockv1alpha2.ObjectStore) *corev1.Affinity {
 	return &corev1.Affinity{
+		NodeAffinity: &corev1.NodeAffinity{
+			RequiredDuringSchedulingIgnoredDuringExecution: &corev1.NodeSelector{
+				NodeSelectorTerms: []corev1.NodeSelectorTerm{{
+					MatchExpressions: []corev1.NodeSelectorRequirement{{
+						Key:      kube.LabelPNFSClientCapable,
+						Operator: corev1.NodeSelectorOpIn,
+						Values:   []string{"true"},
+					}},
+				}},
+			},
+		},
 		PodAntiAffinity: &corev1.PodAntiAffinity{
 			RequiredDuringSchedulingIgnoredDuringExecution: []corev1.PodAffinityTerm{{
 				LabelSelector: &metav1.LabelSelector{
@@ -207,7 +228,7 @@ func buildDeployment(store *simplyblockv1alpha2.ObjectStore) *appsv1.Deployment 
 					ServiceAccountName: gatewayServiceAccountName(store.Name),
 					NodeSelector:       store.Spec.NodeSelector,
 					Tolerations:        store.Spec.Tolerations,
-					Affinity:           gatewayAntiAffinity(store),
+					Affinity:           gatewayAffinity(store),
 					Containers: []corev1.Container{
 						{
 							Name:            gatewayContainerName,
