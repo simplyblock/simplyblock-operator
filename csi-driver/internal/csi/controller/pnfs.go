@@ -316,7 +316,7 @@ func pnfsClientTopology(backing []*csi.Topology) []*csi.Topology {
 	}
 	out := make([]*csi.Topology, 0, len(backing))
 	for _, t := range backing {
-		segments := make(map[string]string, len(t.GetSegments())+1)
+		segments := make(map[string]string, len(t.GetSegments()))
 		maps.Copy(segments, t.GetSegments())
 		segments[kube.LabelPNFSClientCapable] = vdoCapableTrue
 		out = append(out, &csi.Topology{Segments: segments})
