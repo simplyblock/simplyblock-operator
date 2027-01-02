@@ -13,7 +13,9 @@
 //
 // The control plane carries out three of these: prepare-removal (ShuttingDown and
 // MigratingDevices) admits the node, shuts it down, and rebuilds its devices onto
-// the peers; the operator then moves the volumes; verify-drained closes the volume
+// the peers -- or, where the control plane drains a node live, moves the node's
+// data off while it serves and only then shuts it down, ShuttingDown leaving it
+// running; the operator then moves the volumes; verify-drained closes the volume
 // half, and the node DELETE (Removing and AwaitingRemoval) takes the node apart.
 //
 // Validation runs before prepare-removal, and that ordering is the design. From
@@ -420,6 +422,9 @@ func (r *StorageNodeOpsReconciler) drainShutDown(
 	if reading.Status != nodeStatusOnline && reading.Status != nodeStatusSuspended {
 		return true, nil
 	}
+	if drains, err := r.liveDrains(ctx, ops, clusterID, nodeID); err != nil || drains {
+		return drains && err == nil, err
+	}
 
 	claimed, err := r.once(ctx, ops, func() error {
 		return answered(r.API.ShutdownNode(ctx, clusterID, nodeID, boolValue(ops.Spec.Force)),
@@ -428,12 +433,74 @@ func (r *StorageNodeOpsReconciler) drainShutDown(
 	return claimed && err == nil, err
 }
 
+// liveDrains reports whether the control plane moves the node's data off it
+// while it serves (its live drain), in which case the node is left running:
+// prepare-removal drains it and then shuts it down itself. A node shut down
+// first is not drained; its data is rebuilt from parity, as without live drain.
+func (r *StorageNodeOpsReconciler) liveDrains(
+	ctx context.Context, ops *simplyblockv1alpha2.StorageNodeOps, clusterID, nodeID string,
+) (bool, error) {
+	progress, err := r.API.RemovalProgress(ctx, clusterID, nodeID)
+	if err != nil {
+		return false, fmt.Errorf("read whether the removal of node %s drains it: %w", ops.Spec.NodeRef, err)
+	}
+	return progress.LiveDrain != "", nil
+}
+
+// followLiveDrain runs MigratingDevices while the node still serves and the
+// control plane drains it: prepare-removal starts the drain, and is sent again
+// every lease, which the control plane treats as a no-op while the drain runs
+// and as a restart of it after its own restart. Once the node is empty the
+// control plane shuts it down, and the step goes on as after any shutdown.
+//
+// A drain the control plane gave up on, or put back at its own deadline,
+// fails the operation with the node still serving: nothing has been removed.
+// The failure is read only once this operation has sent prepare-removal, so
+// one left from an earlier removal does not end this one; a new drain clears
+// it.
+func (r *StorageNodeOpsReconciler) followLiveDrain(
+	ctx context.Context,
+	ops *simplyblockv1alpha2.StorageNodeOps,
+	machine *statemachine.Machine[step],
+	clusterID, nodeID, nodeStatus string,
+	progress RemovalProgress,
+) (bool, error) {
+	if recorded := ops.Status.Removal; progress.Failed > 0 && recorded != nil && recorded.LastPrepareTime != nil {
+		return false, fatalf("the control plane gave up draining node %s: %s; the node still "+
+			"serves, and nothing has been removed", ops.Spec.NodeRef, progress.Message)
+	}
+	now := metav1.Now()
+	if _, err := r.once(ctx, ops, func() error {
+		if err := r.API.PrepareRemoval(ctx, clusterID, nodeID, boolValue(ops.Spec.Force)); err != nil {
+			if deferral := r.removalDeferral(ops, clusterID, err); deferral != nil {
+				return deferral
+			}
+			if refused(err) {
+				return fatalf("the control plane refused to drain node %s: %v; the node still "+
+					"serves, and nothing has been changed", ops.Spec.NodeRef, err)
+			}
+			return fmt.Errorf("drain node %s: %w", ops.Spec.NodeRef, err)
+		}
+		return nil
+	}, func() {
+		if ops.Status.Removal == nil {
+			ops.Status.Removal = &simplyblockv1alpha2.RemovalStatus{}
+		}
+		ops.Status.Removal.LastPrepareTime = &now
+	}); err != nil {
+		return false, err
+	}
+	return false, r.recordRemovalProgress(ctx, ops, machine, nodeStatus)
+}
+
 // drainMigrateDevices sends prepare-removal once the node is down, waits for the
 // control plane to rebuild the node's devices onto its peers, and finishes when
 // the control plane reports the rebuild done.
 //
-// A node still online, suspended, or in_shutdown is waited on with nothing sent,
-// because the shutdown ShuttingDown asked for has not landed. One still running a
+// A node the control plane drains live is still online here, by design:
+// followLiveDrain runs the step until the control plane shuts it down.
+// Otherwise a node still online, suspended, or in_shutdown is waited on with
+// nothing sent, because the shutdown ShuttingDown asked for has not landed. One still running a
 // whole shutdown budget after that is one whose shutdown the control plane
 // dropped, and the operation fails with the node untouched.
 //
@@ -468,6 +535,9 @@ func (r *StorageNodeOpsReconciler) drainMigrateDevices(
 
 	switch reading.Status {
 	case nodeStatusOnline, nodeStatusSuspended:
+		if progress.LiveDrain != "" {
+			return r.followLiveDrain(ctx, ops, machine, clusterID, nodeID, reading.Status, progress)
+		}
 		if recorded := ops.Status.Removal; recorded != nil && recorded.LastProgressTime != nil &&
 			recorded.NodeStatus == reading.Status &&
 			time.Since(recorded.LastProgressTime.Time) >= shuttingDownDeadline {
