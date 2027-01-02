@@ -933,6 +933,7 @@ const (
 	ClusterActivate       TaskDTOFunctionName = "cluster_activate"
 	ClusterExpand         TaskDTOFunctionName = "cluster_expand"
 	DeviceMigration       TaskDTOFunctionName = "device_migration"
+	DeviceRemove          TaskDTOFunctionName = "device_remove"
 	DeviceRestart         TaskDTOFunctionName = "device_restart"
 	FailedDeviceMigration TaskDTOFunctionName = "failed_device_migration"
 	FdbBackup             TaskDTOFunctionName = "fdb_backup"
@@ -975,6 +976,8 @@ func (e TaskDTOFunctionName) Valid() bool {
 	case ClusterExpand:
 		return true
 	case DeviceMigration:
+		return true
+	case DeviceRemove:
 		return true
 	case DeviceRestart:
 		return true
@@ -2237,6 +2240,28 @@ type DevicePerformanceAssessmentDTO struct {
 // DevicePerformanceAssessmentDTOVerdict defines model for DevicePerformanceAssessmentDTO.Verdict.
 type DevicePerformanceAssessmentDTOVerdict string
 
+// DeviceRemovalDeferredDTO A remove-device that was accepted and is not made yet: the device is
+// unavailable and held for the removal, and a task finishes it.
+type DeviceRemovalDeferredDTO struct {
+	// Reason What the removal waits for
+	Reason *string `json:"reason,omitempty"`
+
+	// TaskId The task that finishes the removal
+	TaskId string `json:"task_id"`
+}
+
+// DeviceRemovalNotClearedDTO The device is removed, and its stack is not cleared, or not known to
+// be: “not_cleared“ says what was left behind, or why it was not looked at
+// (its node is offline, a volume migration runs). A forced remove-device
+// tries again.
+type DeviceRemovalNotClearedDTO struct {
+	// NotCleared What was left behind, or why that was not looked at
+	NotCleared string `json:"not_cleared"`
+
+	// Outcome removed, already_removed, or stack_removed (a failed device)
+	Outcome string `json:"outcome"`
+}
+
 // DeviceSmartAssessmentDTO defines model for DeviceSmartAssessmentDTO.
 type DeviceSmartAssessmentDTO struct {
 	CheckedAt *time.Time                      `json:"checked_at,omitempty"`
@@ -2299,6 +2324,29 @@ type FDBKeyDescriptorType string
 // FailbackParams defines model for FailbackParams.
 type FailbackParams struct {
 	SourceClusterId *openapi_types.UUID `json:"source_cluster_id,omitempty"`
+}
+
+// FailoverRequest Fail a source volume over onto this cluster, as a clone of its copy here.
+//
+// Retry key: (“source_cluster_id“, “source_lvol_id“). A repeated request
+// reports the clone the first one made instead of making a second, whichever
+// copy it names.
+type FailoverRequest struct {
+	CopyId          *string `json:"copy_id,omitempty"`
+	SourceClusterId string  `json:"source_cluster_id"`
+	SourceLvolId    string  `json:"source_lvol_id"`
+}
+
+// FailoverResponse The volume the fail-over made, or had made, on the target.
+type FailoverResponse struct {
+	ConnectionStrings *[]map[string]interface{} `json:"connection_strings,omitempty"`
+	CopyId            *string                   `json:"copy_id,omitempty"`
+	LvolId            string                    `json:"lvol_id"`
+	NodeId            *string                   `json:"node_id,omitempty"`
+	Nqn               string                    `json:"nqn"`
+	NsId              *int                      `json:"ns_id,omitempty"`
+	PoolId            *string                   `json:"pool_id,omitempty"`
+	Warnings          *[]string                 `json:"warnings,omitempty"`
 }
 
 // FailoverResultDTO defines model for FailoverResultDTO.
@@ -4118,6 +4166,9 @@ type PeerChainApiV2PeerClustersClusterIdChainPostJSONRequestBody = ChainRequest
 // PeerDescribeApiV2PeerClustersClusterIdDescribePostJSONRequestBody defines body for PeerDescribeApiV2PeerClustersClusterIdDescribePost for application/json ContentType.
 type PeerDescribeApiV2PeerClustersClusterIdDescribePostJSONRequestBody = DescribeRequest
 
+// PeerFailoverApiV2PeerClustersClusterIdFailoverPostJSONRequestBody defines body for PeerFailoverApiV2PeerClustersClusterIdFailoverPost for application/json ContentType.
+type PeerFailoverApiV2PeerClustersClusterIdFailoverPostJSONRequestBody = FailoverRequest
+
 // PeerFinishApiV2PeerClustersClusterIdFinishPostJSONRequestBody defines body for PeerFinishApiV2PeerClustersClusterIdFinishPost for application/json ContentType.
 type PeerFinishApiV2PeerClustersClusterIdFinishPostJSONRequestBody = FinishRequest
 
@@ -4952,6 +5003,26 @@ type ClientInterface interface {
 	//
 	// Corresponds with POST /api/v2/_peer/clusters/{cluster_id}/describe (the `PeerDescribeApiV2PeerClustersClusterIdDescribePost` operationId).
 	PeerDescribeApiV2PeerClustersClusterIdDescribePost(ctx context.Context, clusterId openapi_types.UUID, body PeerDescribeApiV2PeerClustersClusterIdDescribePostJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// PeerFailoverApiV2PeerClustersClusterIdFailoverPostWithBody Peer:Failover
+	//
+	// Fail a source volume over onto this cluster, as a clone of its copy here.
+	// A volume already failed over answers with its clone.
+	//
+	// Takes any type of body and a specified content type.
+	//
+	// Corresponds with POST /api/v2/_peer/clusters/{cluster_id}/failover (the `PeerFailoverApiV2PeerClustersClusterIdFailoverPost` operationId).
+	PeerFailoverApiV2PeerClustersClusterIdFailoverPostWithBody(ctx context.Context, clusterId openapi_types.UUID, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// PeerFailoverApiV2PeerClustersClusterIdFailoverPost Peer:Failover
+	//
+	// Fail a source volume over onto this cluster, as a clone of its copy here.
+	// A volume already failed over answers with its clone.
+	//
+	// Takes a body of the `application/json` content type.
+	//
+	// Corresponds with POST /api/v2/_peer/clusters/{cluster_id}/failover (the `PeerFailoverApiV2PeerClustersClusterIdFailoverPost` operationId).
+	PeerFailoverApiV2PeerClustersClusterIdFailoverPost(ctx context.Context, clusterId openapi_types.UUID, body PeerFailoverApiV2PeerClustersClusterIdFailoverPostJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// PeerFinishApiV2PeerClustersClusterIdFinishPostWithBody Peer:Finish
 	//
@@ -6235,6 +6306,21 @@ type ClientInterface interface {
 	// Corresponds with GET /api/v2/clusters/{cluster_id}/replication/replicated-groups/{source_cluster_id}/{group_id}/resolution (the `ClustersReplicationReplicatedGroupsResolutionApiV2ClustersClusterIdReplicationReplicatedGroupsSourceClusterIdGroupIdResolutionGet` operationId).
 	ClustersReplicationReplicatedGroupsResolutionApiV2ClustersClusterIdReplicationReplicatedGroupsSourceClusterIdGroupIdResolutionGet(ctx context.Context, clusterId openapi_types.UUID, sourceClusterId openapi_types.UUID, groupId openapi_types.UUID, reqEditors ...RequestEditorFn) (*http.Response, error)
 
+	// ClustersReplicationReplicatedVolumesFailoverApiV2ClustersClusterIdReplicationReplicatedVolumesSourceClusterIdVolumeIdFailoverPost Clusters:Replication:Replicated-Volumes:Failover
+	//
+	// Fail the source cluster's volume over onto this cluster, from its newest
+	// copy here, with the source cluster cut off (control-plane split): the
+	// ``replicated-groups`` fail-over for a volume that replicates on its own.
+	//
+	// Unlike ``volumes/{id}/replication/failover``, which the volume's own
+	// control plane answers, this needs no record of the volume or the source
+	// cluster here: the copy carries what its clone needs. 409, as there, when
+	// this cluster holds no copy of the volume or the copy cannot be cloned right
+	// now (retryable). A volume already failed over answers with its clone.
+	//
+	// Corresponds with POST /api/v2/clusters/{cluster_id}/replication/replicated-volumes/{source_cluster_id}/{volume_id}/failover (the `ClustersReplicationReplicatedVolumesFailoverApiV2ClustersClusterIdReplicationReplicatedVolumesSourceClusterIdVolumeIdFailoverPost` operationId).
+	ClustersReplicationReplicatedVolumesFailoverApiV2ClustersClusterIdReplicationReplicatedVolumesSourceClusterIdVolumeIdFailoverPost(ctx context.Context, clusterId openapi_types.UUID, sourceClusterId openapi_types.UUID, volumeId openapi_types.UUID, reqEditors ...RequestEditorFn) (*http.Response, error)
+
 	// ClustersReplicationTargetsListApiV2ClustersClusterIdReplicationTargetsGet Clusters:Replication:Targets:List
 	//
 	// Corresponds with GET /api/v2/clusters/{cluster_id}/replication/targets/ (the `ClustersReplicationTargetsListApiV2ClustersClusterIdReplicationTargetsGet` operationId).
@@ -6908,6 +6994,14 @@ type ClientInterface interface {
 	// demote state entirely, unchanged from today: its whole premise is that
 	// the source may never have been reachable to demote.
 	//
+	// When the target cluster is on a peer control plane, that control plane
+	// makes the volume and this one asks it to: 409 when it does not hold the
+	// copy any more or cannot clone it right now (retryable, the next attempt
+	// picks the copy again), 502 when it cannot be reached or understood. 400
+	// when the fail-over cannot find where the volume replicates to: the node it
+	// names is neither in this control plane nor on a peer. Never 404, which on
+	// a volume's route says the volume is gone.
+	//
 	// Corresponds with POST /api/v2/clusters/{cluster_id}/storage-pools/{pool_id}/volumes/{volume_id}/replication/failover (the `ClustersStoragePoolsVolumesReplicationFailoverApiV2ClustersClusterIdStoragePoolsPoolIdVolumesVolumeIdReplicationFailoverPost` operationId).
 	ClustersStoragePoolsVolumesReplicationFailoverApiV2ClustersClusterIdStoragePoolsPoolIdVolumesVolumeIdReplicationFailoverPost(ctx context.Context, clusterId openapi_types.UUID, poolId openapi_types.UUID, volumeId openapi_types.UUID, params *ClustersStoragePoolsVolumesReplicationFailoverApiV2ClustersClusterIdStoragePoolsPoolIdVolumesVolumeIdReplicationFailoverPostParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
@@ -7205,6 +7299,46 @@ func (c *Client) PeerDescribeApiV2PeerClustersClusterIdDescribePostWithBody(ctx 
 // Corresponds with POST /api/v2/_peer/clusters/{cluster_id}/describe (the `PeerDescribeApiV2PeerClustersClusterIdDescribePost` operationId).
 func (c *Client) PeerDescribeApiV2PeerClustersClusterIdDescribePost(ctx context.Context, clusterId openapi_types.UUID, body PeerDescribeApiV2PeerClustersClusterIdDescribePostJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewPeerDescribeApiV2PeerClustersClusterIdDescribePostRequest(c.Server, clusterId, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// PeerFailoverApiV2PeerClustersClusterIdFailoverPostWithBody Peer:Failover
+//
+// Fail a source volume over onto this cluster, as a clone of its copy here.
+// A volume already failed over answers with its clone.
+//
+// Takes any type of body and a specified content type.
+//
+// Corresponds with POST /api/v2/_peer/clusters/{cluster_id}/failover (the `PeerFailoverApiV2PeerClustersClusterIdFailoverPost` operationId).
+func (c *Client) PeerFailoverApiV2PeerClustersClusterIdFailoverPostWithBody(ctx context.Context, clusterId openapi_types.UUID, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewPeerFailoverApiV2PeerClustersClusterIdFailoverPostRequestWithBody(c.Server, clusterId, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// PeerFailoverApiV2PeerClustersClusterIdFailoverPost Peer:Failover
+//
+// Fail a source volume over onto this cluster, as a clone of its copy here.
+// A volume already failed over answers with its clone.
+//
+// Takes a body of the `application/json` content type.
+//
+// Corresponds with POST /api/v2/_peer/clusters/{cluster_id}/failover (the `PeerFailoverApiV2PeerClustersClusterIdFailoverPost` operationId).
+func (c *Client) PeerFailoverApiV2PeerClustersClusterIdFailoverPost(ctx context.Context, clusterId openapi_types.UUID, body PeerFailoverApiV2PeerClustersClusterIdFailoverPostJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewPeerFailoverApiV2PeerClustersClusterIdFailoverPostRequest(c.Server, clusterId, body)
 	if err != nil {
 		return nil, err
 	}
@@ -9854,6 +9988,31 @@ func (c *Client) ClustersReplicationReplicatedGroupsResolutionApiV2ClustersClust
 	return c.Client.Do(req)
 }
 
+// ClustersReplicationReplicatedVolumesFailoverApiV2ClustersClusterIdReplicationReplicatedVolumesSourceClusterIdVolumeIdFailoverPost Clusters:Replication:Replicated-Volumes:Failover
+//
+// Fail the source cluster's volume over onto this cluster, from its newest
+// copy here, with the source cluster cut off (control-plane split): the
+// “replicated-groups“ fail-over for a volume that replicates on its own.
+//
+// Unlike “volumes/{id}/replication/failover“, which the volume's own
+// control plane answers, this needs no record of the volume or the source
+// cluster here: the copy carries what its clone needs. 409, as there, when
+// this cluster holds no copy of the volume or the copy cannot be cloned right
+// now (retryable). A volume already failed over answers with its clone.
+//
+// Corresponds with POST /api/v2/clusters/{cluster_id}/replication/replicated-volumes/{source_cluster_id}/{volume_id}/failover (the `ClustersReplicationReplicatedVolumesFailoverApiV2ClustersClusterIdReplicationReplicatedVolumesSourceClusterIdVolumeIdFailoverPost` operationId).
+func (c *Client) ClustersReplicationReplicatedVolumesFailoverApiV2ClustersClusterIdReplicationReplicatedVolumesSourceClusterIdVolumeIdFailoverPost(ctx context.Context, clusterId openapi_types.UUID, sourceClusterId openapi_types.UUID, volumeId openapi_types.UUID, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewClustersReplicationReplicatedVolumesFailoverApiV2ClustersClusterIdReplicationReplicatedVolumesSourceClusterIdVolumeIdFailoverPostRequest(c.Server, clusterId, sourceClusterId, volumeId)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
 // ClustersReplicationTargetsListApiV2ClustersClusterIdReplicationTargetsGet Clusters:Replication:Targets:List
 //
 // Corresponds with GET /api/v2/clusters/{cluster_id}/replication/targets/ (the `ClustersReplicationTargetsListApiV2ClustersClusterIdReplicationTargetsGet` operationId).
@@ -11437,6 +11596,14 @@ func (c *Client) ClustersStoragePoolsVolumesReplicationFailbackApiV2ClustersClus
 // demote state entirely, unchanged from today: its whole premise is that
 // the source may never have been reachable to demote.
 //
+// When the target cluster is on a peer control plane, that control plane
+// makes the volume and this one asks it to: 409 when it does not hold the
+// copy any more or cannot clone it right now (retryable, the next attempt
+// picks the copy again), 502 when it cannot be reached or understood. 400
+// when the fail-over cannot find where the volume replicates to: the node it
+// names is neither in this control plane nor on a peer. Never 404, which on
+// a volume's route says the volume is gone.
+//
 // Corresponds with POST /api/v2/clusters/{cluster_id}/storage-pools/{pool_id}/volumes/{volume_id}/replication/failover (the `ClustersStoragePoolsVolumesReplicationFailoverApiV2ClustersClusterIdStoragePoolsPoolIdVolumesVolumeIdReplicationFailoverPost` operationId).
 func (c *Client) ClustersStoragePoolsVolumesReplicationFailoverApiV2ClustersClusterIdStoragePoolsPoolIdVolumesVolumeIdReplicationFailoverPost(ctx context.Context, clusterId openapi_types.UUID, poolId openapi_types.UUID, volumeId openapi_types.UUID, params *ClustersStoragePoolsVolumesReplicationFailoverApiV2ClustersClusterIdStoragePoolsPoolIdVolumesVolumeIdReplicationFailoverPostParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewClustersStoragePoolsVolumesReplicationFailoverApiV2ClustersClusterIdStoragePoolsPoolIdVolumesVolumeIdReplicationFailoverPostRequest(c.Server, clusterId, poolId, volumeId, params)
@@ -12026,6 +12193,53 @@ func NewPeerDescribeApiV2PeerClustersClusterIdDescribePostRequestWithBody(server
 	}
 
 	operationPath := fmt.Sprintf("/api/v2/_peer/clusters/%s/describe", pathParam0)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
+// NewPeerFailoverApiV2PeerClustersClusterIdFailoverPostRequest calls the generic PeerFailoverApiV2PeerClustersClusterIdFailoverPost builder with application/json body
+func NewPeerFailoverApiV2PeerClustersClusterIdFailoverPostRequest(server string, clusterId openapi_types.UUID, body PeerFailoverApiV2PeerClustersClusterIdFailoverPostJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewPeerFailoverApiV2PeerClustersClusterIdFailoverPostRequestWithBody(server, clusterId, "application/json", bodyReader)
+}
+
+// NewPeerFailoverApiV2PeerClustersClusterIdFailoverPostRequestWithBody constructs an http.Request for the PeerFailoverApiV2PeerClustersClusterIdFailoverPost method, with any body, and a specified content type
+func NewPeerFailoverApiV2PeerClustersClusterIdFailoverPostRequestWithBody(server string, clusterId openapi_types.UUID, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "cluster_id", clusterId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: "uuid"})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api/v2/_peer/clusters/%s/failover", pathParam0)
 	if operationPath[0] == '/' {
 		operationPath = "." + operationPath
 	}
@@ -16930,6 +17144,54 @@ func NewClustersReplicationReplicatedGroupsResolutionApiV2ClustersClusterIdRepli
 	}
 
 	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewClustersReplicationReplicatedVolumesFailoverApiV2ClustersClusterIdReplicationReplicatedVolumesSourceClusterIdVolumeIdFailoverPostRequest constructs an http.Request for the ClustersReplicationReplicatedVolumesFailoverApiV2ClustersClusterIdReplicationReplicatedVolumesSourceClusterIdVolumeIdFailoverPost method
+func NewClustersReplicationReplicatedVolumesFailoverApiV2ClustersClusterIdReplicationReplicatedVolumesSourceClusterIdVolumeIdFailoverPostRequest(server string, clusterId openapi_types.UUID, sourceClusterId openapi_types.UUID, volumeId openapi_types.UUID) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "cluster_id", clusterId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: "uuid"})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "source_cluster_id", sourceClusterId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: "uuid"})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam2 string
+
+	pathParam2, err = runtime.StyleParamWithOptions("simple", false, "volume_id", volumeId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: "uuid"})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api/v2/clusters/%s/replication/replicated-volumes/%s/%s/failover", pathParam0, pathParam1, pathParam2)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), nil)
 	if err != nil {
 		return nil, err
 	}
@@ -22762,6 +23024,26 @@ type ClientWithResponsesInterface interface {
 	// Corresponds with POST /api/v2/_peer/clusters/{cluster_id}/describe (the `PeerDescribeApiV2PeerClustersClusterIdDescribePost` operationId).
 	PeerDescribeApiV2PeerClustersClusterIdDescribePostWithResponse(ctx context.Context, clusterId openapi_types.UUID, body PeerDescribeApiV2PeerClustersClusterIdDescribePostJSONRequestBody, reqEditors ...RequestEditorFn) (*PeerDescribeApiV2PeerClustersClusterIdDescribePostResponse, error)
 
+	// PeerFailoverApiV2PeerClustersClusterIdFailoverPostWithBodyWithResponse Peer:Failover
+	//
+	// Fail a source volume over onto this cluster, as a clone of its copy here.
+	// A volume already failed over answers with its clone.
+	//
+	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with POST /api/v2/_peer/clusters/{cluster_id}/failover (the `PeerFailoverApiV2PeerClustersClusterIdFailoverPost` operationId).
+	PeerFailoverApiV2PeerClustersClusterIdFailoverPostWithBodyWithResponse(ctx context.Context, clusterId openapi_types.UUID, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*PeerFailoverApiV2PeerClustersClusterIdFailoverPostResponse, error)
+
+	// PeerFailoverApiV2PeerClustersClusterIdFailoverPostWithResponse Peer:Failover
+	//
+	// Fail a source volume over onto this cluster, as a clone of its copy here.
+	// A volume already failed over answers with its clone.
+	//
+	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with POST /api/v2/_peer/clusters/{cluster_id}/failover (the `PeerFailoverApiV2PeerClustersClusterIdFailoverPost` operationId).
+	PeerFailoverApiV2PeerClustersClusterIdFailoverPostWithResponse(ctx context.Context, clusterId openapi_types.UUID, body PeerFailoverApiV2PeerClustersClusterIdFailoverPostJSONRequestBody, reqEditors ...RequestEditorFn) (*PeerFailoverApiV2PeerClustersClusterIdFailoverPostResponse, error)
+
 	// PeerFinishApiV2PeerClustersClusterIdFinishPostWithBodyWithResponse Peer:Finish
 	//
 	// Make a landing volume the copy of its source snapshot after the transfer:
@@ -24172,6 +24454,23 @@ type ClientWithResponsesInterface interface {
 	// Corresponds with GET /api/v2/clusters/{cluster_id}/replication/replicated-groups/{source_cluster_id}/{group_id}/resolution (the `ClustersReplicationReplicatedGroupsResolutionApiV2ClustersClusterIdReplicationReplicatedGroupsSourceClusterIdGroupIdResolutionGet` operationId).
 	ClustersReplicationReplicatedGroupsResolutionApiV2ClustersClusterIdReplicationReplicatedGroupsSourceClusterIdGroupIdResolutionGetWithResponse(ctx context.Context, clusterId openapi_types.UUID, sourceClusterId openapi_types.UUID, groupId openapi_types.UUID, reqEditors ...RequestEditorFn) (*ClustersReplicationReplicatedGroupsResolutionApiV2ClustersClusterIdReplicationReplicatedGroupsSourceClusterIdGroupIdResolutionGetResponse, error)
 
+	// ClustersReplicationReplicatedVolumesFailoverApiV2ClustersClusterIdReplicationReplicatedVolumesSourceClusterIdVolumeIdFailoverPostWithResponse Clusters:Replication:Replicated-Volumes:Failover
+	//
+	// Fail the source cluster's volume over onto this cluster, from its newest
+	// copy here, with the source cluster cut off (control-plane split): the
+	// ``replicated-groups`` fail-over for a volume that replicates on its own.
+	//
+	// Unlike ``volumes/{id}/replication/failover``, which the volume's own
+	// control plane answers, this needs no record of the volume or the source
+	// cluster here: the copy carries what its clone needs. 409, as there, when
+	// this cluster holds no copy of the volume or the copy cannot be cloned right
+	// now (retryable). A volume already failed over answers with its clone.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with POST /api/v2/clusters/{cluster_id}/replication/replicated-volumes/{source_cluster_id}/{volume_id}/failover (the `ClustersReplicationReplicatedVolumesFailoverApiV2ClustersClusterIdReplicationReplicatedVolumesSourceClusterIdVolumeIdFailoverPost` operationId).
+	ClustersReplicationReplicatedVolumesFailoverApiV2ClustersClusterIdReplicationReplicatedVolumesSourceClusterIdVolumeIdFailoverPostWithResponse(ctx context.Context, clusterId openapi_types.UUID, sourceClusterId openapi_types.UUID, volumeId openapi_types.UUID, reqEditors ...RequestEditorFn) (*ClustersReplicationReplicatedVolumesFailoverApiV2ClustersClusterIdReplicationReplicatedVolumesSourceClusterIdVolumeIdFailoverPostResponse, error)
+
 	// ClustersReplicationTargetsListApiV2ClustersClusterIdReplicationTargetsGetWithResponse Clusters:Replication:Targets:List
 	//
 	// Returns a wrapper object for the known response body format(s).
@@ -24967,6 +25266,14 @@ type ClientWithResponsesInterface interface {
 	// demote state entirely, unchanged from today: its whole premise is that
 	// the source may never have been reachable to demote.
 	//
+	// When the target cluster is on a peer control plane, that control plane
+	// makes the volume and this one asks it to: 409 when it does not hold the
+	// copy any more or cannot clone it right now (retryable, the next attempt
+	// picks the copy again), 502 when it cannot be reached or understood. 400
+	// when the fail-over cannot find where the volume replicates to: the node it
+	// names is neither in this control plane nor on a peer. Never 404, which on
+	// a volume's route says the volume is gone.
+	//
 	// Returns a wrapper object for the known response body format(s).
 	//
 	// Corresponds with POST /api/v2/clusters/{cluster_id}/storage-pools/{pool_id}/volumes/{volume_id}/replication/failover (the `ClustersStoragePoolsVolumesReplicationFailoverApiV2ClustersClusterIdStoragePoolsPoolIdVolumesVolumeIdReplicationFailoverPost` operationId).
@@ -25350,6 +25657,54 @@ func (r PeerDescribeApiV2PeerClustersClusterIdDescribePostResponse) StatusCode()
 
 // ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
 func (r PeerDescribeApiV2PeerClustersClusterIdDescribePostResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type PeerFailoverApiV2PeerClustersClusterIdFailoverPostResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *FailoverResponse
+	// JSON422 the response for an HTTP 422 `application/json` response
+	JSON422 *HTTPValidationError
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r PeerFailoverApiV2PeerClustersClusterIdFailoverPostResponse) GetJSON200() *FailoverResponse {
+	return r.JSON200
+}
+
+// GetJSON422 returns the response for an HTTP 422 `application/json` response
+func (r PeerFailoverApiV2PeerClustersClusterIdFailoverPostResponse) GetJSON422() *HTTPValidationError {
+	return r.JSON422
+}
+
+// GetBody returns the raw response body bytes
+func (r PeerFailoverApiV2PeerClustersClusterIdFailoverPostResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r PeerFailoverApiV2PeerClustersClusterIdFailoverPostResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r PeerFailoverApiV2PeerClustersClusterIdFailoverPostResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r PeerFailoverApiV2PeerClustersClusterIdFailoverPostResponse) ContentType() string {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.Header.Get("Content-Type")
 	}
@@ -29939,6 +30294,54 @@ func (r ClustersReplicationReplicatedGroupsResolutionApiV2ClustersClusterIdRepli
 	return ""
 }
 
+type ClustersReplicationReplicatedVolumesFailoverApiV2ClustersClusterIdReplicationReplicatedVolumesSourceClusterIdVolumeIdFailoverPostResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *FailoverResultDTO
+	// JSON422 the response for an HTTP 422 `application/json` response
+	JSON422 *HTTPValidationError
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r ClustersReplicationReplicatedVolumesFailoverApiV2ClustersClusterIdReplicationReplicatedVolumesSourceClusterIdVolumeIdFailoverPostResponse) GetJSON200() *FailoverResultDTO {
+	return r.JSON200
+}
+
+// GetJSON422 returns the response for an HTTP 422 `application/json` response
+func (r ClustersReplicationReplicatedVolumesFailoverApiV2ClustersClusterIdReplicationReplicatedVolumesSourceClusterIdVolumeIdFailoverPostResponse) GetJSON422() *HTTPValidationError {
+	return r.JSON422
+}
+
+// GetBody returns the raw response body bytes
+func (r ClustersReplicationReplicatedVolumesFailoverApiV2ClustersClusterIdReplicationReplicatedVolumesSourceClusterIdVolumeIdFailoverPostResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r ClustersReplicationReplicatedVolumesFailoverApiV2ClustersClusterIdReplicationReplicatedVolumesSourceClusterIdVolumeIdFailoverPostResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ClustersReplicationReplicatedVolumesFailoverApiV2ClustersClusterIdReplicationReplicatedVolumesSourceClusterIdVolumeIdFailoverPostResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r ClustersReplicationReplicatedVolumesFailoverApiV2ClustersClusterIdReplicationReplicatedVolumesSourceClusterIdVolumeIdFailoverPostResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
 type ClustersReplicationTargetsListApiV2ClustersClusterIdReplicationTargetsGetResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
@@ -30846,8 +31249,22 @@ func (r ClustersStorageNodesDevicesIostatsApiV2ClustersClusterIdStorageNodesStor
 type ClustersStorageNodesDevicesRemoveApiV2ClustersClusterIdStorageNodesStorageNodeIdDevicesDeviceIdRemovePostResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *DeviceRemovalNotClearedDTO
+	// JSON202 the response for an HTTP 202 `application/json` response
+	JSON202 *DeviceRemovalDeferredDTO
 	// JSON422 the response for an HTTP 422 `application/json` response
 	JSON422 *HTTPValidationError
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r ClustersStorageNodesDevicesRemoveApiV2ClustersClusterIdStorageNodesStorageNodeIdDevicesDeviceIdRemovePostResponse) GetJSON200() *DeviceRemovalNotClearedDTO {
+	return r.JSON200
+}
+
+// GetJSON202 returns the response for an HTTP 202 `application/json` response
+func (r ClustersStorageNodesDevicesRemoveApiV2ClustersClusterIdStorageNodesStorageNodeIdDevicesDeviceIdRemovePostResponse) GetJSON202() *DeviceRemovalDeferredDTO {
+	return r.JSON202
 }
 
 // GetJSON422 returns the response for an HTTP 422 `application/json` response
@@ -34403,6 +34820,38 @@ func (c *ClientWithResponses) PeerDescribeApiV2PeerClustersClusterIdDescribePost
 	return ParsePeerDescribeApiV2PeerClustersClusterIdDescribePostResponse(rsp)
 }
 
+// PeerFailoverApiV2PeerClustersClusterIdFailoverPostWithBodyWithResponse Peer:Failover
+//
+// Fail a source volume over onto this cluster, as a clone of its copy here.
+// A volume already failed over answers with its clone.
+//
+// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with POST /api/v2/_peer/clusters/{cluster_id}/failover (the `PeerFailoverApiV2PeerClustersClusterIdFailoverPost` operationId).
+func (c *ClientWithResponses) PeerFailoverApiV2PeerClustersClusterIdFailoverPostWithBodyWithResponse(ctx context.Context, clusterId openapi_types.UUID, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*PeerFailoverApiV2PeerClustersClusterIdFailoverPostResponse, error) {
+	rsp, err := c.PeerFailoverApiV2PeerClustersClusterIdFailoverPostWithBody(ctx, clusterId, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParsePeerFailoverApiV2PeerClustersClusterIdFailoverPostResponse(rsp)
+}
+
+// PeerFailoverApiV2PeerClustersClusterIdFailoverPostWithResponse Peer:Failover
+//
+// Fail a source volume over onto this cluster, as a clone of its copy here.
+// A volume already failed over answers with its clone.
+//
+// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with POST /api/v2/_peer/clusters/{cluster_id}/failover (the `PeerFailoverApiV2PeerClustersClusterIdFailoverPost` operationId).
+func (c *ClientWithResponses) PeerFailoverApiV2PeerClustersClusterIdFailoverPostWithResponse(ctx context.Context, clusterId openapi_types.UUID, body PeerFailoverApiV2PeerClustersClusterIdFailoverPostJSONRequestBody, reqEditors ...RequestEditorFn) (*PeerFailoverApiV2PeerClustersClusterIdFailoverPostResponse, error) {
+	rsp, err := c.PeerFailoverApiV2PeerClustersClusterIdFailoverPost(ctx, clusterId, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParsePeerFailoverApiV2PeerClustersClusterIdFailoverPostResponse(rsp)
+}
+
 // PeerFinishApiV2PeerClustersClusterIdFinishPostWithBodyWithResponse Peer:Finish
 //
 // Make a landing volume the copy of its source snapshot after the transfer:
@@ -36628,6 +37077,29 @@ func (c *ClientWithResponses) ClustersReplicationReplicatedGroupsResolutionApiV2
 	return ParseClustersReplicationReplicatedGroupsResolutionApiV2ClustersClusterIdReplicationReplicatedGroupsSourceClusterIdGroupIdResolutionGetResponse(rsp)
 }
 
+// ClustersReplicationReplicatedVolumesFailoverApiV2ClustersClusterIdReplicationReplicatedVolumesSourceClusterIdVolumeIdFailoverPostWithResponse Clusters:Replication:Replicated-Volumes:Failover
+//
+// Fail the source cluster's volume over onto this cluster, from its newest
+// copy here, with the source cluster cut off (control-plane split): the
+// “replicated-groups“ fail-over for a volume that replicates on its own.
+//
+// Unlike “volumes/{id}/replication/failover“, which the volume's own
+// control plane answers, this needs no record of the volume or the source
+// cluster here: the copy carries what its clone needs. 409, as there, when
+// this cluster holds no copy of the volume or the copy cannot be cloned right
+// now (retryable). A volume already failed over answers with its clone.
+//
+// Returns a wrapper object for the known response body format(s).
+//
+// Corresponds with POST /api/v2/clusters/{cluster_id}/replication/replicated-volumes/{source_cluster_id}/{volume_id}/failover (the `ClustersReplicationReplicatedVolumesFailoverApiV2ClustersClusterIdReplicationReplicatedVolumesSourceClusterIdVolumeIdFailoverPost` operationId).
+func (c *ClientWithResponses) ClustersReplicationReplicatedVolumesFailoverApiV2ClustersClusterIdReplicationReplicatedVolumesSourceClusterIdVolumeIdFailoverPostWithResponse(ctx context.Context, clusterId openapi_types.UUID, sourceClusterId openapi_types.UUID, volumeId openapi_types.UUID, reqEditors ...RequestEditorFn) (*ClustersReplicationReplicatedVolumesFailoverApiV2ClustersClusterIdReplicationReplicatedVolumesSourceClusterIdVolumeIdFailoverPostResponse, error) {
+	rsp, err := c.ClustersReplicationReplicatedVolumesFailoverApiV2ClustersClusterIdReplicationReplicatedVolumesSourceClusterIdVolumeIdFailoverPost(ctx, clusterId, sourceClusterId, volumeId, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseClustersReplicationReplicatedVolumesFailoverApiV2ClustersClusterIdReplicationReplicatedVolumesSourceClusterIdVolumeIdFailoverPostResponse(rsp)
+}
+
 // ClustersReplicationTargetsListApiV2ClustersClusterIdReplicationTargetsGetWithResponse Clusters:Replication:Targets:List
 //
 // Returns a wrapper object for the known response body format(s).
@@ -37969,6 +38441,14 @@ func (c *ClientWithResponses) ClustersStoragePoolsVolumesReplicationFailbackApiV
 // demote state entirely, unchanged from today: its whole premise is that
 // the source may never have been reachable to demote.
 //
+// When the target cluster is on a peer control plane, that control plane
+// makes the volume and this one asks it to: 409 when it does not hold the
+// copy any more or cannot clone it right now (retryable, the next attempt
+// picks the copy again), 502 when it cannot be reached or understood. 400
+// when the fail-over cannot find where the volume replicates to: the node it
+// names is neither in this control plane nor on a peer. Never 404, which on
+// a volume's route says the volume is gone.
+//
 // Returns a wrapper object for the known response body format(s).
 //
 // Corresponds with POST /api/v2/clusters/{cluster_id}/storage-pools/{pool_id}/volumes/{volume_id}/replication/failover (the `ClustersStoragePoolsVolumesReplicationFailoverApiV2ClustersClusterIdStoragePoolsPoolIdVolumesVolumeIdReplicationFailoverPost` operationId).
@@ -38436,6 +38916,39 @@ func ParsePeerDescribeApiV2PeerClustersClusterIdDescribePostResponse(rsp *http.R
 	switch {
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
 		var dest DescribeResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 422:
+		var dest HTTPValidationError
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON422 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParsePeerFailoverApiV2PeerClustersClusterIdFailoverPostResponse parses an HTTP response from a PeerFailoverApiV2PeerClustersClusterIdFailoverPostWithResponse call
+func ParsePeerFailoverApiV2PeerClustersClusterIdFailoverPostResponse(rsp *http.Response) (*PeerFailoverApiV2PeerClustersClusterIdFailoverPostResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &PeerFailoverApiV2PeerClustersClusterIdFailoverPostResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest FailoverResponse
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
@@ -41665,6 +42178,39 @@ func ParseClustersReplicationReplicatedGroupsResolutionApiV2ClustersClusterIdRep
 	return response, nil
 }
 
+// ParseClustersReplicationReplicatedVolumesFailoverApiV2ClustersClusterIdReplicationReplicatedVolumesSourceClusterIdVolumeIdFailoverPostResponse parses an HTTP response from a ClustersReplicationReplicatedVolumesFailoverApiV2ClustersClusterIdReplicationReplicatedVolumesSourceClusterIdVolumeIdFailoverPostWithResponse call
+func ParseClustersReplicationReplicatedVolumesFailoverApiV2ClustersClusterIdReplicationReplicatedVolumesSourceClusterIdVolumeIdFailoverPostResponse(rsp *http.Response) (*ClustersReplicationReplicatedVolumesFailoverApiV2ClustersClusterIdReplicationReplicatedVolumesSourceClusterIdVolumeIdFailoverPostResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &ClustersReplicationReplicatedVolumesFailoverApiV2ClustersClusterIdReplicationReplicatedVolumesSourceClusterIdVolumeIdFailoverPostResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest FailoverResultDTO
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 422:
+		var dest HTTPValidationError
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON422 = &dest
+
+	}
+
+	return response, nil
+}
+
 // ParseClustersReplicationTargetsListApiV2ClustersClusterIdReplicationTargetsGetResponse parses an HTTP response from a ClustersReplicationTargetsListApiV2ClustersClusterIdReplicationTargetsGetWithResponse call
 func ParseClustersReplicationTargetsListApiV2ClustersClusterIdReplicationTargetsGetResponse(rsp *http.Response) (*ClustersReplicationTargetsListApiV2ClustersClusterIdReplicationTargetsGetResponse, error) {
 	bodyBytes, err := io.ReadAll(rsp.Body)
@@ -42201,6 +42747,9 @@ func ParseClustersStorageNodesDevicesFailApiV2ClustersClusterIdStorageNodesStora
 	case rsp.StatusCode == 204:
 		break // No content-type
 
+	case rsp.StatusCode == 409:
+		break // No content-type
+
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 422:
 		var dest HTTPValidationError
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
@@ -42322,7 +42871,24 @@ func ParseClustersStorageNodesDevicesRemoveApiV2ClustersClusterIdStorageNodesSto
 	}
 
 	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest DeviceRemovalNotClearedDTO
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 202:
+		var dest DeviceRemovalDeferredDTO
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON202 = &dest
+
 	case rsp.StatusCode == 204:
+		break // No content-type
+
+	case rsp.StatusCode == 409:
 		break // No content-type
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 422:

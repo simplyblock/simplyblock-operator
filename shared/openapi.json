@@ -3204,7 +3204,30 @@
         ],
         "responses": {
           "204": {
-            "description": "Successful Response"
+            "description": "The device is removed"
+          },
+          "200": {
+            "description": "The device is removed; its stack is not cleared, or was not looked at",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeviceRemovalNotClearedDTO"
+                }
+              }
+            }
+          },
+          "202": {
+            "description": "Not removed yet: the named task finishes the removal",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeviceRemovalDeferredDTO"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Refused: `detail` says why. Nothing was done, or the device is out of service and needs `force`, which `detail` then says"
           },
           "422": {
             "description": "Validation Error",
@@ -3263,6 +3286,9 @@
         "responses": {
           "204": {
             "description": "Successful Response"
+          },
+          "409": {
+            "description": "The device cannot be set failed now"
           },
           "422": {
             "description": "Validation Error",
@@ -6261,7 +6287,7 @@
           "replication"
         ],
         "summary": "Clusters:Storage-Pools:Volumes:Replication:Failover",
-        "description": "Bring the volume up on the target cluster.\n\nThe counterpart's id is read back from this volume's replication\nrelationship, its connection paths from the target volume's `connect`.\n\n``generation`` selects WHICH retained point-in-time to come up on: 0 (the\ndefault) is the newest, 1 the one before it, and so on through the\nhistory a retention schedule keeps. Failing over to an older generation\nis the recovery path for a logical corruption, which the newest copy has\nfaithfully replicated.\n\n``planned=True`` gates on a completed demote (P0-3) so a planned swap\nloses nothing: 409 while demote is still converging (retryable -- 409\nmust never become a code the controller reads as permission to force,\nsince that controller escalates on ANY FAILED_PRECONDITION from a\nforce=false promote with no wait-and-retry grace period of its own).\nWhen no demote was ever requested, the source's own health decides: a\ngenuinely healthy, still-serving source means there is nothing to fail\nover -- this is the vendored csi-addons controller's OWN first-ever\nreconcile of a `VolumeReplication` that already lives here, not a\ndisaster, and this call succeeds as the no-op it is. A source that is\nNOT healthy gets 412, the caller's premise that it was reachable to\ndemote was wrong, and 412 is what lets the controller's own\nforce-escalation take over. Unplanned failover (the default) ignores\ndemote state entirely, unchanged from today: its whole premise is that\nthe source may never have been reachable to demote.",
+        "description": "Bring the volume up on the target cluster.\n\nThe counterpart's id is read back from this volume's replication\nrelationship, its connection paths from the target volume's `connect`.\n\n``generation`` selects WHICH retained point-in-time to come up on: 0 (the\ndefault) is the newest, 1 the one before it, and so on through the\nhistory a retention schedule keeps. Failing over to an older generation\nis the recovery path for a logical corruption, which the newest copy has\nfaithfully replicated.\n\n``planned=True`` gates on a completed demote (P0-3) so a planned swap\nloses nothing: 409 while demote is still converging (retryable -- 409\nmust never become a code the controller reads as permission to force,\nsince that controller escalates on ANY FAILED_PRECONDITION from a\nforce=false promote with no wait-and-retry grace period of its own).\nWhen no demote was ever requested, the source's own health decides: a\ngenuinely healthy, still-serving source means there is nothing to fail\nover -- this is the vendored csi-addons controller's OWN first-ever\nreconcile of a `VolumeReplication` that already lives here, not a\ndisaster, and this call succeeds as the no-op it is. A source that is\nNOT healthy gets 412, the caller's premise that it was reachable to\ndemote was wrong, and 412 is what lets the controller's own\nforce-escalation take over. Unplanned failover (the default) ignores\ndemote state entirely, unchanged from today: its whole premise is that\nthe source may never have been reachable to demote.\n\nWhen the target cluster is on a peer control plane, that control plane\nmakes the volume and this one asks it to: 409 when it does not hold the\ncopy any more or cannot clone it right now (retryable, the next attempt\npicks the copy again), 502 when it cannot be reached or understood. 400\nwhen the fail-over cannot find where the volume replicates to: the node it\nnames is neither in this control plane nor on a peer. Never 404, which on\na volume's route says the volume is gone.",
         "operationId": "clusters_storage_pools_volumes_replication_failover_api_v2_clusters__cluster_id__storage_pools__pool_id__volumes__volume_id__replication_failover_post",
         "security": [
           {
@@ -9818,6 +9844,75 @@
         }
       }
     },
+    "/api/v2/clusters/{cluster_id}/replication/replicated-volumes/{source_cluster_id}/{volume_id}/failover": {
+      "post": {
+        "tags": [
+          "replication"
+        ],
+        "summary": "Clusters:Replication:Replicated-Volumes:Failover",
+        "description": "Fail the source cluster's volume over onto this cluster, from its newest\ncopy here, with the source cluster cut off (control-plane split): the\n``replicated-groups`` fail-over for a volume that replicates on its own.\n\nUnlike ``volumes/{id}/replication/failover``, which the volume's own\ncontrol plane answers, this needs no record of the volume or the source\ncluster here: the copy carries what its clone needs. 409, as there, when\nthis cluster holds no copy of the volume or the copy cannot be cloned right\nnow (retryable). A volume already failed over answers with its clone.",
+        "operationId": "clusters_replication_replicated_volumes_failover_api_v2_clusters__cluster_id__replication_replicated_volumes__source_cluster_id___volume_id__failover_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "source_cluster_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Source Cluster Id"
+            }
+          },
+          {
+            "name": "volume_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Volume Id"
+            }
+          },
+          {
+            "name": "cluster_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Cluster Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FailoverResultDTO"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v2/clusters/{cluster_id}/consistency-groups/": {
       "get": {
         "tags": [
@@ -12576,6 +12671,62 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/PlaceResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v2/_peer/clusters/{cluster_id}/failover": {
+      "post": {
+        "summary": "Peer:Failover",
+        "description": "Fail a source volume over onto this cluster, as a clone of its copy here.\nA volume already failed over answers with its clone.",
+        "operationId": "peer_failover_api_v2__peer_clusters__cluster_id__failover_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "cluster_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Cluster Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FailoverRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FailoverResponse"
                 }
               }
             }
@@ -16012,6 +16163,48 @@
         ],
         "title": "DevicePerformanceAssessmentDTO"
       },
+      "DeviceRemovalDeferredDTO": {
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "title": "Task Id",
+            "description": "The task that finishes the removal"
+          },
+          "reason": {
+            "type": "string",
+            "title": "Reason",
+            "description": "What the removal waits for",
+            "default": ""
+          }
+        },
+        "type": "object",
+        "required": [
+          "task_id"
+        ],
+        "title": "DeviceRemovalDeferredDTO",
+        "description": "A remove-device that was accepted and is not made yet: the device is\nunavailable and held for the removal, and a task finishes it."
+      },
+      "DeviceRemovalNotClearedDTO": {
+        "properties": {
+          "outcome": {
+            "type": "string",
+            "title": "Outcome",
+            "description": "removed, already_removed, or stack_removed (a failed device)"
+          },
+          "not_cleared": {
+            "type": "string",
+            "title": "Not Cleared",
+            "description": "What was left behind, or why that was not looked at"
+          }
+        },
+        "type": "object",
+        "required": [
+          "outcome",
+          "not_cleared"
+        ],
+        "title": "DeviceRemovalNotClearedDTO",
+        "description": "The device is removed, and its stack is not cleared, or not known to\nbe: ``not_cleared`` says what was left behind, or why it was not looked at\n(its node is offline, a volume migration runs). A forced remove-device\ntries again."
+      },
       "DeviceSmartAssessmentDTO": {
         "properties": {
           "verdict": {
@@ -16239,6 +16432,85 @@
         },
         "type": "object",
         "title": "FailbackParams"
+      },
+      "FailoverRequest": {
+        "properties": {
+          "source_cluster_id": {
+            "type": "string",
+            "title": "Source Cluster Id"
+          },
+          "source_lvol_id": {
+            "type": "string",
+            "title": "Source Lvol Id"
+          },
+          "copy_id": {
+            "type": "string",
+            "title": "Copy Id",
+            "default": ""
+          }
+        },
+        "type": "object",
+        "required": [
+          "source_cluster_id",
+          "source_lvol_id"
+        ],
+        "title": "FailoverRequest",
+        "description": "Fail a source volume over onto this cluster, as a clone of its copy here.\n\nRetry key: (``source_cluster_id``, ``source_lvol_id``). A repeated request\nreports the clone the first one made instead of making a second, whichever\ncopy it names."
+      },
+      "FailoverResponse": {
+        "properties": {
+          "lvol_id": {
+            "type": "string",
+            "title": "Lvol Id"
+          },
+          "nqn": {
+            "type": "string",
+            "title": "Nqn"
+          },
+          "ns_id": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Ns Id",
+            "default": 0
+          },
+          "pool_id": {
+            "type": "string",
+            "title": "Pool Id",
+            "default": ""
+          },
+          "node_id": {
+            "type": "string",
+            "title": "Node Id",
+            "default": ""
+          },
+          "copy_id": {
+            "type": "string",
+            "title": "Copy Id",
+            "default": ""
+          },
+          "connection_strings": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "type": "array",
+            "title": "Connection Strings"
+          },
+          "warnings": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Warnings"
+          }
+        },
+        "type": "object",
+        "required": [
+          "lvol_id",
+          "nqn"
+        ],
+        "title": "FailoverResponse",
+        "description": "The volume the fail-over made, or had made, on the target."
       },
       "FailoverResultDTO": {
         "properties": {
@@ -20341,7 +20613,8 @@
               "sync_promote",
               "sync_resync",
               "sync_site_fence",
-              "jm_raid_reshape"
+              "jm_raid_reshape",
+              "device_remove"
             ],
             "title": "Function Name"
           },
