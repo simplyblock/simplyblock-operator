@@ -163,6 +163,13 @@ type RemovalProgress struct {
 	Failed     int    `json:"failed"`
 	Message    string `json:"message"`
 	NodeStatus string `json:"node_status"`
+	// LiveDrain is set while the removal moves the node's data off it as it
+	// serves, before the control plane shuts it down itself: pending, then
+	// draining and drained. The node must not be shut down before
+	// prepare-removal then, or the drain never runs. Empty for a removal
+	// that rebuilds the node's data from parity, and on a control plane
+	// without live drain.
+	LiveDrain string `json:"live_drain"`
 }
 
 // RemovalAdmission is the control plane's answer to whether a node may be
