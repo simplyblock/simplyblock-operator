@@ -930,6 +930,7 @@ const (
 	ClusterActivate       TaskDTOFunctionName = "cluster_activate"
 	ClusterExpand         TaskDTOFunctionName = "cluster_expand"
 	DeviceMigration       TaskDTOFunctionName = "device_migration"
+	DeviceRemove          TaskDTOFunctionName = "device_remove"
 	DeviceRestart         TaskDTOFunctionName = "device_restart"
 	FailedDeviceMigration TaskDTOFunctionName = "failed_device_migration"
 	FdbBackup             TaskDTOFunctionName = "fdb_backup"
@@ -972,6 +973,8 @@ func (e TaskDTOFunctionName) Valid() bool {
 	case ClusterExpand:
 		return true
 	case DeviceMigration:
+		return true
+	case DeviceRemove:
 		return true
 	case DeviceRestart:
 		return true
@@ -2236,6 +2239,28 @@ type DevicePerformanceAssessmentDTO struct {
 // DevicePerformanceAssessmentDTOVerdict defines model for DevicePerformanceAssessmentDTO.Verdict.
 type DevicePerformanceAssessmentDTOVerdict string
 
+// DeviceRemovalDeferredDTO A remove-device that was accepted and is not made yet: the device is
+// unavailable and held for the removal, and a task finishes it.
+type DeviceRemovalDeferredDTO struct {
+	// Reason What the removal waits for
+	Reason *string `json:"reason,omitempty"`
+
+	// TaskId The task that finishes the removal
+	TaskId string `json:"task_id"`
+}
+
+// DeviceRemovalNotClearedDTO The device is removed, and its stack is not cleared, or not known to
+// be: “not_cleared“ says what was left behind, or why it was not looked at
+// (its node is offline, a volume migration runs). A forced remove-device
+// tries again.
+type DeviceRemovalNotClearedDTO struct {
+	// NotCleared What was left behind, or why that was not looked at
+	NotCleared string `json:"not_cleared"`
+
+	// Outcome removed, already_removed, or stack_removed (a failed device)
+	Outcome string `json:"outcome"`
+}
+
 // DeviceSmartAssessmentDTO defines model for DeviceSmartAssessmentDTO.
 type DeviceSmartAssessmentDTO struct {
 	CheckedAt *time.Time                      `json:"checked_at,omitempty"`
@@ -2298,6 +2323,29 @@ type FDBKeyDescriptorType string
 // FailbackParams defines model for FailbackParams.
 type FailbackParams struct {
 	SourceClusterId *openapi_types.UUID `json:"source_cluster_id,omitempty"`
+}
+
+// FailoverRequest Fail a source volume over onto this cluster, as a clone of its copy here.
+//
+// Retry key: (“source_cluster_id“, “source_lvol_id“). A repeated request
+// reports the clone the first one made instead of making a second, whichever
+// copy it names.
+type FailoverRequest struct {
+	CopyId          *string `json:"copy_id,omitempty"`
+	SourceClusterId string  `json:"source_cluster_id"`
+	SourceLvolId    string  `json:"source_lvol_id"`
+}
+
+// FailoverResponse The volume the fail-over made, or had made, on the target.
+type FailoverResponse struct {
+	ConnectionStrings *[]map[string]interface{} `json:"connection_strings,omitempty"`
+	CopyId            *string                   `json:"copy_id,omitempty"`
+	LvolId            string                    `json:"lvol_id"`
+	NodeId            *string                   `json:"node_id,omitempty"`
+	Nqn               string                    `json:"nqn"`
+	NsId              *int                      `json:"ns_id,omitempty"`
+	PoolId            *string                   `json:"pool_id,omitempty"`
+	Warnings          *[]string                 `json:"warnings,omitempty"`
 }
 
 // FailoverResultDTO defines model for FailoverResultDTO.
@@ -4112,6 +4160,9 @@ type PeerChainApiV2PeerClustersClusterIdChainPostJSONRequestBody = ChainRequest
 // PeerDescribeApiV2PeerClustersClusterIdDescribePostJSONRequestBody defines body for PeerDescribeApiV2PeerClustersClusterIdDescribePost for application/json ContentType.
 type PeerDescribeApiV2PeerClustersClusterIdDescribePostJSONRequestBody = DescribeRequest
 
+// PeerFailoverApiV2PeerClustersClusterIdFailoverPostJSONRequestBody defines body for PeerFailoverApiV2PeerClustersClusterIdFailoverPost for application/json ContentType.
+type PeerFailoverApiV2PeerClustersClusterIdFailoverPostJSONRequestBody = FailoverRequest
+
 // PeerFinishApiV2PeerClustersClusterIdFinishPostJSONRequestBody defines body for PeerFinishApiV2PeerClustersClusterIdFinishPost for application/json ContentType.
 type PeerFinishApiV2PeerClustersClusterIdFinishPostJSONRequestBody = FinishRequest
 
@@ -4730,6 +4781,9 @@ type ServerInterface interface {
 	// PeerDescribeApiV2PeerClustersClusterIdDescribePost Peer:Describe
 	// (POST /api/v2/_peer/clusters/{cluster_id}/describe)
 	PeerDescribeApiV2PeerClustersClusterIdDescribePost(w http.ResponseWriter, r *http.Request, clusterId openapi_types.UUID)
+	// PeerFailoverApiV2PeerClustersClusterIdFailoverPost Peer:Failover
+	// (POST /api/v2/_peer/clusters/{cluster_id}/failover)
+	PeerFailoverApiV2PeerClustersClusterIdFailoverPost(w http.ResponseWriter, r *http.Request, clusterId openapi_types.UUID)
 	// PeerFinishApiV2PeerClustersClusterIdFinishPost Peer:Finish
 	// (POST /api/v2/_peer/clusters/{cluster_id}/finish)
 	PeerFinishApiV2PeerClustersClusterIdFinishPost(w http.ResponseWriter, r *http.Request, clusterId openapi_types.UUID)
@@ -5034,6 +5088,9 @@ type ServerInterface interface {
 	// ClustersReplicationReplicatedGroupsResolutionApiV2ClustersClusterIdReplicationReplicatedGroupsSourceClusterIdGroupIdResolutionGet Clusters:Replication:Replicated-Groups:Resolution
 	// (GET /api/v2/clusters/{cluster_id}/replication/replicated-groups/{source_cluster_id}/{group_id}/resolution)
 	ClustersReplicationReplicatedGroupsResolutionApiV2ClustersClusterIdReplicationReplicatedGroupsSourceClusterIdGroupIdResolutionGet(w http.ResponseWriter, r *http.Request, clusterId openapi_types.UUID, sourceClusterId openapi_types.UUID, groupId openapi_types.UUID)
+	// ClustersReplicationReplicatedVolumesFailoverApiV2ClustersClusterIdReplicationReplicatedVolumesSourceClusterIdVolumeIdFailoverPost Clusters:Replication:Replicated-Volumes:Failover
+	// (POST /api/v2/clusters/{cluster_id}/replication/replicated-volumes/{source_cluster_id}/{volume_id}/failover)
+	ClustersReplicationReplicatedVolumesFailoverApiV2ClustersClusterIdReplicationReplicatedVolumesSourceClusterIdVolumeIdFailoverPost(w http.ResponseWriter, r *http.Request, clusterId openapi_types.UUID, sourceClusterId openapi_types.UUID, volumeId openapi_types.UUID)
 	// ClustersReplicationTargetsListApiV2ClustersClusterIdReplicationTargetsGet Clusters:Replication:Targets:List
 	// (GET /api/v2/clusters/{cluster_id}/replication/targets/)
 	ClustersReplicationTargetsListApiV2ClustersClusterIdReplicationTargetsGet(w http.ResponseWriter, r *http.Request, clusterId openapi_types.UUID)
@@ -5410,6 +5467,32 @@ func (siw *ServerInterfaceWrapper) PeerDescribeApiV2PeerClustersClusterIdDescrib
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.PeerDescribeApiV2PeerClustersClusterIdDescribePost(w, r, clusterId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// PeerFailoverApiV2PeerClustersClusterIdFailoverPost operation middleware
+func (siw *ServerInterfaceWrapper) PeerFailoverApiV2PeerClustersClusterIdFailoverPost(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "cluster_id" -------------
+	var clusterId openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "cluster_id", r.PathValue("cluster_id"), &clusterId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "cluster_id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.PeerFailoverApiV2PeerClustersClusterIdFailoverPost(w, r, clusterId)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -8973,6 +9056,50 @@ func (siw *ServerInterfaceWrapper) ClustersReplicationReplicatedGroupsResolution
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.ClustersReplicationReplicatedGroupsResolutionApiV2ClustersClusterIdReplicationReplicatedGroupsSourceClusterIdGroupIdResolutionGet(w, r, clusterId, sourceClusterId, groupId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ClustersReplicationReplicatedVolumesFailoverApiV2ClustersClusterIdReplicationReplicatedVolumesSourceClusterIdVolumeIdFailoverPost operation middleware
+func (siw *ServerInterfaceWrapper) ClustersReplicationReplicatedVolumesFailoverApiV2ClustersClusterIdReplicationReplicatedVolumesSourceClusterIdVolumeIdFailoverPost(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "cluster_id" -------------
+	var clusterId openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "cluster_id", r.PathValue("cluster_id"), &clusterId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "cluster_id", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "source_cluster_id" -------------
+	var sourceClusterId openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "source_cluster_id", r.PathValue("source_cluster_id"), &sourceClusterId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "source_cluster_id", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "volume_id" -------------
+	var volumeId openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "volume_id", r.PathValue("volume_id"), &volumeId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "volume_id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ClustersReplicationReplicatedVolumesFailoverApiV2ClustersClusterIdReplicationReplicatedVolumesSourceClusterIdVolumeIdFailoverPost(w, r, clusterId, sourceClusterId, volumeId)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -13639,6 +13766,7 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v2/_meta/ready", wrapper.ReadyApiV2MetaReadyGet)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v2/_peer/clusters/{cluster_id}/chain", wrapper.PeerChainApiV2PeerClustersClusterIdChainPost)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v2/_peer/clusters/{cluster_id}/describe", wrapper.PeerDescribeApiV2PeerClustersClusterIdDescribePost)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v2/_peer/clusters/{cluster_id}/failover", wrapper.PeerFailoverApiV2PeerClustersClusterIdFailoverPost)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v2/_peer/clusters/{cluster_id}/finish", wrapper.PeerFinishApiV2PeerClustersClusterIdFinishPost)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v2/_peer/clusters/{cluster_id}/info", wrapper.PeerInfoApiV2PeerClustersClusterIdInfoGet)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v2/_peer/clusters/{cluster_id}/landing-volumes", wrapper.PeerLandingVolumesPrepareApiV2PeerClustersClusterIdLandingVolumesPost)
@@ -13739,6 +13867,7 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v2/clusters/{cluster_id}/replication/relationships/{lvol_id}/latest-snapshot", wrapper.ClustersReplicationRelationshipsLatestSnapshotApiV2ClustersClusterIdReplicationRelationshipsLvolIdLatestSnapshotGet)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v2/clusters/{cluster_id}/replication/replicated-groups/{source_cluster_id}/{group_id}/failover", wrapper.ClustersReplicationReplicatedGroupsFailoverApiV2ClustersClusterIdReplicationReplicatedGroupsSourceClusterIdGroupIdFailoverPost)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v2/clusters/{cluster_id}/replication/replicated-groups/{source_cluster_id}/{group_id}/resolution", wrapper.ClustersReplicationReplicatedGroupsResolutionApiV2ClustersClusterIdReplicationReplicatedGroupsSourceClusterIdGroupIdResolutionGet)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v2/clusters/{cluster_id}/replication/replicated-volumes/{source_cluster_id}/{volume_id}/failover", wrapper.ClustersReplicationReplicatedVolumesFailoverApiV2ClustersClusterIdReplicationReplicatedVolumesSourceClusterIdVolumeIdFailoverPost)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v2/clusters/{cluster_id}/replication/targets/{$}", wrapper.ClustersReplicationTargetsListApiV2ClustersClusterIdReplicationTargetsGet)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v2/clusters/{cluster_id}/replication/targets/{$}", wrapper.ClustersReplicationTargetsCreateApiV2ClustersClusterIdReplicationTargetsPost)
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/v2/clusters/{cluster_id}/replication/targets/{target_id}/{$}", wrapper.ClustersReplicationTargetsDeleteApiV2ClustersClusterIdReplicationTargetsTargetIdDelete)
