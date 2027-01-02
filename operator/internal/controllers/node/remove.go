@@ -298,7 +298,7 @@ func (r *StorageNodeOpsReconciler) removalRefusal(
 		r.emit(ctx, ops, corev1.EventTypeWarning, RemovalAdmissionUnchecked, fmt.Sprintf(
 			"node %s is shut down before the control plane's removal admission runs, because this "+
 				"control plane offers no read-only check. The shutdown checks fault-tolerance headroom "+
-				"and active tasks unless the removal is forced, and the failure-domain balance was "+
+				"(past the floors when the removal is forced) and active tasks, and the failure-domain balance was "+
 				"checked here. Replica relocation "+
 				"and the rest of the admission run only in prepare-removal: a refusal there leaves the "+
 				"node offline and fails the operation, and a Restart operation brings the node back",
@@ -399,17 +399,20 @@ func (r *StorageNodeOpsReconciler) workerKeepsANode(
 // changed nothing, with the node still serving, so the operation fails. A
 // timeout or a 5xx is retried, and the next pass reads the node.
 //
-// The shutdown carries spec.force. Unforced, it is graceful: the conditions a
-// 409 names are the ones that keep two nodes from being down at once (a peer
-// restarting or shutting down, a migration or restart task, a live restart
-// claim), and the resource floors prepare-removal checks again
-// (_check_ftt_allows_node_removal). A forced removal is one that accepts the
-// floor loss, and the floor is checked on this shutdown first: sent unforced,
-// a removal below a floor was held here until the step's deadline and never
-// reached the forced prepare-removal and DELETE it was asked for. Forced, the
-// control plane skips every one of those checks on the shutdown, so a forced
-// removal also takes this node down beside another node that is down; that is
-// what force is documented to risk.
+// The shutdown is graceful, forced removal or not: the conditions a 409 names
+// are the ones that keep two nodes from being down at once (a peer restarting
+// or shutting down, a migration or restart task, a live restart claim, a
+// rebalancing still running), and the resource floors prepare-removal checks
+// again (_check_ftt_allows_node_removal). A forced removal is one that accepts
+// the floor loss, and it says so on this shutdown (accept_floor_loss): sent
+// without it, a removal below a floor was held here until the step's deadline
+// and never reached the forced prepare-removal and DELETE it was asked for.
+// It is not sent with force, which skips every one of those checks: a forced
+// removal sent that way shut the second of two nodes down while the
+// rebalancing after the previous shrink still had stripes with both chunks on
+// it, and those were lost (1+1 seed ladder on K3s, 2026-12-18). The floors are
+// what a forced removal accepts; the other checks guard data, and the step
+// holds on them (RemovalDeferred) until they clear.
 func (r *StorageNodeOpsReconciler) drainShutDown(
 	ctx context.Context, ops *simplyblockv1alpha2.StorageNodeOps, clusterID, nodeID string,
 ) (bool, error) {
@@ -422,7 +425,7 @@ func (r *StorageNodeOpsReconciler) drainShutDown(
 	}
 
 	claimed, err := r.once(ctx, ops, func() error {
-		return answered(r.API.ShutdownNode(ctx, clusterID, nodeID, boolValue(ops.Spec.Force)),
+		return answered(r.API.ShutdownNodeForRemoval(ctx, clusterID, nodeID, boolValue(ops.Spec.Force)),
 			RemovalDeferred, "the shutdown of node "+ops.Spec.NodeRef+" for its removal", "")
 	})
 	return claimed && err == nil, err
